@@ -4,7 +4,7 @@ Problem ID: reddit-applet
 Problem: Build a new Reddit applet from scratch on the Moksha platform
 Spirit animal: 🦝 Raccoon
 
-Checked on 24 December 2026 on signed-in www.reddit.com in a desktop browser at 1280 × 900. Every request below was made from inside the signed-in page. The phone layout inside an Android WebView has not been checked yet. See [open questions](#open-questions).
+Checked on 24 December 2026 on signed-in www.reddit.com in a desktop browser at 1280 × 900. Every request below was made from inside the signed-in page. The phone layout was checked later in the applet itself. Where the two differ, [what the phone website does differently](#what-the-phone-website-does-differently) is right.
 
 This document says what the website offers and how each part is read and written. It does not decide how the applet looks. The website defines the features. The applet's design must feel like a native client.
 
@@ -168,7 +168,7 @@ A success is status 200 with an empty outer `errors` list and `data.<field>.ok` 
 | Mark adult | `UpdatePostNsfwState {input:{postId, nsfwState}}` with `NSFW`, `NONE` | Run with `NONE` |
 | Reply notifications on own post | `UpdatePostSendRepliesState {input:{postId, sendRepliesState}}` with `SEND`, `DO_NOT_SEND` | Run |
 | Change post flair | `UpdatePostFlair`, `ClearPostFlair` | Seen |
-| Show fewer from a community | `UpdateRecommendationPreferences {dislikedSubredditPreference:{action, subredditId}}` | Seen |
+| Show fewer from a community | `UpdateRecommendationPreferences {dislikedSubredditPreference:{action, subredditId}}` | Run |
 | Make a share link | `CreateShareUrl {input:{url}}` returns `/r/<name>/s/<code>` | Run |
 | Make a custom feed | `CustomFeedCreate {input:{displayName, descriptionMd, visibility, subredditIds}}` with `PRIVATE`. Returns `path` | Run |
 | Add to or remove from a custom feed | `CustomFeedAddSubreddits`, `CustomFeedRemoveSubreddits {label, subredditIds}` | Seen |
@@ -199,8 +199,8 @@ How the composer was driven in the page:
 
 - **Comment.** Click `faceplate-textarea-input` under the post. It becomes `comment-composer-host[post-id]` with a `[contenteditable="true"]` field. Focus it, insert text with `document.execCommand('insertText')`, then click `button[slot="submit-button"]`. Setting `textContent` does not reach the editor's own state.
 - **Reply.** Click the button in the comment's `[slot="comment-reply"]`. The new `comment-composer-host` has `parent-id`.
-- **Post.** `/r/<name>/submit/?type=TEXT|IMAGE|LINK|POLL`, or `/submit` with a community picker. After success the site moves to `/r/<name>/?created=t3_…`.
-- **Crosspost.** The submit page accepts `crosspostSourceId`.
+- **Post.** `/r/<name>/submit/?type=TEXT|IMAGE|LINK`, with `POLL` on the desktop only, or `/submit` with a community picker. After success the site moves to `/r/<name>/?created=t3_…`.
+- **Crosspost.** `/r/<name>/submit/?source_id=<t3_id>&composer_entry=crosspost_post_action_bar`.
 
 While a person types a post, the site sends `ValidateCreatePostInput {input:{subredditId, postType, title, content}}`. It returns `fieldErrors[]`, so rule problems can be shown before sending. It was run. The comment box does the same with `EvaluateCommentAutomationsByPostId`.
 
@@ -234,7 +234,7 @@ Reporting is a dialog with several steps that follow local law and community rul
 | Wiki | `/r/<name>/wiki/index/`. Some communities turn it off |
 | Small card | `/svc/shreddit/community-hover-card/<name>`, 3 KB |
 
-The community page also has Create Post, Join, sort, card or compact view, highlights, rules, user flair, Message Mods and the moderator list. All are Native except the installed apps and the wiki, which are Site.
+The community page also has Create Post, Join, sort, card or compact view, highlights, rules, user flair, Message Mods and the moderator list. All are Native except the installed apps and user flair, which are Site.
 
 Joined communities are in `left-nav-communities-controller[initialstatejson]` from `/svc/shreddit/left-nav-communities-section`. Each has `id`, `prefixedName`, `isFavorite`, `styles.icon64` and `styles.primaryColor`. The first page load after joining returned an empty list. A later one had all three. Custom feeds are in `left-nav-multireddits-controller[initialstatejson]` from `/svc/shreddit/left-nav-multireddits-section`, with `path`, `displayName`, `isFavorited` and `icon`.
 
@@ -351,30 +351,12 @@ Upvote orange and downvote blue must stay easy to tell apart in all three. Check
 
 | Page | Decision |
 | --- | --- |
-| `/drafts` | Native if the list can be read, otherwise Site |
-| `/achievements` | Native list, or Site |
+| `/drafts` | Site. The phone page draws the list with a script and offers only comment drafts |
+| `/achievements` | Site |
 | `/premium`, Advertise, awards | Site |
 | Creating or managing a community, `/mod/…` | Site |
 | Developer apps inside posts | Site |
 | Help, policies | Open in the browser |
-
-## Open questions
-
-Answer these on the emulator before building the part that depends on them.
-
-1. Does the phone layout in the WebView use the same components and addresses? Does it cover the page with an "open the app" sheet?
-2. Does Google sign-in finish inside the applet's sign-in screen?
-3. Do requests made from inside the page behave the same when the WebView is hidden?
-4. Which markup does a notification use?
-5. Which request votes in a poll? No operation name was found.
-6. How are a crosspost, a GIF comment and a picture comment marked up?
-7. What do the private, quarantined and adult gates look like?
-8. A `POST` for more top-level comments returned 10 comments but no new `#top-level-more-comments-partial`. Where is the next cursor?
-9. How long does the comment request take on the emulator, and does parsing it stall the page?
-
-## State left on the test account
-
-It has joined r/programming, r/Kotlin and r/androiddev, and has one private custom feed called "android things". The test post in r/test was deleted. One test comment remains under the deleted post. Every vote, save, hide and follow was undone. The r/test notification level was set to `LOW`.
 
 ## What the phone WebView showed
 
@@ -404,3 +386,58 @@ Each row is one measurement on the emulator, not an average.
 - With the emulator's host graphics, "Continue with Google" crashed the applet twice. The emulator then offers only OpenGL ES 3.0. Calling `navigator.gpu.requestAdapter()` on a Reddit page produced the same fatal error, so WebGPU on that graphics stack triggers it. The crash needs neither Moksha code nor the Google page.
 - With `-gpu swiftshader` the emulator offers OpenGL ES 3.1. The same WebGPU call and the Google button no longer crash. Use this mode for sign-in only, because software drawing makes speed measurements meaningless.
 - The Google page should open in a new window. On Moksha `develop` at `11553976` an embedded applet has no window support, so the Google page replaced the Reddit page. Sign-in was not completed in that state.
+
+## What the phone website does differently
+
+Checked on 24 and 25 December 2026 inside the applet, signed in, on an Android 17 emulator.
+
+### Lists and gates
+
+- A closed community answers `/r/<name>/about.json` with 403 or 404 and a JSON `reason`: `private`, `gold_only`, `banned`, `quarantined` or `gated`. A name that does not exist answers 403 with HTML and no reason.
+- A custom feed is read from `/svc/shreddit/feeds/custom-feed?curator=<user>&feedName=<feed>&sort=HOT`. The other sorts are `NEW`, `RISING` and `TOP` with `t=DAY` and so on. An empty feed page holds `#empty-feed-content`.
+- Posts on a profile carry `subreddit-prefixed-name="u_<name>"` in the server's HTML.
+- A page can be an old copy for up to a minute after a write. `about.json` with `user_is_subscriber` is fresh.
+- `/api/me.json` answers 403 when nobody is signed in.
+- A wiki page is `/r/<name>/wiki/index/` with its text in `div.md.wiki`. Some communities, such as r/test, use `main .wiki-content` instead. The title is in `shreddit-title[title]`. A missing page answers 200 without either.
+
+### Video
+
+`packaged-media-json` lists MP4 files. About one video in six has only the HLS playlist. Captions are WebVTT at `https://v.redd.it/<id>/wh_ben_en.vtt`. A new video is a link post with the domain `v.redd.it` for 10 to 30 seconds, until Reddit has processed it.
+
+### Polls
+
+The poll arrives in `shreddit-async-loader[bundlename="shreddit_post_poll"] > shreddit-post-poll[post-id]`. Its script can take more than 8 seconds the first time. Click `faceplate-radio-input[name="poll"][value=<option id>]` and then Vote. The site sends `UpdatePostPollVoteState {input:{postId, optionId}}`. A vote cannot be changed. After it, each option shows its number, and the chosen one is bold. The phone form cannot create a poll.
+
+### Posting
+
+- The hidden `input[name=type]` stays `TEXT` even with `?type=IMAGE`. Files go into the hidden input inside `post-composer-toolbar-button-image` or `post-composer-toolbar-button-video`. That button also sets the type.
+- Reddit replaces the title with the linked page's title, also for a crosspost.
+- Some communities keep Post disabled until the body has text.
+- Your own profile accepts posts at `/user/<me>/submit/?type=TEXT`, and then moves to `/user/<me>/submitted/?sort=hot` without `created`.
+- The phone comment box has no formatting, pictures or GIFs. One line break becomes a space. An empty line starts a new paragraph.
+- The editor listens for `beforeinput`. A plain editable field needs `document.execCommand`. The comment form reads `document.activeElement` as its button, so focus the button before the click.
+- A promotion sheet, `rpl-bottom-sheet[dialog-id="xpromo-bottom-sheet"]`, holds the focus on post pages.
+
+### Menus
+
+- `shreddit-post-overflow-menu[post-id]` sits outside `shreddit-post`. Its attributes include `is-post-saved`, `is-post-followed`, `is-receiving-post-replies`, `can-add-or-update-post-flair` and `has-post-flair`.
+- `shreddit-overflow-menu` on a comment has `is-saved`, `is-followed` and `is-send-replies`.
+- An open `rpl-dialog` moves out of the element that opened it. Look for its form in the document.
+- A suggested post has `is-recommended-post` and `recommendation-source` on its menu in the feed. Only then does the menu offer "Show fewer posts like this". The post's own partial leaves both out.
+- Changing flair opens `shreddit-update-post-flair-modal` with `faceplate-radio-input[name=flairTemplateId]`. Its Apply button is in the dialog's own shadow root. The site sends `UpdatePostFlair` or `ClearPostFlair` and reloads the page.
+- The phone community page has no control for user flair.
+
+### Custom feeds
+
+`/svc/shreddit/custom-feed-add-modal?subredditId=<t5>` lists `custom-feed-list-item` inside a `<template>`, with `label`, `display-name`, `subreddit-count` and `added`. Reddit never sets `added` for a person. The site sends `CustomFeedAddSubreddits` or `CustomFeedRemoveSubreddits` with `{label, subredditIds}`. `/svc/shreddit/custom-feed-create-modal?subredditIds=<t5>` holds the form for `CustomFeedCreate`, which answers with `createMultireddit.multireddit.path`. Deleting sends `CustomFeedDelete {input:{label}}`.
+
+### Inbox and messages
+
+- A notification is `notification-item[notification-id][message-type] > rpl-inbox-row`. The row has `selected` while it is unread.
+- The bell's number is in the label of `#notifications-inbox-button`, from `/svc/shreddit/header-action-item-inbox?render-mode=partial`. "Mark all as read" sends `MarkInboxAsRead`.
+- `/message/compose/?to=<u/name or r/name>` holds `compose-message-form`. The subject takes 100 characters and the message 10,000. When a person does not accept messages, the field says "You are unable to send a message request to this account." and nothing is sent.
+- A message to a community sends `SendMessageToSubreddit`. A message to a person sends `SendDirectChatToRedditor`. The success of the second one was not seen.
+
+### Sign-in
+
+The sign-in page loads its own test pictures. When the applet blocked pictures there, Reddit answered 403 and "Something went wrong (Error: C1nSPF)". Google sign-in finished in the applet's own window with `-gpu swiftshader`.
