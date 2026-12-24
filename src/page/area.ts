@@ -29,6 +29,8 @@ export interface Ready {
   names: string;
   /** Whether everything else on the form still stands as wanted. It is asked right before the press. */
   holds?: () => boolean;
+  /** The form's own words when it says no and sends nothing, or "". */
+  refuses?: () => string;
   /** Reads what the applet wants back from the reply, such as the id of a new comment. */
   result?: (reply: string) => string;
 }

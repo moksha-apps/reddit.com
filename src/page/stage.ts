@@ -78,11 +78,25 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
     ready.target?.setAttribute(MARK, "press");
     ready.field?.setAttribute(MARK, "field");
     current = { key, ready, feed };
-    feed.set({ phase: ready.target ? "ready" : "already" });
+    if (ready.refuses) void refusing(current);
+    if (!ready.refuses?.()) feed.set({ phase: ready.target ? "ready" : "already" });
   } catch (error) {
     if (signal.aborted) return;
     clear();
     feed.set({ phase: "failed", reason: error instanceof Unready ? error.reason : error instanceof Refused ? "refused" : "missing", code: error instanceof Refused ? error.status : 0 });
+  }
+}
+
+/** Watches a form that can say no by itself, before the press or after it. It sends nothing in that case. */
+async function refusing(prepared: Prepared) {
+  for (let left = 200; left > 0 && current === prepared; left--) {
+    const why = prepared.ready.refuses!();
+    if (why) {
+      if (active?.prepared === prepared) { note(active, false); active = null; }
+      prepared.feed.set({ phase: "answered", accepted: false, message: why, result: "" });
+      return;
+    }
+    await wait(150);
   }
 }
 

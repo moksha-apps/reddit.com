@@ -101,6 +101,7 @@ class Actions(private val session: Session, private val account: Account, privat
                                         else -> Ended(outcome)
                                     }
                                 }
+                                "answered" -> return@withLock Ended(Outcome.FAILED, ready.optString("message"))
                                 // Nothing was pressed, so preparing it again is safe.
                                 "failed" -> if (ready.optString("reason") != "slow" || attempt > 0) return@withLock Ended(Outcome.FAILED)
                                 else -> if (attempt > 0) return@withLock Ended(Outcome.FAILED)
@@ -124,7 +125,7 @@ class Actions(private val session: Session, private val account: Account, privat
             val value = JSONObject(json).optJSONObject("value") ?: return json
             when (value.optString("phase")) {
                 "ready", "already", "failed" -> ready.complete(value)
-                "answered" -> answer.complete(value)
+                "answered" -> { answer.complete(value); ready.complete(value) }
             }
             return json
         }

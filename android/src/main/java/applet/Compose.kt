@@ -207,6 +207,62 @@ class WriteScreen(private val title: String, private val detail: String, private
     }
 }
 
+/** A message to a person, as `u/name`, or to the moderators of a community, as `r/name`. */
+class MessageScreen(private val to: String = "", title: String = "") : Screen {
+    override val key = "message:${to.lowercase()}"
+    override val bare = true
+    override val rises = true
+    private var name by mutableStateOf(to)
+    private var title by mutableStateOf(title)
+    private val first = title
+    private var text by mutableStateOf("")
+    private var busy by mutableStateOf(false)
+    private var trouble by mutableStateOf("")
+    private val known = Regex("[ur]/[\\w-]{2,}")
+
+    @Composable
+    override fun Draw(app: App, live: Live) {
+        LaunchedEffect(Unit) {
+            live.drafts[key]?.let { if (text.isEmpty()) JSONObject(it).let { old -> name = old.optString("to"); title = old.optString("title"); text = old.optString("text") } }
+            if (to.isNotEmpty()) live.scope.launch { live.desk.open(address(to)) }
+        }
+        Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
+            WriteBar(app, if (to.startsWith("r/")) "Message mods" else "New message", "Send", known.matches(whom()) && title.isNotBlank() && text.isNotBlank() && text.length <= 10_000, busy) { send(app, live) }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
+                if (trouble.isNotEmpty()) Label(trouble, Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.danger)
+                if (to.isEmpty()) Field(name, { name = it.trim() }, "To: u/name or r/community", Modifier.padding(bottom = 12.dp), one = true, enabled = !busy, capitals = false)
+                else Label("To $to", Modifier.padding(bottom = 12.dp), 15, colors.quiet, FontWeight.SemiBold)
+                Field(title, { title = it.replace('\n', ' ').take(100) }, "Subject", size = 19, weight = FontWeight.SemiBold, plain = true, enabled = !busy)
+                Divider(Modifier.padding(vertical = 8.dp))
+                Field(text, { text = it }, "Message", Modifier.heightIn(min = 160.dp), size = 16, plain = true, enabled = !busy)
+            }
+        }
+    }
+
+    /** A name without its first letters is a person's. */
+    private fun whom() = name.trim('/', ' ').let { if (it.startsWith("u/") || it.startsWith("r/")) it else "u/$it" }
+    private fun address(whom: String) = "/message/compose/?to=$whom"
+
+    private fun send(app: App, live: Live) {
+        if (busy) return
+        busy = true
+        trouble = ""
+        live.scope.launch {
+            try {
+                val whom = whom()
+                val ended = if (live.desk.open(address(whom))) live.actions.press("post", JSONObject().put("kind", "message").put("id", whom).put("title", title.trim()), text.trim()) else Ended(Outcome.FAILED)
+                live.desk.left()
+                if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@launch }
+                live.drafts.remove(key)
+                if (app.visits.top === this@MessageScreen) app.leave()
+                app.tell("Your message is sent")
+            } finally { busy = false }
+        }
+    }
+
+    override fun back(app: App) = busy || app.leaving(key, JSONObject().put("to", name).put("title", title).put("text", text).toString(), text.isNotBlank() || title != first || name != to)
+}
+
 /** A new post. The form on Reddit is filled and pressed from here. With [cross] it shares that post in another community. */
 class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
     override val key = if (cross == null) "compose" else "crosspost:${cross.id}"
@@ -218,7 +274,11 @@ class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
     private val files get() = kind == Kind.PHOTO || kind == Kind.VIDEO
     private class Shot(val file: FileGrant) { var picture by mutableStateOf<Bitmap?>(null) }
 
+    /** The community, or `u_name` for the reader's own profile. */
     private var sub by mutableStateOf(sub)
+    private val person get() = sub.startsWith("u_")
+    private val place get() = if (person) "u/${sub.drop(2)}" else "r/$sub"
+    private val form get() = if (person) "/user/${sub.drop(2)}/submit/" else "/r/$sub/submit/"
     private var kind by mutableStateOf(Kind.TEXT)
     private var title by mutableStateOf(cross?.title.orEmpty())
     private var body by mutableStateOf("")
@@ -256,7 +316,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
             if (sub.isEmpty()) return@LaunchedEffect
             val found = live.reader.read("flairs", "name" to sub)
             if (found.good) { rules = found; if (!allowed(kind)) kind = Kind.entries.firstOrNull(::allowed) ?: kind }
-            else if (found.status == "gate") trouble = "Reddit doesn’t let you post in r/$sub"
+            else if (found.status == "gate") trouble = "Reddit doesn’t let you post in $place"
         }
         if (choosing) Picker(app, live) else Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
             WriteBar(app, if (cross == null) "New post" else "Crosspost", "Post", ready, busy.isNotEmpty()) { send(app, live) }
@@ -264,12 +324,11 @@ class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
                 val idle = busy.isEmpty()
                 Row(Modifier.clip(CircleShape).background(colors.field).clickable(idle, role = Role.Button) { choosing = true }.heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(live.mine.communities.find { it.name.equals(sub, true) }?.icon.orEmpty(), 24.dp, Modifier.padding(end = 8.dp), sub)
-                    Label("r/$sub", size = 15, weight = FontWeight.Bold)
+                    Label(place, size = 15, weight = FontWeight.Bold)
                     Icon(Icons.Down, colors.quiet, Modifier.padding(start = 6.dp), 16.dp)
                 }
                 if (cross == null) Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
                     for (one in Kind.entries) if (allowed(one)) Chip(one.label, glyph = one.glyph, on = one == kind) { if (idle && one != kind) turn(live, one) }
-                    if ("POLL" in types) Chip("Poll", glyph = Icons.Poll) { app.reveal("/r/$sub/submit/?type=POLL", "New poll") }
                 }
                 if (busy.isNotEmpty()) Label(busy, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.quiet)
                 if (trouble.isNotEmpty()) Label(trouble, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.danger)
@@ -327,7 +386,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
         trouble = ""
         live.scope.launch {
             try {
-                if (!live.desk.open("/r/$sub/submit/?type=IMAGE")) { trouble = "Couldn’t open Reddit’s form. Try again."; return@launch }
+                if (!live.desk.open("$form?type=IMAGE")) { trouble = "Couldn’t open Reddit’s form. Try again."; return@launch }
                 busy = ""
                 val picked = live.session.pickFiles(listOf(if (kind == Kind.VIDEO) "video/*" else "image/*"), most > 1)
                 for (file in picked.take(most - shots.size)) {
@@ -347,7 +406,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
             try {
                 val name = title.trim()
                 val words = body.trim()
-                val open = if (cross != null) "/r/$sub/submit/?source_id=${cross.id}&composer_entry=crosspost_post_action_bar" else if (files) "/r/$sub/submit/?type=IMAGE" else "/r/$sub/submit/?type=${kind.word}" + if (kind == Kind.LINK) "&url=${encoded(link.trim())}" else ""
+                val open = if (cross != null) "$form?source_id=${cross.id}&composer_entry=crosspost_post_action_bar" else if (files) "$form?type=IMAGE" else "$form?type=${kind.word}" + if (kind == Kind.LINK) "&url=${encoded(link.trim())}" else ""
                 if (!live.desk.open(open, again = !files)) { trouble = "Couldn’t open Reddit’s form. Nothing was posted."; return@launch }
                 val ask = JSONObject().put("kind", "post").put("title", name).put("body", words.isNotEmpty())
                 if (files) {
@@ -369,7 +428,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
                 live.drafts.remove(key)
                 clear(live)
                 app.tell("Your post is on Reddit")
-                if (app.visits.top === this@ComposeScreen) { if (ended.result.startsWith("t3_")) app.replace(ThreadScreen(ended.result, sub)) else app.replace(CommunityScreen(sub)) }
+                if (app.visits.top === this@ComposeScreen) { if (ended.result.startsWith("t3_")) app.replace(ThreadScreen(ended.result, sub)) else app.replace(if (person) ProfileScreen(sub.drop(2)) else CommunityScreen(sub)) }
             } finally { busy = "" }
         }
     }
@@ -388,17 +447,18 @@ class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
         val mine = live.mine.communities.filter { it.name.contains(filter.trim(), true) }
         val rest = others.filter { found -> mine.none { it.id == found.id } }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+            if (filter.isBlank()) live.account.self?.let { self -> item("self") { Line("u/${self.name}", "Your own profile", glyph = Icons.Person) { focus.clearFocus(); go(live, "u_${self.name}") } } }
             items(mine + rest, { it.id }) { one ->
-                Line("r/${one.name}", if (one in rest) one.text else "", one.icon, Icons.Communities) {
-                    focus.clearFocus()
-                    if (!one.name.equals(sub, true)) { flair = null; trouble = ""; given = false; if (shots.isNotEmpty()) { clear(live); trouble = "Pick the pictures again for r/${one.name}" } }
-                    sub = one.name
-                    choosing = false
-                }
+                Line("r/${one.name}", if (one in rest) one.text else "", one.icon, Icons.Communities) { focus.clearFocus(); go(live, one.name) }
             }
             if (!live.mine.loaded && !live.mine.failed) item { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Ring() } }
-            item { Line("Post to your own profile", "On Reddit’s website", glyph = Icons.Person) { app.leave(); app.reveal(if (cross == null) "/submit/" else "/submit/?source_id=${cross.id}", "New post") } }
         }
+    }
+
+    private fun go(live: Live, to: String) {
+        if (!to.equals(sub, true)) { flair = null; trouble = ""; given = false; if (shots.isNotEmpty()) { clear(live); trouble = "Pick the pictures again for ${if (to.startsWith("u_")) "your profile" else "r/$to"}" } }
+        sub = to
+        choosing = false
     }
 
     private fun kept() = JSONObject().put("sub", sub).put("kind", kind.name).put("title", title).put("body", body).put("link", link).toString()

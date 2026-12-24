@@ -112,10 +112,11 @@ class CommunityScreen(val name: String) : Screen {
         SheetRow("Create a post", Icons.Plus) { act { app.member("post") { app.open(ComposeScreen(name)) } } }
         if (tie.joined) SheetRow(if (tie.favorite) "Remove from favorites" else "Add to favorites", if (tie.favorite) Icons.StarFill else Icons.Star) { act { live.marks.favorite(name, about.id) } }
         SheetRow("About this community", Icons.Info) { app.open(AboutScreen(name)) }
+        if (about.wiki) SheetRow("Wiki", Icons.Text) { app.open(WikiScreen(name)) }
         SheetRow("Share", Icons.Share) { act { app.share(address) } }
         SheetRow("Copy link", Icons.Copy) { act { app.copy(Site.ORIGIN + address, "Link") } }
         SheetRow("Add to a custom feed", Icons.Folder) { app.member("use custom feeds") { app.show { FolderSheet(app, live, about.id) } } }
-        SheetRow("Message the moderators", Icons.Mail) { app.reveal("/message/compose/?to=r/$name", "Message the moderators") }
+        SheetRow("Message the moderators", Icons.Mail) { act { app.member("send messages") { app.open(MessageScreen("r/$name")) } } }
         if (about.moderator) SheetRow("Moderate on Reddit", Icons.Lock) { app.reveal("/mod/$name/queue/", "Moderate r/$name") }
         SheetRow("Open on Reddit", Icons.Globe) { app.reveal(address, "r/$name") }
         SheetRow(if (tie.muted) "Unmute r/$name" else "Mute r/$name", Icons.EyeOff, colors.danger) {
@@ -145,6 +146,24 @@ class AboutScreen(private val name: String) : Screen {
         }
         Framed(app, { Crown(app, "About r/$name") { Tap(Icons.Globe, "Open on Reddit", tint = colors.quiet) { app.reveal("/r/$name/", "r/$name") } } }) {
             Rows(app, live, listing, state, topInset(), empty = "Nothing to read here" to "This community has not described itself.")
+        }
+    }
+
+    override suspend fun top(app: App) = state.toTop()
+}
+
+/** A page of a community's wiki. */
+class WikiScreen(private val name: String, private val page: String = "index") : Screen {
+    override val address = "/r/$name/wiki/$page/"
+    override val key = "wiki:${address.lowercase()}"
+    private var listing: Listing? = null
+    private val state = LazyListState()
+
+    @Composable
+    override fun Draw(app: App, live: Live) {
+        val listing = remember { listing ?: Listing(live, "wiki", address).also { this.listing = it } }
+        Framed(app, { Crown(app, "r/$name wiki") { Tap(Icons.Globe, "Open on Reddit", tint = colors.quiet) { app.reveal(address, "r/$name wiki") } } }) {
+            Rows(app, live, listing, state, topInset(), empty = "Nothing to read here" to "This community has no such page.")
         }
     }
 

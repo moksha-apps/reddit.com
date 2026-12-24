@@ -121,6 +121,25 @@ export const communities: Area = {
       return { rows };
     },
 
+    /** One page of a community's wiki, in parts that begin at its headings so that a long one still fits. */
+    async wiki({ at }, signal): Promise<Result> {
+      try {
+        const root = await html(String(at), signal);
+        root.querySelectorAll('main [id^="toc"]').forEach(node => node.remove());
+        const parts: { box: HTMLElement; size: number }[] = [];
+        for (const node of [...(root.querySelector(".md.wiki") ?? root.querySelector("main .md, main .wiki-content"))?.childNodes ?? []]) {
+          const last = parts[parts.length - 1];
+          const size = (node.textContent ?? "").length;
+          if (!last || last.size + size > 6000 || node instanceof Element && /^h[1-6]$/.test(node.localName) && last.size > 1500) parts.push({ box: document.createElement("div"), size: 0 });
+          const part = parts[parts.length - 1]!;
+          part.box.append(node);
+          part.size += size;
+        }
+        const title = attr(root.querySelector("shreddit-title"), "title").replace(/^r\/\S+ Wiki:\s*/, "");
+        return { rows: parts.map(({ box }, index) => ({ k: "text", id: `part:${index}`, body: rich(box).body })).filter(row => row.body.length), extra: { title } };
+      } catch (error) { const answer = closed(error); if (answer) return answer; throw error; }
+    },
+
     /** The communities and custom feeds of the person who is signed in. */
     async mine(_, signal): Promise<Result> {
       const [joined, custom] = await Promise.all([html("/svc/shreddit/left-nav-communities-section", signal), html("/svc/shreddit/left-nav-multireddits-section", signal).catch(() => null)]);

@@ -122,10 +122,13 @@ private fun NoticeRow(app: App, row: Notice) =
 @Composable
 private fun MessageRow(app: App, row: Message) {
     var open by remember { mutableStateOf(false) }
+    val whom = if (row.author.isNotEmpty()) "u/${row.author}" else row.sub
     Column(Modifier.padding(bottom = 1.dp).fillMaxWidth().background(if (row.fresh) colors.unread else colors.card).clickable(role = Role.Button) { if (row.path.isNotEmpty()) app.follow(row.path) else open = !open }.padding(16.dp).semantics { if (row.fresh) stateDescription = "Unread" }) {
         Label(row.title, size = 16, weight = if (row.fresh) FontWeight.Bold else FontWeight.SemiBold, lines = 2)
         Label(listOf(if (row.author.isEmpty()) "" else "u/${row.author}", row.sub, ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 2.dp, bottom = 6.dp), 13, colors.quiet)
         if (open || row.path.isEmpty() && row.body.size < 3) Prose(row.body, size = 15, open = app::follow) else Label(plain(row.body), size = 15, lines = 3, height = 21f)
+        // Only a message can be answered with one. A reply to a comment belongs in its thread.
+        if (row.path.isEmpty() && whom.isNotEmpty() && row.author != app.live?.account?.self?.name) Pill("Reply", Modifier.padding(top = 8.dp), quiet = true) { app.open(MessageScreen(whom, if (row.title.startsWith("re:", true)) row.title else "re: ${row.title}")) }
     }
 }
 

@@ -35,8 +35,8 @@ async function mark(flair: string, adult: boolean, spoiler: boolean, signal: Abo
 }
 
 /** Puts words into a plain field in a way its own page notices. */
-function type(field: HTMLTextAreaElement, text: string) {
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+function type(field: HTMLTextAreaElement | HTMLInputElement, text: string) {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, text);
   for (const name of ["input", "change"]) field.dispatchEvent(new Event(name, { bubbles: true, composed: true }));
 }
 
@@ -115,6 +115,24 @@ export const writing: Area = {
       return { target, field, answers: ["CreatePost"], names: "", holds: () => title.value === ask.title, result: made };
     },
 
+    /** A message to a person or to the moderators of a community, on Reddit's own form. Its address names who it is for. */
+    async message(ask, signal) {
+      const form = await need(() => customElements.get("compose-message-form") && document.querySelector<HTMLElement>("compose-message-form"), signal, 12_000);
+      const find = <T extends HTMLElement>(name: string) => need(() => deep<T>(form, `input[name="${name}"], textarea[name="${name}"]`), signal);
+      const [to, title, field] = await Promise.all([find<HTMLInputElement>("message-recipient-input"), find<HTMLInputElement>("message-title"), find<HTMLTextAreaElement>("message-content")]);
+      await wait(300);
+      if (to.value !== ask.id) type(to, String(ask.id));
+      type(title, String(ask.title));
+      const target = await need(() => form.querySelector<HTMLElement>('button[type="submit"]'), signal);
+      const refuses = () => to.getAttribute("aria-invalid") !== "true" ? ""
+        : words(deep(to.getRootNode() as ShadowRoot, "#helper-text")) || "Reddit can’t send a message to this account.";
+      // Reddit looks up whether a person takes messages as soon as the name stands there.
+      if (String(ask.id).startsWith("u/")) await until(refuses, signal, 2500);
+      // The form looks at its field before the field knows its new words, so it hears of them once more.
+      field.addEventListener("input", () => void wait(250).then(() => field.dispatchEvent(new Event("input", { bubbles: true, composed: true }))), { once: true, signal });
+      return { target, field, answers: ["SendMessageToSubreddit", "SendDirectChatToRedditor"], names: "", holds: () => to.value === ask.id && title.value === ask.title, refuses };
+    },
+
     /** New words for a post, on the page of that post. Its phone layout keeps the menu beside the post and not in it. */
     async editPost(ask, signal) {
       const id = String(ask.id);
@@ -132,7 +150,7 @@ export const writing: Area = {
   reads: {
     /** What a community lets a person post, and the flairs it offers. */
     async flairs({ name }, signal): Promise<Result> {
-      const root = await html(`/r/${name}/submit/?type=TEXT`, signal);
+      const root = await html(`${String(name).replace(/^(?:u_(.+)|(.+))$/, (_, person, sub) => person ? `/user/${person}` : `/r/${sub}`)}/submit/?type=TEXT`, signal);
       const form = root.querySelector("[allowed-post-types]");
       const box = root.querySelector(FLAIRS);
       let types: unknown = [];

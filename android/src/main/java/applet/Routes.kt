@@ -18,6 +18,8 @@ fun screenAt(path: String, query: (String) -> String? = { null }): Screen? {
         kind == "comments" && parts.size > 1 -> ThreadScreen("t3_${at(1)}")
         kind == "r" && parts.size == 2 && at(1).lowercase() !in setOf("popular", "all", "mod", "random") -> CommunityScreen(at(1))
         kind == "r" && at(2) == "comments" && parts.size > 3 -> thread(at(1), at(3), at(4), at(5))
+        kind == "r" && at(2) == "wiki" && at(3) != "revisions" && query("show_source") == null -> WikiScreen(at(1), parts.drop(3).joinToString("/").ifEmpty { "index" })
+        kind == "message" && at(1) == "compose" -> query("to")?.let { MessageScreen(if (it.contains('/')) it.trim('/') else "u/$it", query("subject").orEmpty()) }
         kind == "r" && at(2) == "search" -> query("q")?.let { SearchScreen(it, at(1)) }
         kind == "u" || kind == "user" -> when {
             parts.size == 2 || at(2) in Part.entries.map { it.path } -> ProfileScreen(at(1), Part.entries.find { it.path == at(2) } ?: Part.ALL)
