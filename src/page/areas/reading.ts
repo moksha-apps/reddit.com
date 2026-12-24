@@ -50,6 +50,8 @@ async function thread(root: ParentNode, signal: AbortSignal, early: (rows: Row[]
     const depth = above ? number(attr(above, "depth")) + 1 : 0;
     const parent = attr(above, "thingid");
     if (node.localName === "a") {
+      // Without a number, the link under a comment that already has a reply here leads to nothing new.
+      if (above?.querySelector("shreddit-comment") && !node.querySelector("faceplate-number")) continue;
       rows.push({ k: "deeper", id: `deeper:${parent || rows.length}`, parent, depth, path: new URL(attr(node, "href"), location.origin).pathname });
       continue;
     }

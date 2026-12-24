@@ -1,6 +1,6 @@
 import type { Command } from "@moksha/page";
 import type { Area, Result, Row } from "../area.ts";
-import { need, Unready } from "../controls.ts";
+import { choose, need, Unready } from "../controls.ts";
 import { all, attr, deep, has, wait, words } from "../dom.ts";
 import { note } from "../record.ts";
 import { html } from "../transport.ts";
@@ -34,6 +34,12 @@ async function mark(flair: string, adult: boolean, spoiler: boolean, signal: Abo
   await need(() => !open(), signal);
 }
 
+/** Puts words into a plain field in a way its own page notices. */
+function type(field: HTMLTextAreaElement, text: string) {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+  for (const name of ["input", "change"]) field.dispatchEvent(new Event(name, { bubbles: true, composed: true }));
+}
+
 /** The id of the post Reddit made. */
 const made = (reply: string): string => /"id"\s*:\s*"(t3_[a-z0-9]+)"/.exec(reply)?.[1] ?? "";
 
@@ -59,12 +65,18 @@ export const attach: Command<{ files: string[]; target: string; submissionId: st
 export const writing: Area = {
   stages: {
     /**
-     * A new post, on Reddit's own form. The applet opened that form with the title and the link in its address, and
-     * Reddit filled them in. The body is typed, so it never becomes part of an address.
+     * A new post, on Reddit's own form. The applet opened that form with the link in its address, and Reddit filled
+     * it in. The title and the body are typed, so they never become part of an address.
      */
     async post(ask, signal) {
       const title = await need(() => deep<HTMLTextAreaElement>(document, 'textarea[name="title"]'), signal, 12_000);
-      await need(() => title.value === ask.title, signal);
+      // Reddit may still be putting an old draft into the form, so the title has to stay as it was typed.
+      for (let calm = 0, pass = 0; calm < 3; pass++) {
+        if (pass > 40 || signal.aborted) throw new Unready("slow");
+        if (title.value === ask.title) calm++;
+        else { calm = 0; type(title, String(ask.title)); }
+        await wait(120);
+      }
       // A long video takes a while, so this waits far longer than for a control.
       const files = Number(ask.files ?? 0);
       if (files) await need(() => uploaded() >= files, signal, 180_000);
@@ -76,6 +88,18 @@ export const writing: Area = {
         return button && !button.disabled ? button : null;
       }, signal);
       return { target, field, answers: ["CreatePost"], names: "", result: made };
+    },
+
+    /** New words for a post. Reddit opens its editor in the post, on the page of that post. */
+    async editPost(ask, signal) {
+      const id = String(ask.id);
+      const own = await need(() => /^t3_[a-z0-9]+$/.test(id) && document.querySelector(`shreddit-post[id="${id}"]`), signal, 12_000);
+      (await choose(() => deep(own, "shreddit-post-overflow-menu button"), /^edit post/i, signal)).click();
+      const form = await need(() => own.querySelector("edit-post-form"), signal, 12_000);
+      const field = await need(() => { const found = deep<HTMLElement>(form, "[contenteditable]"); return found?.offsetHeight ? found : null; }, signal, 12_000);
+      const target = await need(() => deep<HTMLElement>(form, '[slot="submit-button"]'), signal);
+      await wait(300);
+      return { target, field, answers: ["/edit-post"], names: id };
     },
   },
 

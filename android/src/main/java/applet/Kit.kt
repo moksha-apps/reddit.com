@@ -157,6 +157,9 @@ fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = tru
 }
 
 /** 1234 as "1.2K". */
+/** A number with its word, as "1 comment" or "2.1K comments". */
+fun counted(value: Long, word: String) = "${short(value)} $word" + if (value == 1L) "" else "s"
+
 fun short(value: Long): String {
     val size = kotlin.math.abs(value)
     fun cut(by: Double, mark: String) = (value / by).let { if (kotlin.math.abs(it) >= 100) "${it.toLong()}$mark" else String.format(java.util.Locale.US, "%.1f", kotlin.math.floor(it * 10) / 10).removeSuffix(".0") + mark }

@@ -168,7 +168,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             Bar(app)
         }
         Column(Modifier.background(colors.card)) {
-            TopBar(app, "") { if (address.isNotEmpty()) Tap(Icons.Globe, "Open on Reddit", tint = colors.quiet) { app.reveal(address, "Reddit") } }
+            TopBar(app, post?.subName.orEmpty()) { if (address.isNotEmpty()) Tap(Icons.Globe, "Open on Reddit", tint = colors.quiet) { app.reveal(address, "Reddit") } }
             Divider()
         }
     }
@@ -212,7 +212,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     @Composable
     private fun Order(app: App, live: Live, post: Post) = Column {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(if (post.comments == 1L) "1 comment" else "${short(post.comments)} comments", Modifier.weight(1f).semantics { heading() }, 15, colors.text, FontWeight.Bold)
+            Label(counted(post.comments, "comment"), Modifier.weight(1f).semantics { heading() }, 15, colors.text, FontWeight.Bold)
             if (comment.isEmpty()) Chip((order ?: applet.Order.CONFIDENCE).label, glyph = Icons.Sort, more = true) {
                 app.show { SheetTitle("Sort comments by"); for (one in applet.Order.entries) SheetChoice(one.label, one == (order ?: applet.Order.CONFIDENCE)) { app.hide(); if (order != one) { order = one; rows.clear(); loaded = false; load(live) } } }
             }

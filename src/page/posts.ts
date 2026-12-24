@@ -130,7 +130,7 @@ function profileComment(node: Element): Row | null {
   if (!/^t1_[a-z0-9]+$/.test(id)) return null;
   const actions = node.querySelector("shreddit-comment-action-row");
   const title = node.querySelector("h2 a");
-  const place = node.querySelector<HTMLAnchorElement>('[data-testid="location-anchor"]:not(:has(img))');
+  const place = [...node.querySelectorAll('[data-testid="location-anchor"]')].find(link => words(link)) ?? null;
   const vote = attr(actions, "vote-state");
   return {
     k: "said", id, path: attr(node, "href"), title: words(title), post: attr(node.querySelector("shreddit-overflow-menu"), "post-id"),

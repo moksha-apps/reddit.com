@@ -11,6 +11,8 @@ sealed interface Row { val id: String }
 @Immutable
 data class Still(val url: String, val small: String, val full: String, val width: Int, val height: Int, val text: String = "", val link: String = "") {
     val ratio get() = if (width > 0 && height > 0) width.toFloat() / height else 0f
+    /** Its address says it is too small to fill a card. */
+    val tiny = Regex("[?&]width=(\\d+)").find(url)?.let { it.groupValues[1].toInt() < 400 } ?: false
 }
 
 @Immutable

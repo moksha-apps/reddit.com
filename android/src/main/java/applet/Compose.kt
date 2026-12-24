@@ -108,6 +108,9 @@ private fun paragraphs(text: String) = text.split(Regex("\n+")).filter { it.isNo
 /** New words for something the reader wrote before. */
 class EditScreen(private val id: String, private val sub: String, private val body: List<Block>?, edited: String? = null) : Screen {
     override val key = "edit:$id"
+    /** A post is edited on its own page, and a comment is not. */
+    private val whole = id.startsWith("t3_")
+    private val path = "/r/$sub/comments/${id.removePrefix("t3_")}/"
     override val bare = true
     override val rises = true
     private val before = edited ?: body.orEmpty().joinToString("\n\n") { it.words.text }
@@ -120,12 +123,12 @@ class EditScreen(private val id: String, private val sub: String, private val bo
     @Composable
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
         val field = remember { FocusRequester() }
-        LaunchedEffect(Unit) { live.drafts[key]?.let { text = it }; delay(280); runCatching { field.requestFocus() } }
-        WriteBar(app, if (id.startsWith("t3_")) "Edit post" else "Edit comment", "Save", text.isNotBlank() && text != before, busy) { send(app, live) }
+        LaunchedEffect(Unit) { live.drafts[key]?.let { text = it }; if (whole) live.scope.launch { live.desk.open(path) }; delay(280); runCatching { field.requestFocus() } }
+        WriteBar(app, if (whole) "Edit post" else "Edit comment", "Save", text.isNotBlank() && text != before, busy) { send(app, live) }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
             if (rich) Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).background(colors.unread, RoundedCornerShape(12.dp)).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label("Links, lists and bold words are lost when you save here.", Modifier.weight(1f), 14)
-                Pill("Edit on Reddit", quiet = true) { app.leave(); app.reveal("/r/$sub/comments/${id.removePrefix("t3_")}/", "Edit") }
+                Pill("Edit on Reddit", quiet = true) { app.leave(); app.reveal(path, "Edit") }
             }
             if (trouble.isNotEmpty()) Label(trouble, Modifier.padding(bottom = 8.dp), 14, colors.danger)
             Field(text, { text = it }, "Your words", Modifier.heightIn(min = 200.dp).focusRequester(field), size = 17, plain = true, enabled = !busy)
@@ -139,7 +142,9 @@ class EditScreen(private val id: String, private val sub: String, private val bo
         live.scope.launch {
             try {
                 val words = text.trim()
-                val ended = live.actions.press("send", JSONObject().put("kind", if (id.startsWith("t3_")) "editPost" else "editComment").put("id", id).put("sub", sub), words)
+                val ended = if (!whole) live.actions.press("send", JSONObject().put("kind", "editComment").put("id", id).put("sub", sub), words)
+                    else if (live.desk.open(path)) live.actions.press("post", JSONObject().put("kind", "editPost").put("id", id), words) else Ended(Outcome.FAILED)
+                if (whole) live.desk.left()
                 if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@launch }
                 live.drafts.remove(key)
                 live.marks.of(id).let { it.edited = words; it.at = System.currentTimeMillis() }

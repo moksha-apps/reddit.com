@@ -75,6 +75,8 @@ class Reader(private val session: Session, private val account: Account) {
                             is FeedState.Rows -> state.items.firstOrNull()?.takeIf { state.items.size.toLong() >= state.total.toLong() }?.let { top ->
                                 val head = JSONObject(top.value)
                                 val done = head.optBoolean("done")
+                                // A long answer comes in pieces, and only the last one is marked complete.
+                                if (done && !state.complete) return@map null
                                 if (!done && (early == null || told)) return@map null
                                 Read(Answer(head.optString("status"), head, state.items.drop(1).mapNotNull { row(it.value) }, head.optString("next")), done)
                             }

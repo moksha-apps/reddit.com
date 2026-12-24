@@ -140,7 +140,8 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                 itemsIndexed(listing.rows, { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
                     Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { if (row?.invoke(one) != true) RowView(app, live, one, inside) }
                 }
-                item("foot", "foot") {
+                // The list stays with the row it shows, so the foot of a full list must not be the one that was waiting.
+                item(if (listing.loaded) "foot" else "wait", "foot") {
                     when {
                         listing.failed -> if (listing.rows.isEmpty()) Blank("Couldn’t load this", "Check the connection, then try again.", action = "Try again") { listing.retry() }
                             else Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) { Label("Couldn’t load more", size = 14, color = colors.quiet); Pill("Try again", quiet = true) { listing.retry() } }

@@ -108,7 +108,7 @@ fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier =
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         VoteTap(if (up) Icons.VoteUpFill else Icons.VoteUp, "Upvote", up, if (up) colors.accent else colors.quiet) { vote(1) }
         val ink = if (up) colors.accent else if (down) colors.link else colors.text
-        Box(Modifier.semantics(true) { contentDescription = if (hidden) "Score hidden" else "${held.score} points" }) {
+        Box(Modifier.semantics(true) { contentDescription = if (hidden) "Score hidden" else counted(held.score, "point") }) {
             if (hidden && !held.touched) Label("Vote", size = 14, color = ink, weight = FontWeight.SemiBold) else Count(held.score, ink, held.touched)
         }
         VoteTap(if (down) Icons.VoteDownFill else Icons.VoteDown, "Downvote", down, if (down) colors.link else colors.quiet) { vote(-1) }
@@ -128,7 +128,7 @@ fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, rep
     Row(modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Votes(held, post.hidden, { live.marks.vote(post.id, post.sub, it) })
         Row(Modifier.padding(start = 4.dp).height(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Open comments") { reply?.invoke() ?: app.open(ThreadScreen(post.id, post.sub, start = post)) }.padding(horizontal = 10.dp)
-            .semantics(true) { contentDescription = "${post.comments} comments" }, verticalAlignment = Alignment.CenterVertically) {
+            .semantics(true) { contentDescription = counted(post.comments, "comment") }, verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Comment, colors.quiet)
             Label(short(post.comments), Modifier.padding(start = 6.dp).clearAndSetSemantics { }, 14, colors.text, FontWeight.SemiBold, 1)
         }
@@ -205,14 +205,27 @@ private fun VideoBox(app: App, post: Post, video: Video, wide: Int) {
 }
 
 @Composable
-private fun LinkBox(app: App, post: Post, media: Preview, wide: Int, covered: Boolean) =
-    Column(Modifier.fillMaxWidth().clip(Corner).background(colors.field).clickable(role = Role.Button, onClickLabel = "Open link") { app.follow(post.url) }) {
-        media.items.firstOrNull()?.takeIf { !covered }?.let { Picture(it.url, wide, Modifier.fillMaxWidth().aspectRatio(1.91f), before = it.small) }
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Link, colors.quiet, Modifier.padding(end = 8.dp), 16.dp)
-            Label(media.from.ifEmpty { post.domain }, Modifier.weight(1f), 14, colors.text, FontWeight.Medium, 1)
+private fun LinkBox(app: App, post: Post, media: Preview, wide: Int, covered: Boolean) {
+    val still = media.items.firstOrNull()?.takeIf { !covered }
+    // Reddit often has only a tiny picture of a page, which would blur when it fills the card.
+    if (still != null && still.tiny) {
+        Row(Modifier.fillMaxWidth().clip(Corner).background(colors.field).clickable(role = Role.Button, onClickLabel = "Open link") { app.follow(post.url) }, verticalAlignment = Alignment.CenterVertically) {
+            Picture(still.url, 320, Modifier.size(96.dp, 64.dp))
+            LinkName(media, post)
         }
+        return
     }
+    Column(Modifier.fillMaxWidth().clip(Corner).background(colors.field).clickable(role = Role.Button, onClickLabel = "Open link") { app.follow(post.url) }) {
+        still?.let { Picture(it.url, wide, Modifier.fillMaxWidth().aspectRatio(1.91f), before = it.small) }
+        LinkName(media, post)
+    }
+}
+
+@Composable
+private fun LinkName(media: Preview, post: Post) = Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Icon(Icons.Link, colors.quiet, Modifier.padding(end = 8.dp), 16.dp)
+    Label(media.from.ifEmpty { post.domain }, Modifier.weight(1f), 14, colors.text, FontWeight.Medium, 1)
+}
 
 @Composable
 private fun Thumb(app: App, post: Post, held: Held, side: Dp, modifier: Modifier) {

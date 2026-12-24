@@ -62,7 +62,7 @@ fun SaidCard(app: App, live: Live, row: Said) {
             Column(Modifier.weight(1f)) {
                 Label(row.author, size = 13, weight = FontWeight.SemiBold)
                 Label(held.edited ?: row.text, Modifier.padding(top = 2.dp), 15, lines = 6, height = 22f)
-                Label("${short(held.score)} points", Modifier.padding(top = 6.dp), 13, colors.quiet)
+                Label(counted(held.score, "point"), Modifier.padding(top = 6.dp), 13, colors.quiet)
             }
         }
     }
@@ -80,7 +80,7 @@ fun FoundCard(app: App, row: Found) =
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (row.nsfw) Label("NSFW · ", size = 13, color = colors.danger, weight = FontWeight.SemiBold)
                 if (row.spoiler) Label("Spoiler · ", size = 13, color = colors.quiet)
-                Label("${short(row.score)} votes · ${short(row.comments)} comments", size = 13, color = colors.quiet)
+                Label("${counted(row.score, "vote")} · ${counted(row.comments, "comment")}", size = 13, color = colors.quiet)
             }
         }
         if (row.image.isNotEmpty()) {
@@ -97,7 +97,7 @@ fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false) {
         Avatar(row.icon, 36.dp, Modifier.padding(end = 12.dp), row.name)
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Label("r/${row.name}", size = 16, weight = FontWeight.SemiBold, lines = 1)
-            if (row.weekly > 0) Label("${short(row.weekly)} weekly visitors", size = 13, color = colors.quiet, lines = 1)
+            if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), size = 13, color = colors.quiet, lines = 1)
             if (row.text.isNotEmpty()) Label(row.text, size = 13, color = colors.quiet, lines = 2)
         }
         if (star) Tap(if (tie.favorite) Icons.StarFill else Icons.Star, if (tie.favorite) "Remove from favorites" else "Add to favorites", tint = if (tie.favorite) colors.accent else colors.quiet) { live.marks.favorite(row.name, row.id) }

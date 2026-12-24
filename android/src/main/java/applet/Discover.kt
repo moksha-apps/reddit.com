@@ -183,7 +183,7 @@ class SearchScreen(text: String, private val inside: String = "") : Screen {
 /** A picture or video that was found, as large as the list is wide. */
 @Composable
 private fun Large(app: App, row: Found) = Column(Modifier.padding(bottom = 8.dp).fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.follow(row.path) }.padding(16.dp)) {
-    Label("${row.subName} · ${ago(row.at)}", size = 13, color = colors.quiet, lines = 1)
+    Label(if (row.at > 0) "${row.subName} · ${ago(row.at)}" else row.subName, size = 13, color = colors.quiet, lines = 1)
     Label(row.title, Modifier.padding(vertical = 6.dp), 16, weight = FontWeight.SemiBold, lines = 2)
     val box = Modifier.fillMaxWidth().aspectRatio(row.ratio.coerceIn(.8f, 2f))
     if (row.spoiler || row.nsfw && app.appearance.blur) Box(box.background(colors.field, RoundedCornerShape(12.dp)), Alignment.Center) { Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture") }
