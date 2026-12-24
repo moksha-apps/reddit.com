@@ -103,6 +103,8 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
     /** The website layer is over the applet. */
     var away by mutableStateOf(false)
     /** Reddit itself is being opened. */
+    /** Until the first list has answered. Its loading shapes carry on from the opening screen. */
+    var fresh = true
     var opening by mutableStateOf(false)
         private set
     lateinit var palette: Palette

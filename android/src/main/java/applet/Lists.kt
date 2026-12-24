@@ -124,6 +124,7 @@ fun BoxScope.PullRing(pull: Pull, top: Dp) {
 fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp = 0.dp, bottom: Dp = BarHeight, empty: Pair<String, String> = "Nothing here yet" to "", inside: String = "",
          refresh: (suspend () -> Unit)? = null, bones: Boolean = true, header: (LazyListScope.() -> Unit)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
     LaunchedEffect(listing) { listing.start() }
+    if (listing.loaded || listing.failed) SideEffect { app.fresh = false }
     val scope = rememberCoroutineScope()
     val pull = remember(listing) { Pull(scope) { refresh?.invoke(); if (!listing.refresh()) app.tell("Couldn’t refresh. Check the connection.") } }
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -146,7 +147,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                         listing.failed -> if (listing.rows.isEmpty()) Blank("Couldn’t load this", "Check the connection, then try again.", action = "Try again") { listing.retry() }
                             else Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) { Label("Couldn’t load more", size = 14, color = colors.quiet); Pill("Try again", quiet = true) { listing.retry() } }
                         listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty())
-                        !listing.loaded -> if (bones) Bones() else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
+                        !listing.loaded -> if (bones) Bones(now = app.fresh) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
                         listing.next.isNotEmpty() -> Box(Modifier.fillMaxWidth().height(88.dp), Alignment.Center) { Ring() }
                         listing.rows.isEmpty() -> Blank(empty.first, empty.second)
                         else -> Label("That’s everything", Modifier.padding(24.dp), 14, colors.quiet)

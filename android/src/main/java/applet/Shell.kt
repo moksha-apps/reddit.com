@@ -81,9 +81,10 @@ private fun Opening(app: App) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = maxWidth >= 720.dp
     Row(Modifier.fillMaxSize()) {
         if (wide) BottomBar(app, null, Modifier, rail = true)
-        Column(Modifier.weight(1f).fillMaxHeight().clipToBounds().statusBarsPadding()) {
-            Box(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 16.dp), Alignment.CenterStart) { Label(app.visits.tab.label, size = 20, color = colors.strong, weight = FontWeight.Bold) }
-            Bones()
+        Column(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
+            Spacer(Modifier.fillMaxWidth().background(colors.card).statusBarsPadding())
+            Box(Modifier.fillMaxWidth().background(colors.card).height(BarHeight).padding(horizontal = 16.dp), Alignment.CenterStart) { Label(app.visits.tab.label, size = 20, color = colors.strong, weight = FontWeight.Bold) }
+            Bones(now = true)
         }
     }
     if (!wide) BottomBar(app, null, Modifier.align(Alignment.BottomCenter))
