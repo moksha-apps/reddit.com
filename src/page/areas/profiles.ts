@@ -29,7 +29,11 @@ export const profiles: Area = {
   reads: {
     /** Who is signed in, asked from Reddit and not from the page, which still shows the last person after a change elsewhere. */
     async me(_, signal): Promise<Result> {
-      const me = (await json("/api/me.json", signal)).data;
+      // Reddit refuses this address to someone who is signed out.
+      const me = await json("/api/me.json", signal).then(answer => answer.data, reason => {
+        if (reason instanceof Refused && (reason.status === 401 || reason.status === 403)) return null;
+        throw reason;
+      });
       return { rows: [{ k: "me", id: me?.id ? `t2_${me.id}` : "nobody", icon: link(plain(me?.snoovatar_img) || plain(me?.icon_img)) }] };
     },
     async person({ name }, signal): Promise<Result> {

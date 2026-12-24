@@ -31,11 +31,15 @@ export const feeds = {
 /** Runs once per document. */
 export function start(page: PageRuntime) {
   if (page.location.origin !== ORIGIN) return;
+  // Signing in happens on the website itself, so its pages load as Reddit made them.
+  const signing = /^\/(login|register|account)(\/|$)/.test(page.location.pathname);
   // The applet draws the pictures itself. The website gets its own back whenever it is shown.
   // The form for a new post keeps them, because it measures each picture before it uploads it, and a block holds
   // back even a picture that never leaves the page.
-  page.net.block({ types: page.location.pathname.includes("/submit") ? ["font"] : ["image", "font"] });
-  page.net.holdMedia(true);
+  if (!signing) {
+    page.net.block({ types: page.location.pathname.includes("/submit") ? ["font"] : ["image", "font"] });
+    page.net.holdMedia(true);
+  }
   page.net.tap(["/svc/shreddit/graphql", "/create-comment", "/edit-comment", "/edit-post", "/svc/shreddit/comment"], settle, { requestBody: true });
   // The account is proven only once this page has drawn itself, which takes seconds. The posts come in that time.
   if (page.location.pathname === "/") ahead(HOME);
