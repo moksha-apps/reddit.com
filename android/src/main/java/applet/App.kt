@@ -69,7 +69,10 @@ class Desk(private val session: Session, private val account: Account, private v
         if (path == at && !again && proven()) return true
         at = ""
         return try {
+            // The page that is still open can prove the account too, until the new one takes its place.
+            val old = visit(session, "mark", 400) { true }
             if (!session.loadPath(ACTION, path)) return false
+            visit(session, "mark", 20_000) { it != old } ?: return false
             withTimeoutOrNull(20_000) { while (!proven()) delay(200); true }?.also { at = path } ?: false
         } catch (_: ClientFailure) { false }
     }

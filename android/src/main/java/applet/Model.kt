@@ -94,6 +94,9 @@ fun JSONObject.text(name: String): String = if (isNull(name)) "" else optString(
 fun <T> JSONArray?.each(read: (JSONObject) -> T?): List<T> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it)?.let(read) }
 fun JSONArray?.words(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }
 
+/** A new video that Reddit has not finished yet. Until then Reddit gives it out as a link. */
+val Post.waits get() = domain == "v.redd.it" && media is Preview
+
 private fun still(from: JSONObject) = Still(from.text("u"), from.text("s"), from.text("full").ifEmpty { from.text("u") }, from.optInt("w"), from.optInt("h"), from.text("text"), from.text("link"))
 
 private fun media(from: JSONObject): Media? {

@@ -127,6 +127,14 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     @Composable
     override fun Draw(app: App, live: Live) {
         LaunchedEffect(Unit) { app.seen[id] = Unit; if (!loaded && !loading) load(live) }
+        LaunchedEffect(post?.waits == true) {
+            var left = 20
+            while (post?.waits == true && left-- > 0) {
+                delay(6_000)
+                val found = live.reader.read("post", "id" to id).rows.firstOrNull() as? Post ?: continue
+                if (!found.waits) { live.marks.take(listOf(found)); post = found }
+            }
+        }
         val scope = rememberCoroutineScope()
         val pull = remember { Pull(scope) { load(live, true).join() } }
         val reels = remember { Reels() }

@@ -37,6 +37,8 @@ export function start(page: PageRuntime) {
   let phase = "";
   let name = "";
   let made = "";
+  // Tells this page from the one before it, even when both have the same address.
+  const mark = Math.random().toString(36).slice(2);
   const look = () => {
     // Reddit moves here once it has taken a new post, often before its reply could be read. It soon tidies this away.
     const created = new URLSearchParams(page.location.search).get("created") ?? "";
@@ -45,7 +47,7 @@ export function start(page: PageRuntime) {
     if (next !== phase || created && created !== made) {
       made = created || made;
       page.feed("session").set({ phase: next });
-      page.feed("visit").set({ phase: next, path: page.location.pathname, made });
+      page.feed("visit").set({ phase: next, path: page.location.pathname, made, mark });
       phase = next;
     }
     if (person && person.name !== name) page.feed("self").set({ id: person.id, name: name = person.name });

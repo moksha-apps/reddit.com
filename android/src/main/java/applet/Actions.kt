@@ -114,15 +114,7 @@ class Actions(private val session: Session, private val account: Account, privat
     }
 
     /** The new post that Reddit's form moved on to. A slow connection can lose the reply, but not this. */
-    private suspend fun made(): String? = withTimeoutOrNull(8_000) {
-        try {
-            session.observe(Query(ACTION, "visit", emptyMap(), "memory", emptyList(), "memory"), Bounds(0, 1)) { JSONObject(it) }.use { open ->
-                open.states.mapNotNull { state ->
-                    (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")?.optString("made")?.takeIf { it.startsWith("t3_") }
-                }.first()
-            }
-        } catch (_: ClientFailure) { null }
-    }
+    private suspend fun made(): String? = visit(session, "made", 8_000) { it.startsWith("t3_") }
 
     /** What the prepared control says, caught as it arrives so that no step is missed. */
     private class Watch {
@@ -204,4 +196,13 @@ class Actions(private val session: Session, private val account: Account, privat
         wishes.values.forEach { it.job?.cancel() }
         wishes.clear()
     }
+}
+
+/** One fact about the page the website layer is on, as soon as [fits] accepts it. */
+suspend fun visit(session: Session, name: String, patience: Long, fits: (String) -> Boolean): String? = withTimeoutOrNull(patience) {
+    try {
+        session.observe(Query(ACTION, "visit", emptyMap(), "memory", emptyList(), "memory"), Bounds(0, 1)) { JSONObject(it) }.use { open ->
+            open.states.mapNotNull { state -> (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")?.optString(name)?.takeIf { it.isNotEmpty() && fits(it) } }.first()
+        }
+    } catch (_: ClientFailure) { null }
 }

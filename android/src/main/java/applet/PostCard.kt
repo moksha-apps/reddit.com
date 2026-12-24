@@ -223,8 +223,8 @@ private fun LinkBox(app: App, post: Post, media: Preview, wide: Int, covered: Bo
 
 @Composable
 private fun LinkName(media: Preview, post: Post) = Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-    Icon(Icons.Link, colors.quiet, Modifier.padding(end = 8.dp), 16.dp)
-    Label(media.from.ifEmpty { post.domain }, Modifier.weight(1f), 14, colors.text, FontWeight.Medium, 1)
+    Icon(if (post.waits) Icons.Film else Icons.Link, colors.quiet, Modifier.padding(end = 8.dp), 16.dp)
+    Label(if (post.waits) "Reddit is still preparing this video" else media.from.ifEmpty { post.domain }, Modifier.weight(1f), 14, colors.text, FontWeight.Medium, 1)
 }
 
 @Composable
