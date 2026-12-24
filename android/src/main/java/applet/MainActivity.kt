@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val account = app.live?.account ?: return
         if (account.phase != Phase.READY || account.visiting) return
-        scope.launch { account.prove() }
+        scope.launch { account.prove(); app.returns++ }
         // Pictures the reader just picked are held back until the page with the form is proven again too.
         app.live?.desk?.again()
     }

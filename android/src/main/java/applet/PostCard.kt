@@ -111,7 +111,7 @@ fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier =
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         VoteTap(if (up) Icons.VoteUpFill else Icons.VoteUp, "Upvote", up, if (up) colors.accent else colors.quiet) { vote(1) }
         val ink = if (up) colors.accent else if (down) colors.link else colors.text
-        Box(Modifier.semantics(true) { contentDescription = if (hidden) "Score hidden" else counted(held.score, "point") }) {
+        Box(Modifier.clearAndSetSemantics { contentDescription = if (hidden) "Score hidden" else counted(held.score, "point") }) {
             if (hidden && !held.touched) Label("Vote", size = 14, color = ink, weight = FontWeight.SemiBold) else Count(held.score, ink, held.touched)
         }
         VoteTap(if (down) Icons.VoteDownFill else Icons.VoteDown, "Downvote", down, if (down) colors.link else colors.quiet) { vote(-1) }

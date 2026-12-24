@@ -37,6 +37,8 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         private set
     var head by mutableStateOf(org.json.JSONObject())
         private set
+    /** The return after which this list last tried again by itself. */
+    var tried = 0
     private val ids = HashSet<String>()
     private var job: Job? = null
 
@@ -128,6 +130,7 @@ fun BoxScope.PullRing(pull: Pull, top: Dp) {
 fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp = 0.dp, bottom: Dp = BarHeight, empty: Pair<String, String> = "Nothing here yet" to "", inside: String = "",
          refresh: (suspend () -> Unit)? = null, bones: Boolean = true, header: (LazyListScope.() -> Unit)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
     LaunchedEffect(listing) { listing.start() }
+    LaunchedEffect(listing, app.returns, listing.failed) { if (listing.failed && listing.tried != app.returns) { listing.tried = app.returns; listing.retry() } }
     if (listing.loaded || listing.failed) SideEffect { app.fresh = false }
     // A short message cannot be scrolled, so bars that slid away over the loading shapes would never come back.
     val short = (listing.loaded || listing.failed) && listing.rows.isEmpty()

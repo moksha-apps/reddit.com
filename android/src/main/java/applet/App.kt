@@ -89,6 +89,8 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
     val bars = Bars()
     val playback = Playback(context.applicationContext, scope, images::bytes)
     var live by mutableStateOf<Live?>(null)
+    /** How often the reader came back to the applet. A list that failed while they were away tries again once. */
+    var returns by mutableIntStateOf(0)
     /** Posts the reader opened, and pictures they uncovered, since the applet started. */
     val seen = mutableStateMapOf<String, Unit>()
     val bare = mutableStateMapOf<String, Unit>()

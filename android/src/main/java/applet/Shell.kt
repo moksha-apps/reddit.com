@@ -45,7 +45,7 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
         val bare = visits.top.bare
         // The page below stays composed, so Back shows it at once.
         val pages = visits.stack.takeLast(if (leaving == null) 2 else 1) + listOfNotNull(leaving)
-        Row(Modifier.fillMaxSize()) {
+        Beneath(app) {
             if (wide && !bare) BottomBar(app, live, Modifier, rail = true)
             Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().nestedScroll(app.bars)) {
                 pages.forEachIndexed { index, page ->
@@ -65,8 +65,8 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                 }
             }
         }
-        if (!bare && !wide) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
-            BottomBar(app, live, Modifier.graphicsLayer { translationY = app.bars.level * size.height })
+        if (!bare && !wide) Beneath(app) {
+            BottomBar(app, live, Modifier.align(Alignment.Bottom).graphicsLayer { translationY = app.bars.level * size.height })
         }
         SheetHost(app)
         AskHost(app)
@@ -74,6 +74,11 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
         if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.page).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
     }
 }
+
+/** What a sheet or a question covers. A screen reader cannot reach it until that is closed. */
+@Composable
+private fun Beneath(app: App, content: @Composable RowScope.() -> Unit) =
+    Row(Modifier.fillMaxSize().then(if (app.sheet != null || app.question != null) Modifier.clearAndSetSemantics { } else Modifier), content = content)
 
 /** The first moment, before the session answers. It already looks like Home. */
 @Composable

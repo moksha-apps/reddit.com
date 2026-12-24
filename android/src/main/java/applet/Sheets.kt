@@ -34,7 +34,8 @@ fun SheetHost(app: App) {
     val scope = rememberCoroutineScope()
     var height by remember { mutableIntStateOf(1) }
     Box(Modifier.fillMaxSize()) {
-        Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .4f * open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } })
+        Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .4f * open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } }
+            .semantics { contentDescription = "Close"; onClick { app.hide(); true } })
         Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().navigationBarsPadding().imePadding().padding(8.dp).widthIn(max = 560.dp).fillMaxWidth()
             .onSizeChanged { height = it.height.coerceAtLeast(1) }.graphicsLayer { translationY = (1f - open.value) * (size.height + 60.dp.toPx()) }
             .clip(RoundedCornerShape(28.dp)).background(colors.card).pointerInput(Unit) { detectTapGestures { } }
