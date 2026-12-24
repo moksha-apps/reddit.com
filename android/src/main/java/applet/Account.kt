@@ -41,6 +41,8 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     /** The page that holds the proof is in front, where nothing can be proven until the reader comes back. */
     var visiting = false
+    /** Reddit's page says that someone is signed in. */
+    private var here = false
 
     fun start() {
         // This watch says nothing about the person. While it is open the host also reports moves the website makes.
@@ -49,8 +51,8 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                 watch.states.collectLatest { state ->
                     if (state !is FeedState.Rows) return@collectLatest
                     when (state.items.singleOrNull()?.value?.optJSONObject("value")?.optString("phase")) {
-                        "ready" -> { if (phase == Phase.SIGN_IN || phase == Phase.GUEST) signedIn(); prove() }
-                        "signin" -> { forget(); if (phase != Phase.GUEST) phase = Phase.SIGN_IN }
+                        "ready" -> { if (phase == Phase.SIGN_IN || phase == Phase.GUEST) signedIn(); here = true; hold() }
+                        "signin" -> { here = false; forget(); if (phase != Phase.GUEST) phase = Phase.SIGN_IN }
                     }
                 }
             }
@@ -72,7 +74,12 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     fun lost() {
         current.value = 0
-        if (!visiting && phase == Phase.READY) scope.launch { prove() }
+        if (!visiting && phase == Phase.READY) scope.launch { hold() }
+    }
+
+    /** Proves the account, and tries again for as long as a slow connection gets in the way. */
+    private suspend fun hold() {
+        while (here && !visiting && current.value == 0L) { prove(); if (current.value == 0L) delay(1_500) }
     }
 
     /** Proves the account again and returns whether it is still the same person. */
@@ -88,7 +95,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
             null
         }
         if (found == null) {
-            if (phase == Phase.READY && !visiting) phase = Phase.STUCK
+            if ((phase == Phase.READY || phase == Phase.STARTING) && !visiting) phase = Phase.STUCK
             return false
         }
         val before = self
@@ -116,7 +123,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     fun retry() {
         phase = if (self == null) Phase.STARTING else Phase.READY
-        scope.launch { if (!prove() && phase == Phase.STARTING) phase = Phase.STUCK }
+        scope.launch { prove() }
     }
 
     /** Someone else is signed in, or nobody. Nothing of the last person may stay. */

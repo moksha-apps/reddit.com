@@ -1,7 +1,7 @@
 import type { Command } from "@moksha/page";
 import type { Area, Result, Row } from "../area.ts";
 import { choose, need, Unready } from "../controls.ts";
-import { all, attr, deep, has, wait, words } from "../dom.ts";
+import { all, attr, deep, has, until, wait, words } from "../dom.ts";
 import { note } from "../record.ts";
 import { html } from "../transport.ts";
 
@@ -70,13 +70,18 @@ export const writing: Area = {
      */
     async post(ask, signal) {
       const title = await need(() => deep<HTMLTextAreaElement>(document, 'textarea[name="title"]'), signal, 12_000);
+      // For a link Reddit looks up a title of its own and puts it in, over anything typed before that.
+      if (new URLSearchParams(location.search).get("type") === "LINK") await until(() => title.value, signal, 5_000);
       // Reddit may still be putting an old draft into the form, so the title has to stay as it was typed.
-      for (let calm = 0, pass = 0; calm < 3; pass++) {
-        if (pass > 40 || signal.aborted) throw new Unready("slow");
-        if (title.value === ask.title) calm++;
-        else { calm = 0; type(title, String(ask.title)); }
-        await wait(120);
-      }
+      const named = async () => {
+        for (let calm = 0, pass = 0; calm < 3; pass++) {
+          if (pass > 40 || signal.aborted) throw new Unready("slow");
+          if (title.value === ask.title) calm++;
+          else { calm = 0; type(title, String(ask.title)); }
+          await wait(120);
+        }
+      };
+      await named();
       // A long video takes a while, so this waits far longer than for a control.
       const files = Number(ask.files ?? 0);
       if (files) await need(() => uploaded() >= files, signal, 180_000);
@@ -87,7 +92,8 @@ export const writing: Area = {
         const button = deep<HTMLButtonElement>(document, "#inner-post-submit-button");
         return button && !button.disabled ? button : null;
       }, signal);
-      return { target, field, answers: ["CreatePost"], names: "", result: made };
+      await named();
+      return { target, field, answers: ["CreatePost"], names: "", holds: () => title.value === ask.title, result: made };
     },
 
     /** New words for a post, on the page of that post. Its phone layout keeps the menu beside the post and not in it. */
@@ -114,8 +120,8 @@ export const writing: Area = {
       try { types = JSON.parse(attr(form, "allowed-post-types") || "[]"); } catch { /* Reddit gave none. */ }
       const allowed = has(box, "flairs-allowed");
       const rows: Row[] = !allowed ? [] : [...box!.querySelectorAll("data[data-id]")].map(node => ({
-        k: "flair", id: attr(node, "data-id"), text: attr(node, "data-text") || words(node), color: attr(node, "data-background-color"), light: attr(node, "data-text-color") === "LIGHT",
-      }));
+        k: "flair", id: attr(node, "data-id"), text: (attr(node, "data-text") || words(node)).trim(), color: attr(node, "data-background-color"), light: attr(node, "data-text-color") === "LIGHT",
+      })).filter(row => row.text); // Reddit's own form leaves out a flair without words.
       return { rows, status: form ? "ok" : "gate", extra: { types, required: has(box, "flairs-required"), spoilers: has(box, "spoiler-tag-allowed"), body: has(form, "body-required") } };
     },
   },

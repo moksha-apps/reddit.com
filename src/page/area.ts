@@ -27,6 +27,8 @@ export interface Ready {
   answers: string[];
   /** What the request must mention, such as the id of the post. */
   names: string;
+  /** Whether everything else on the form still stands as wanted. It is asked right before the press. */
+  holds?: () => boolean;
   /** Reads what the applet wants back from the reply, such as the id of a new comment. */
   result?: (reply: string) => string;
 }

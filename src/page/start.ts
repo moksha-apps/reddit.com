@@ -34,12 +34,16 @@ export function start(page: PageRuntime) {
   page.net.tap(["/svc/shreddit/graphql", "/create-comment", "/edit-comment", "/edit-post", "/svc/shreddit/comment"], settle, { requestBody: true });
   let phase = "";
   let name = "";
+  let made = "";
   const look = () => {
+    // Reddit moves here once it has taken a new post, often before its reply could be read. It soon tidies this away.
+    const created = new URLSearchParams(page.location.search).get("created") ?? "";
     const person = viewer(page.document);
     const next = person ? "ready" : person === null ? "signin" : "pending";
-    if (next !== phase) {
+    if (next !== phase || created && created !== made) {
+      made = created || made;
       page.feed("session").set({ phase: next });
-      page.feed("visit").set({ phase: next, path: page.location.pathname });
+      page.feed("visit").set({ phase: next, path: page.location.pathname, made });
       phase = next;
     }
     if (person && person.name !== name) page.feed("self").set({ id: person.id, name: name = person.name });

@@ -118,6 +118,7 @@ export const press: Command<Press> = (_, args) => {
     ],
     guard: (element: Element | null, completed: number) => {
       if (current !== prepared || element !== (completed < typed ? field : target)) return false;
+      if (completed === last && prepared.ready.holds?.() === false) return false;
       if (completed === last) active = { target: args.target, submissionId: args.submissionId, attemptId: args.attemptId, startedAt: Date.now(), prepared };
       return true;
     },

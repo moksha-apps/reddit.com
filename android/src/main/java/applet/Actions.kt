@@ -5,11 +5,13 @@ import computer.nirvana.moksha.client.Codec
 import computer.nirvana.moksha.contracts.Bounds
 import computer.nirvana.moksha.contracts.Query
 import computer.nirvana.moksha.runtime.Submission
+import computer.nirvana.moksha.sdk.FeedState
 import computer.nirvana.moksha.sdk.Session
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -82,7 +84,7 @@ class Actions(private val session: Session, private val account: Account, privat
                 val watch = Watch()
                 try {
                     session.observe(Query(context, if (context == MAIN) "stage" else "desk", mapOf("feedKey" to key), "account", emptyList(), "private"), Bounds(0, 1), watch::hear).use { open ->
-                        val lost = scope.launch { open.states.first { it is computer.nirvana.moksha.sdk.FeedState.Failed || it is computer.nirvana.moksha.sdk.FeedState.Closed }; watch.ready.complete(JSONObject()) }
+                        val lost = scope.launch { open.states.first { it is FeedState.Failed || it is FeedState.Closed }; watch.ready.complete(JSONObject()) }
                         try {
                             val ready = withTimeoutOrNull(patience) { watch.ready.await() } ?: return@withLock Ended(Outcome.FAILED)
                             when (ready.optString("phase")) {
@@ -95,6 +97,7 @@ class Actions(private val session: Session, private val account: Account, privat
                                     val said = if (outcome == Outcome.FAILED && !watch.answer.isCompleted) null else withTimeoutOrNull(if (outcome == Outcome.DONE) 1_500 else 6_000) { watch.answer.await() }
                                     return@withLock when {
                                         said != null -> Ended(if (said.optBoolean("accepted")) Outcome.DONE else Outcome.FAILED, said.optString("message"), said.optString("result"))
+                                        outcome == Outcome.UNSURE && ask.optString("kind") == "post" -> made()?.let { Ended(Outcome.DONE, result = it) } ?: Ended(outcome)
                                         else -> Ended(outcome)
                                     }
                                 }
@@ -108,6 +111,17 @@ class Actions(private val session: Session, private val account: Account, privat
             }
             Ended(Outcome.FAILED)
         }
+    }
+
+    /** The new post that Reddit's form moved on to. A slow connection can lose the reply, but not this. */
+    private suspend fun made(): String? = withTimeoutOrNull(8_000) {
+        try {
+            session.observe(Query(ACTION, "visit", emptyMap(), "memory", emptyList(), "memory"), Bounds(0, 1)) { JSONObject(it) }.use { open ->
+                open.states.mapNotNull { state ->
+                    (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")?.optString("made")?.takeIf { it.startsWith("t3_") }
+                }.first()
+            }
+        } catch (_: ClientFailure) { null }
     }
 
     /** What the prepared control says, caught as it arrives so that no step is missed. */
