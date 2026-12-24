@@ -260,6 +260,8 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                         if (row.pinned) Icon(Icons.Pin, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Pinned")
                         if (row.locked) Icon(Icons.Lock, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Locked")
                         Label(" · ${ago(row.at)}" + (if (row.edited || held.edited != null) " · edited" else "") + if (shut && under > 0) " · $under hidden" else "", size = 13, color = colors.quiet, lines = 1)
+                        // A folded comment keeps its first words, so one that Reddit folds itself is not a mystery.
+                        if (shut && !gone) Label(" · " + plain(row.body).take(120).replace('\n', ' '), Modifier.weight(1f), 13, colors.quiet, lines = 1)
                     }
                     if (!shut) {
                         if (row.flair.isNotEmpty()) Label(row.flair, Modifier.padding(bottom = 4.dp, end = 16.dp), 12, colors.quiet, lines = 1)

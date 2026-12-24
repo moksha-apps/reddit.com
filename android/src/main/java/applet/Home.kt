@@ -75,7 +75,7 @@ class HomeScreen : Screen {
                 if (feed == Feed.POPULAR) Chip(sort.label, glyph = Icons.Sort, more = true) {
                     app.show { SheetTitle("Sort by"); for (one in Sort.entries) SheetChoice(one.label, one == sort) { sort = one; app.hide() } }
                 }
-                Tap(Icons.Settings, "How posts look", tint = colors.quiet) { app.show { DensitySheet(app) } }
+                Tap(Icons.Card, "How posts look", tint = colors.quiet) { app.show { DensitySheet(app) } }
             }
         }) {
             Rows(app, live, listing, state, topInset(), empty = "Nothing here yet" to "Join a few communities and their posts will show up here.")
