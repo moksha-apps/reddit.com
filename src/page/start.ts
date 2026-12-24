@@ -1,0 +1,53 @@
+import { feed, readBatch, type PageRuntime } from "@moksha/page";
+import { viewer } from "./identity.ts";
+import { run } from "./read.ts";
+import { prepare, settle } from "./stage.ts";
+
+const ORIGIN = "https://www.reddit.com";
+const ROWS_MAX = 600;
+
+export const feeds = {
+  /** Whether someone is signed in, without saying who. */
+  session: feed({ shape: "value" }),
+  /** The same for the page that opens when the website itself is shown. */
+  visit: feed({ shape: "value" }),
+  self: feed({ shape: "value" }),
+  /** What a screen asked for, read for the signed-in account. */
+  list: feed({ shape: "list", keyed: true, max: ROWS_MAX, load: run }),
+  /** The same without an account. */
+  guest: feed({ shape: "list", keyed: true, max: ROWS_MAX, load: (key, signal, handle) => {
+    if (viewer(document)) throw new Error("Someone is signed in");
+    return run(key, signal, handle);
+  } }),
+  /** One of Reddit's controls, made ready for one press. */
+  stage: feed({ shape: "value", keyed: true, load: prepare }),
+  /** The same on the page that opens for a new post or comment. */
+  desk: feed({ shape: "value", keyed: true, load: prepare }),
+};
+
+/** Runs once per document. */
+export function start(page: PageRuntime) {
+  if (page.location.origin !== ORIGIN) return;
+  // The applet draws the pictures itself. The website gets its own back whenever it is shown.
+  page.net.block({ types: ["image", "font"] });
+  page.net.holdMedia(true);
+  page.net.tap(["/svc/shreddit/graphql", "/create-comment", "/edit-comment", "/svc/shreddit/comment"], settle, { requestBody: true });
+  let phase = "";
+  let name = "";
+  const look = () => {
+    const person = viewer(page.document);
+    const next = person ? "ready" : person === null ? "signin" : "pending";
+    if (next !== phase) {
+      page.feed("session").set({ phase: next });
+      page.feed("visit").set({ phase: next, path: page.location.pathname });
+      phase = next;
+    }
+    if (person && person.name !== name) page.feed("self").set({ id: person.id, name: name = person.name });
+  };
+  const batch = readBatch(look, 120, 400);
+  const observer = new MutationObserver(() => batch.schedule());
+  page.onDocument(() => {
+    look();
+    observer.observe(page.document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["user-logged-in", "logged-in-user-id"] });
+  });
+}

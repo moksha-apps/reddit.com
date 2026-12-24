@@ -1,0 +1,97 @@
+import type { Command } from "@moksha/page";
+import type { Area, Result, Row } from "../area.ts";
+import { need, Unready } from "../controls.ts";
+import { all, attr, deep, has, wait, words } from "../dom.ts";
+import { note } from "../record.ts";
+import { html } from "../transport.ts";
+
+const FLAIRS = "r-post-flairs-modal";
+
+/** The flair, NSFW and spoiler choices, which Reddit keeps together behind one button. */
+async function mark(flair: string, adult: boolean, spoiler: boolean, signal: AbortSignal) {
+  const root = await need(() => deep(document, FLAIRS)?.shadowRoot, signal);
+  const find = (selector: string) => need(() => root.querySelector<HTMLElement>(selector), signal);
+  const open = () => has(root.querySelector("faceplate-dialog"), "open");
+  const button = await find("#reddit-post-flair-button");
+  for (let pass = 0; pass < 5 && !open(); pass++) { button.click(); await wait(600); }
+  if (!open()) throw new Unready("slow");
+  if (flair) {
+    const choice = root.querySelector<HTMLElement>(`faceplate-radio-input[value="${CSS.escape(flair)}"]`);
+    if (!choice) throw new Unready("missing");
+    choice.click();
+  }
+  for (const [name, on] of [["isNsfw", adult], ["isSpoiler", spoiler]] as const) {
+    const box = root.querySelector<HTMLElement>(`faceplate-switch-input[name="${name}"]`);
+    if (!box) { if (on) throw new Unready("missing"); continue; }
+    if (has(box, "checked") !== on) box.click();
+  }
+  await wait(200);
+  // The Add button only passes the press on to this form, and only for a person's own finger.
+  const add = await find("#post-flair-modal-apply-button");
+  const form = add.closest<HTMLElement & Record<string, any>>("faceplate-form");
+  if (!form) throw new Unready("missing");
+  form.submit(form.action, undefined, add);
+  await need(() => !open(), signal);
+}
+
+/** The id of the post Reddit made. */
+const made = (reply: string): string => /"id"\s*:\s*"(t3_[a-z0-9]+)"/.exec(reply)?.[1] ?? "";
+
+const MEDIA = "r-post-media-input";
+
+/** How many of the added files Reddit has taken. */
+function uploaded(): number {
+  const value = (deep(document, MEDIA) as (HTMLElement & { value?: unknown }) | null)?.value;
+  try { return typeof value === "string" && value ? [JSON.parse(value)].flat().length : 0; } catch { return 0; }
+}
+
+/** Gives the chosen files to Reddit's own form. The form uploads them, and the post's control waits for that. */
+export const attach: Command<{ files: string[]; target: string; submissionId: string; attemptId: string }> = (_, args) => ({
+  steps: [{ op: "attachFiles", target: { css: `${MEDIA} input[type="file"]`, pierce: true, nth: 0 }, files: args.files, via: "input", timeoutMs: 12_000 }],
+  until: () => {
+    const taken = uploaded() > 0 || deep<HTMLButtonElement>(document, "#inner-post-submit-button")?.disabled === true;
+    if (taken) note(args, true);
+    return taken;
+  },
+  deadlineMs: 14_000,
+});
+
+export const writing: Area = {
+  stages: {
+    /**
+     * A new post, on Reddit's own form. The applet opened that form with the title and the link in its address, and
+     * Reddit filled them in. The body is typed, so it never becomes part of an address.
+     */
+    async post(ask, signal) {
+      const title = await need(() => deep<HTMLTextAreaElement>(document, 'textarea[name="title"]'), signal, 12_000);
+      await need(() => title.value === ask.title, signal);
+      // A long video takes a while, so this waits far longer than for a control.
+      const files = Number(ask.files ?? 0);
+      if (files) await need(() => uploaded() >= files, signal, 180_000);
+      const { flair = "", adult = false, spoiler = false } = ask as { flair?: string; adult?: boolean; spoiler?: boolean };
+      if (flair || adult || spoiler) await mark(flair, adult, spoiler, signal);
+      const field = ask.body ? await need(() => all(document, '[name="body"][contenteditable="true"]').find(one => one.offsetHeight > 0), signal) : undefined;
+      const target = await need(() => {
+        const button = deep<HTMLButtonElement>(document, "#inner-post-submit-button");
+        return button && !button.disabled ? button : null;
+      }, signal);
+      return { target, field, answers: ["CreatePost"], names: "", result: made };
+    },
+  },
+
+  reads: {
+    /** What a community lets a person post, and the flairs it offers. */
+    async flairs({ name }, signal): Promise<Result> {
+      const root = await html(`/r/${name}/submit/?type=TEXT`, signal);
+      const form = root.querySelector("[allowed-post-types]");
+      const box = root.querySelector(FLAIRS);
+      let types: unknown = [];
+      try { types = JSON.parse(attr(form, "allowed-post-types") || "[]"); } catch { /* Reddit gave none. */ }
+      const allowed = has(box, "flairs-allowed");
+      const rows: Row[] = !allowed ? [] : [...box!.querySelectorAll("data[data-id]")].map(node => ({
+        k: "flair", id: attr(node, "data-id"), text: attr(node, "data-text") || words(node), color: attr(node, "data-background-color"), light: attr(node, "data-text-color") === "LIGHT",
+      }));
+      return { rows, status: form ? "ok" : "gate", extra: { types, required: has(box, "flairs-required"), spoilers: has(box, "spoiler-tag-allowed"), body: has(form, "body-required") } };
+    },
+  },
+};

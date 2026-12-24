@@ -1,0 +1,50 @@
+import type { Area, Result, Row } from "../area.ts";
+import { bring, need, Unready } from "../controls.ts";
+import { attr, deep, link } from "../dom.ts";
+import { json, Refused } from "../transport.ts";
+import { unblock } from "./settings.ts";
+import { plain } from "./communities.ts";
+
+export const profiles: Area = {
+  stages: {
+    async follow({ name, id, value }, signal) {
+      const host = await bring(`/svc/shreddit/user-hover-card/${encodeURIComponent(String(name))}`, signal);
+      const control = await need(() => host.querySelector("follow-button"), signal, 3000).catch(() => { throw new Unready("missing"); });
+      const now = control.hasAttribute("is-followed") && attr(control, "is-followed") !== "false";
+      const target = await need(() => deep<HTMLElement>(control, `[slot="button-${now ? "unfollow" : "follow"}"] button`), signal);
+      return { target: now === value ? null : target, answers: ["UpdateProfileFollowState"], names: String(id) };
+    },
+    /** Reddit blocks at the first press here, so the applet asks before it prepares this. */
+    async block({ name, id, value }, signal) {
+      const answer = { answers: ["UpdateRedditorBlockState"], names: String(id) };
+      // The page of a blocked account has no such button, so the way back is the list in the settings.
+      if (!value) return { ...answer, target: await unblock(String(name), signal) };
+      const host = await bring(`/user/${encodeURIComponent(String(name))}/`, signal, 'shreddit-async-loader[bundlename="user_blocking"]');
+      const control = await need(() => host.querySelector<HTMLElement>("user-blocking"), signal, 3000).catch(() => { throw new Unready("missing"); });
+      const target = await need(() => { const found = deep<HTMLElement>(control, "li div"); return found && customElements.get("user-blocking") ? found : null; }, signal);
+      return { ...answer, target };
+    },
+  },
+
+  reads: {
+    async person({ name }, signal): Promise<Result> {
+      const base = `/user/${encodeURIComponent(String(name))}`;
+      let about: any;
+      try { about = (await json(`${base}/about.json`, signal)).data; }
+      catch (error) {
+        if (error instanceof Refused && (error.status === 403 || error.status === 404)) return { rows: [], status: "gate", extra: { code: error.status } };
+        throw error;
+      }
+      if (!about || about.is_suspended) return { rows: [], status: "gate", extra: { code: about ? 403 : 404 } };
+      const place = about.subreddit ?? {};
+      const rows: Row[] = [{
+        k: "profile", id: `t2_${about.id}`, name: about.name, place: place.name ?? "", title: plain(place.title), text: plain(place.public_description), at: (about.created_utc ?? 0) * 1000,
+        icon: link(plain(about.snoovatar_img) || plain(about.icon_img)), banner: link(plain(place.banner_img)), karma: about.total_karma ?? 0, posts: about.link_karma ?? 0, comments: about.comment_karma ?? 0,
+        followers: place.subscribers ?? 0, followed: !!place.user_is_subscriber, blocked: !!about.is_blocked, chats: about.accept_chats !== false, follows: about.accept_followers !== false, admin: !!about.is_employee, nsfw: !!place.over_18,
+      }];
+      const won = await json(`${base}/trophies.json`, signal).catch(() => null);
+      (won?.data?.trophies ?? []).slice(0, 60).forEach((one: any, index: number) => rows.push({ k: "trophy", id: `trophy:${index}`, name: plain(one.data?.name), icon: link(plain(one.data?.icon_70)), text: plain(one.data?.description) }));
+      return { rows };
+    },
+  },
+};

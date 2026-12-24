@@ -1,0 +1,147 @@
+import type { Row } from "./area.ts";
+import { attr, has, link, number, sized, time, words } from "./dom.ts";
+import { excerpt, rich } from "./rich.ts";
+
+/** The widest picture a phone needs in a list. The viewer asks for the whole one. */
+const WIDE = 1080;
+
+function films(player: Element): { u: string; w: number; h: number; b: number }[] {
+  try {
+    const packaged = JSON.parse(attr(player, "packaged-media-json"));
+    return packaged.playbackMp4s.permutations.map((one: any) => ({
+      u: link(one.source.url), w: one.source.dimensions.width, h: one.source.dimensions.height, b: one.source.bitrateBps ?? 0,
+    })).filter((one: any) => one.u).sort((a: any, b: any) => a.h - b.h);
+  } catch { return []; }
+}
+
+function picture(image: Element | null, whole: Element | null = null) {
+  const u = sized(image, WIDE);
+  if (!u) return null;
+  return { u, s: sized(image, 320), full: link(attr(whole, "src") || attr(whole, "data-lazy-src")) || u, w: number(attr(image, "width")), h: number(attr(image, "height")) };
+}
+
+/** Width over height, which the website works out for each post before its picture arrives. */
+function shape(post: Element): number {
+  const box = post.querySelector("shreddit-aspect-ratio, [id$='-aspect-ratio']");
+  const style = attr(box, "style");
+  const found = /--aspect-ratio:\s*([\d.]+)(?:\s*\/\s*([\d.]+))?/.exec(style) ?? /aspect-ratio:\s*([\d.]+)(?:\s*\/\s*([\d.]+))?/.exec(style);
+  return found ? number(found[1]) / (number(found[2]) || 1) : 0;
+}
+
+function media(post: Element, type: string): Record<string, unknown> | null {
+  const box = post.querySelector('[slot="post-media-container"]');
+  const player = post.querySelector("shreddit-player, shreddit-player-2");
+  if (player && (type === "video" || type === "gif" || type === "multi_media" || type === "crosspost")) {
+    const list = films(player);
+    const first = list[list.length - 1];
+    let seconds = 0;
+    try { seconds = JSON.parse(attr(player, "packaged-media-json")).playbackMp4s.duration ?? 0; } catch { /* It has no length. */ }
+    return { t: "video", poster: link(attr(player, "poster")), films: list, src: link(attr(player, "src")), captions: link(attr(player, "caption-url")),
+      w: first?.w ?? 0, h: first?.h ?? 0, ratio: shape(post), seconds, silent: type === "gif" || attr(player, "post-type") === "gif" };
+  }
+  const pages = [...post.querySelectorAll('gallery-carousel li[slot^="page-"], shreddit-gallery-carousel li[slot^="page-"], [slot="post-media-container"] li[slot^="page-"]')];
+  if (pages.length) {
+    const items = pages.map(page => {
+      const all = [...page.querySelectorAll("img")];
+      const main = all.find(one => attr(one, "srcset") || attr(one, "data-lazy-srcset")) ?? all[0] ?? null;
+      const found = picture(main, all.find(one => /^https:\/\/i\.redd\.it\//.test(attr(one, "src") || attr(one, "data-lazy-src"))) ?? null);
+      return found && { ...found, text: words(page.querySelector("figcaption")), link: link(attr(page.querySelector('figcaption a[href^="http"], a[href^="http"]:not(:has(img))'), "href")) };
+    }).filter(Boolean);
+    if (items.length) return { t: "gallery", items };
+  }
+  if (type === "image" || type === "multi_media" || type === "gif") {
+    const found = picture(box?.querySelector("img#post-image, img.preview-img, img[srcset]") ?? box?.querySelector("img") ?? null, box?.querySelector('img[src^="https://i.redd.it"]') ?? null);
+    return found && { t: "image", items: [found] };
+  }
+  const embed = post.querySelector("shreddit-embed");
+  const thumb = picture(post.querySelector('[slot="thumbnail"] img') ?? box?.querySelector("img[srcset], img") ?? null);
+  if (type === "link" || embed) return { t: "link", ...(thumb ? { items: [thumb] } : {}), from: attr(embed, "providername") };
+  return null;
+}
+
+function poll(post: Element): Record<string, unknown> | null {
+  const box = post.querySelector("shreddit-post-poll");
+  if (!box) return null;
+  const options = [...box.querySelectorAll('faceplate-radio-input[name="poll"]')].map(one => ({ id: attr(one, "value"), text: words(one), votes: -1, chosen: has(one, "checked") }));
+  const results = options.length ? options : [...box.querySelectorAll("li, [data-testid*=option]")].map(one => ({
+    id: "", text: words(one.querySelector("span:not(:has(*)):last-of-type") ?? one), votes: number(attr(one.querySelector("faceplate-number"), "number")), chosen: !!one.querySelector('svg[icon-name*="check"]'),
+  }));
+  return { open: options.length > 0, options: results, total: number(attr(box.querySelector("faceplate-number"), "number")), ends: time(attr(box.querySelector("faceplate-timeago"), "ts")) };
+}
+
+/** A post from its `shreddit-post` element. A whole one also has its body, which a list leaves out. */
+export function post(node: Element, whole = false): Row | null {
+  const id = attr(node, "id");
+  if (!/^t3_[a-z0-9]+$/.test(id)) return null;
+  const type = attr(node, "post-type");
+  const text = node.querySelector('[slot="text-body"]');
+  const content = text?.querySelector('[id$="-post-rtjson-content"], .md') ?? text;
+  const flair = node.querySelector("shreddit-post-flair");
+  const menu = node.querySelector("shreddit-post-overflow-menu");
+  const inside = node.querySelector('[slot="post-media-container"] a[href*="/comments/"], [slot="post-media-container"] shreddit-post');
+  const vote = attr(node, "vote-type");
+  const body = whole ? rich(content) : null;
+  return {
+    k: "post", id, type,
+    title: attr(node, "post-title"), path: attr(node, "permalink"), url: link(attr(node, "content-href")),
+    author: attr(node, "author"), authorId: attr(node, "author-id"), gone: has(node, "is-author-deleted"),
+    sub: attr(node, "subreddit-name"), subName: attr(node, "subreddit-prefixed-name"), subId: attr(node, "subreddit-id"),
+    icon: link(attr(node.querySelector('[data-testid="subreddit-name"] img, [slot="credit-bar"] img'), "src")) || link(attr(node, "icon")),
+    score: number(attr(node, "score")), hidden: !node.hasAttribute("score"), comments: number(attr(node, "comment-count")), awards: number(attr(node, "award-count")),
+    ratio: number(attr(node, "upvote-ratio")), at: time(attr(node, "created-timestamp")), domain: attr(node, "domain"),
+    flair: words(flair?.querySelector('[aria-label^="Flair"]') ?? flair), language: attr(node, "post-language"),
+    nsfw: has(node, "nsfw"), spoiler: has(node, "spoiler"), locked: has(node, "locked"), pinned: has(node, "stickied") || has(node, "pinned"),
+    archived: !!node.querySelector('[slot="post-archived-banner"]'), removed: words(node.querySelector('[slot="post-removed-banner"]')),
+    vote: vote === "upvote" ? 1 : vote === "downvote" ? -1 : 0, saved: has(menu, "is-post-saved"), followed: has(menu, "is-post-followed"),
+    joined: has(node, "is-subscribed"), crosspostable: has(node, "is-crosspostable"),
+    text: whole ? "" : excerpt(content), ...(body ? { body: body.body, cut: body.cut } : {}),
+    media: media(node, type), poll: poll(node),
+    cross: type === "crosspost" && inside ? cross(inside) : null,
+  };
+}
+
+function cross(node: Element): Record<string, unknown> {
+  const box = node.closest('[slot="post-media-container"]') ?? node;
+  const address = link(attr(node, "href") || attr(node, "permalink"));
+  const community = /\/(r|user)\/([^/]+)\//.exec(address);
+  return {
+    path: address ? new URL(address).pathname : "", sub: community ? `${community[1] === "r" ? "r" : "u"}/${community[2]}` : "",
+    title: words(box.querySelector('h2, h3, [id*="title"], [data-testid*=title]')) || attr(node, "aria-label") || words(node).slice(0, 300),
+    media: picture(box.querySelector("img[srcset]")), text: excerpt(box.querySelector('[id$="-post-rtjson-content"], .md'), 200),
+  };
+}
+
+/** Every post of a page in its order, once each. Advertising is left out. */
+export function posts(root: ParentNode): Row[] {
+  const seen = new Set<string>();
+  const rows: Row[] = [];
+  for (const node of root.querySelectorAll("shreddit-post, shreddit-profile-comment")) {
+    // A crosspost holds the first post inside itself.
+    if (node.parentElement?.closest("shreddit-post, shreddit-ad-post")) continue;
+    const row = node.localName === "shreddit-post" ? post(node) : profileComment(node);
+    if (row && !seen.has(row.id)) { seen.add(row.id); rows.push(row); }
+  }
+  return rows;
+}
+
+/** A comment as a profile lists it, with the thread it belongs to. */
+function profileComment(node: Element): Row | null {
+  const id = attr(node, "comment-id");
+  if (!/^t1_[a-z0-9]+$/.test(id)) return null;
+  const actions = node.querySelector("shreddit-comment-action-row");
+  const title = node.querySelector("h2 a");
+  const place = node.querySelector<HTMLAnchorElement>('[data-testid="location-anchor"]:not(:has(img))');
+  const vote = attr(actions, "vote-state");
+  return {
+    k: "said", id, path: attr(node, "href"), title: words(title), post: attr(node.querySelector("shreddit-overflow-menu"), "post-id"),
+    sub: words(place) || (attr(node, "href").startsWith("/user/") ? `u/${attr(node, "href").split("/")[2]}` : ""), icon: link(attr(node.querySelector('[data-testid="location-anchor"] img'), "src")),
+    author: words(node.querySelector('[id^="poster-info-"] a')), at: time(attr(node.querySelector("faceplate-timeago"), "ts")),
+    score: number(attr(actions, "score")), vote: vote === "UP" ? 1 : vote === "DOWN" ? -1 : 0, text: excerpt(node.querySelector('[id$="-post-rtjson-content"]'), 900),
+  };
+}
+
+/** What asks for the page after this one. */
+export function following(root: ParentNode, marks = 'faceplate-partial[src*="after="], faceplate-partial[src*="cursor="]'): string {
+  const all = [...root.querySelectorAll(marks)].filter(node => !node.closest("shreddit-post"));
+  return attr(all[all.length - 1], "src");
+}

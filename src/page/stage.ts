@@ -1,0 +1,127 @@
+import type { Command, FeedHandle, NetResponse } from "@moksha/page";
+import type { Ask, Ready, Stage } from "./area.ts";
+import { areas } from "./areas/index.ts";
+import { clear, Unready } from "./controls.ts";
+import { wait } from "./dom.ts";
+import { note, settled } from "./record.ts";
+import { Refused } from "./transport.ts";
+
+/** A control that is ready, and what became of pressing it. */
+interface Prepared { key: string; ready: Ready; feed: FeedHandle }
+interface Attempt { target: string; submissionId: string; attemptId: string; startedAt: number; prepared: Prepared }
+
+const RECENT_MAX = 60;
+const MARK = "data-mk-control";
+const stages = new Map<string, Stage>();
+let current: Prepared | null = null;
+let active: Attempt | null = null;
+
+function find(kind: string): Stage {
+  if (!stages.size) for (const area of areas) for (const [name, stage] of Object.entries(area.stages ?? {})) {
+    if (stages.has(name)) throw new Error(`Two parts prepare ${name}`);
+    stages.set(name, stage);
+  }
+  const stage = stages.get(kind);
+  if (!stage) throw new Error(`Nothing prepares ${kind}`);
+  return stage;
+}
+
+/** Lets go of the prepared control, wherever it is. */
+function release() {
+  for (const part of [current?.ready.target, current?.ready.field]) part?.removeAttribute(MARK);
+  current = null;
+  clear();
+}
+
+/** Prepares one control while the applet watches this key. The page holds one at a time. */
+export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle) {
+  release();
+  signal.addEventListener("abort", () => { if (!current || current.key === key) release(); });
+  feed.set({ phase: "preparing" });
+  try {
+    const ask = JSON.parse(key) as Ask;
+    let ready = await find(ask.kind)(ask, signal);
+    for (let pass = 0; pass < 4 && !ready.target && outdated(ask) && !signal.aborted; pass++) {
+      await wait(1000);
+      ready = await find(ask.kind)(ask, signal);
+    }
+    if (signal.aborted) return;
+    ready.target?.setAttribute(MARK, "press");
+    ready.field?.setAttribute(MARK, "field");
+    current = { key, ready, feed };
+    feed.set({ phase: ready.target ? "ready" : "already" });
+  } catch (error) {
+    if (signal.aborted) return;
+    clear();
+    feed.set({ phase: "failed", reason: error instanceof Unready ? error.reason : error instanceof Refused ? "refused" : "missing", code: error instanceof Refused ? error.status : 0 });
+  }
+}
+
+/** What Reddit last accepted for each switch, because its pages show the old state for a moment afterwards. */
+const recent = new Map<string, { value: unknown; at: number }>();
+const same = (ask: Ask) => `${ask.kind} ${ask.id} ${ask.at ?? ""} ${ask.part ?? ""}`;
+const outdated = (ask: Ask) => { const last = recent.get(same(ask)); return !!last && last.value !== ask.value && Date.now() - last.at < 30_000; };
+
+interface Press { target: string; submissionId: string; attemptId: string; key: string; text?: string }
+
+/** Presses the prepared control once. The attempt is noted right before the press and at no other time. */
+export const press: Command<Press> = (_, args) => {
+  const prepared = current;
+  if (!prepared || prepared.key !== args.key || !prepared.ready.target?.isConnected) throw new Error("The control is no longer ready");
+  const { target, field } = prepared.ready;
+  if (!!field !== (typeof args.text === "string")) throw new Error("The control does not take this");
+  const at = (name: string) => ({ css: `[${MARK}="${name}"]`, pierce: true });
+  const last = field ? 1 : 0;
+  return {
+    steps: [
+      ...(field ? [{ op: "fill" as const, target: at("field"), value: args.text!, force: true }] : []),
+      { op: "click" as const, target: at("press"), force: true },
+    ],
+    guard: (element: Element | null, completed: number) => {
+      if (current !== prepared || element !== (completed < last ? field : target)) return false;
+      if (completed === last) active = { target: args.target, submissionId: args.submissionId, attemptId: args.attemptId, startedAt: Date.now(), prepared };
+      return true;
+    },
+    until: () => settled(args.submissionId),
+    deadlineMs: 14_000,
+  };
+};
+
+const decode = (text: string) => { try { return decodeURIComponent(text.replace(/\+/g, " ")); } catch { return text; } };
+
+/** The words of Reddit's refusal, when it gave any. */
+function refusal(reply: any): string {
+  const first = [...(reply?.errors ?? []), ...Object.values<any>(reply?.data ?? {}).flatMap(value => [...(value?.errors ?? []), ...(value?.fieldErrors ?? [])])][0];
+  return typeof first === "string" ? first : String(first?.message ?? "");
+}
+
+/** Reads Reddit's reply to the press. A reply counts only when it names the same thing and was asked for afterwards. */
+export function settle(response: NetResponse) {
+  const attempt = active;
+  if (!attempt || response.method !== "POST") return;
+  if (response.sentAt !== undefined && response.sentAt < attempt.startedAt - 50) return;
+  const { ready, feed } = attempt.prepared;
+  const sent = decode(response.requestBody ?? "");
+  const path = new URL(response.url, location.origin).pathname;
+  const operation = /"operation"\s*:\s*"(\w+)"/.exec(sent)?.[1];
+  if (!ready.answers.some(answer => answer === operation || (answer.startsWith("/") && path.includes(answer)))) return;
+  if (ready.names && !sent.includes(ready.names) && !path.includes(ready.names)) return;
+  let accepted = response.status === 200;
+  let message = "";
+  if (operation) {
+    try {
+      const reply = JSON.parse(response.body);
+      const values = Object.values<any>(reply?.data ?? {});
+      accepted &&= !reply?.errors?.length && values.length > 0 && values.every(value => value?.ok === true);
+      message = accepted ? "" : refusal(reply);
+    } catch { return; }
+  }
+  active = null;
+  if (accepted) {
+    const ask = JSON.parse(attempt.prepared.key) as Ask;
+    if (recent.size > RECENT_MAX) recent.clear();
+    recent.set(same(ask), { value: ask.value, at: Date.now() });
+  }
+  note(attempt, accepted);
+  feed.set({ phase: "answered", accepted, message, result: accepted ? ready.result?.(response.body) ?? "" : "" });
+}

@@ -1,0 +1,65 @@
+import type { Area, Result, Row } from "../area.ts";
+import { attr, has, link, number, sized, time, words } from "../dom.ts";
+import { excerpt } from "../rich.ts";
+import { html } from "../transport.ts";
+import { following } from "../posts.ts";
+
+const numbers = (root: Element | null) => [...root?.querySelectorAll("faceplate-number") ?? []].map(node => number(attr(node, "number")));
+const path = (node: Element | null | undefined) => { const address = link(attr(node, "href")); return address ? new URL(address).pathname : ""; };
+/** The words of an address are enough: the community is its second part. */
+const community = (address: string) => /^\/(r|user)\/([^/]+)/.exec(address);
+
+function found(node: Element): Row | null {
+  const kind = attr(node, "data-testid") || attr(node, "data-id");
+  if (kind === "search-community") {
+    const button = node.querySelector("shreddit-join-button");
+    const [visitors = 0, posts = 0] = numbers(node);
+    return { k: "community", id: attr(button, "subreddit-id") || words(node.querySelector('[data-testid="search-community-title"]')), name: attr(button, "name") || path(node.querySelector("a")).split("/")[2] || "",
+      icon: link(attr(node.querySelector("img"), "src")), text: words(node.querySelector('[data-testid="search-subreddit-desc-text"]')), weekly: visitors, active: posts, joined: has(button, "subscribed") };
+  }
+  if (kind === "search-author") {
+    const name = path(node.querySelector("a")).split("/")[2] ?? "";
+    return name ? { k: "person", id: `u/${name}`, name, icon: link(attr(node.querySelector("img"), "src")), karma: numbers(node)[0] ?? 0 } : null;
+  }
+  if (kind === "search-sdui-comment-unit") {
+    const text = node.querySelector('[id^="search-comment-t1_"]');
+    const id = /t1_[a-z0-9]+/.exec(text?.id ?? "")?.[0];
+    if (!id) return null;
+    const links = [...node.querySelectorAll("a")].map(path);
+    const thread = links.find(one => one.includes("/comments/")) ?? "";
+    const own = links.find(one => one.includes(id.slice(3))) ?? thread;
+    const [score = 0] = numbers(node.querySelector('[data-testid="search-comment-content"]')?.nextElementSibling ?? null).concat(numbers(node.querySelector('[data-testid="search-comment-content"]')));
+    return { k: "said", id, path: own, title: words(node.querySelector("h2")), post: `t3_${thread.split("/")[4] ?? ""}`, sub: community(thread)?.slice(1).join("/").replace("user/", "u/") ?? "",
+      icon: link(attr(node.querySelector("img"), "src")), author: words(node.querySelector('[data-testid="search-comment-content"] a')), at: time(attr(node.querySelector('[data-testid="search-comment-content"] faceplate-timeago'), "ts")),
+      score, vote: 0, text: excerpt(text, 500) };
+  }
+  if (kind === "search-media-post-unit" || kind === "search-sdui-post") {
+    const title = node.querySelector('a[data-testid="post-title"], a[data-testid="post-title-text"]') ?? [...node.querySelectorAll('a[href*="/comments/"]')].find(one => words(one)) ?? node.querySelector('a[href*="/comments/"]');
+    const address = path(title ?? null);
+    const id = attr(node, "data-thingid") || `t3_${address.split("/")[4] ?? ""}`;
+    if (!/^t3_[a-z0-9]+$/.test(id)) return null;
+    const place = community(address);
+    const media = node.querySelector('[data-testid="search_post_thumbnail"] img, img[data-post-media-primary]');
+    const [score = 0, comments = 0] = numbers(node.querySelector('[data-testid="search-counter-row"]'));
+    return { k: "found", id, path: address, title: attr(title, "aria-label") || words(title ?? null), sub: place?.[2] ?? "", subName: place ? `${place[1] === "r" ? "r" : "u"}/${place[2]}` : "",
+      icon: link(attr([...node.querySelectorAll("img")].find(one => one !== media && /community|styles|thumbs|avatar/i.test(attr(one, "src"))), "src")),
+      at: time(attr(node.querySelector("faceplate-timeago"), "ts")), score, comments, image: sized(media, 640), w: number(attr(media, "width")), h: number(attr(media, "height")),
+      nsfw: !!node.querySelector('[icon-name*="nsfw"], .nsfw'), spoiler: !!node.querySelector('[icon-name*="spoiler"]') };
+  }
+  return null;
+}
+
+export const search: Area = {
+  reads: {
+    async search({ at }, signal): Promise<Result> {
+      const root = await html(String(at), signal);
+      const rows: Row[] = [];
+      const seen = new Set<string>();
+      for (const node of root.querySelectorAll('[data-testid="search-sdui-post"], [data-testid="search-community"], [data-testid="search-author"], [data-testid="search-sdui-comment-unit"], [data-id="search-media-post-unit"]')) {
+        const row = found(node);
+        if (row && !seen.has(row.id)) { seen.add(row.id); rows.push(row); }
+      }
+      return { rows, next: following(root) };
+    },
+  },
+};

@@ -1,0 +1,46 @@
+const PARTIAL = "text/vnd.reddit.partial+html, text/html;q=0.9";
+const NAME = "[A-Za-z0-9_-]{1,50}";
+
+/** The only addresses a read may ask for. Anything else is a mistake or a link from a page. */
+const READABLE = [
+  /^\/svc\/shreddit\/(feeds|community-more-posts|partial-feed-post|comments?|more-comments|search|profiles|user-hover-card|community-hover-card|(post|comment)-deletion-modal|subreddit-mute-modal|left-nav-[a-z-]+|notifications-inbox-content|feed)(\/|\?|$)/,
+  /^\/search\/\?/, /^\/explore\/([a-z0-9_]+\/)*(\?|$)/, /^\/notifications\/?$/, /^\/drafts\/?$/, /^\/settings\/[a-z]+\/?$/,
+  new RegExp(`^/r/${NAME}/(\\?|$|search/|wiki/|submit/)`), new RegExp(`^/r/${NAME}/about(/rules|/moderators)?\\.json(\\?|$)`),
+  new RegExp(`^/r/${NAME}/comments/[a-z0-9]+/`),
+  new RegExp(`^/user/${NAME}/`), /^\/message\/(inbox|unread|sent|messages)\.json/, /^\/api\/me\.json/,
+  new RegExp(`^/svc/shreddit/r/${NAME}/search/\\?`),
+];
+
+export class Refused extends Error {
+  constructor(readonly status: number) { super(`Reddit answered ${status}`); }
+}
+
+export function readable(address: string): string {
+  const url = new URL(address, location.origin);
+  const path = url.pathname + url.search;
+  if (url.origin !== location.origin || !READABLE.some(shape => shape.test(path))) throw new Error("Not an address this applet reads");
+  return path;
+}
+
+async function request(address: string, signal: AbortSignal, accept: string, form?: Record<string, string>): Promise<string> {
+  const init: RequestInit = { signal, headers: { Accept: accept } };
+  if (form) {
+    init.method = "POST";
+    init.headers = { Accept: accept, "Content-Type": "application/x-www-form-urlencoded" };
+    init.body = new URLSearchParams({ ...form, csrf_token: token() }).toString();
+  }
+  const response = await fetch(readable(address), init);
+  if (!response.ok) throw new Refused(response.status);
+  // Reddit sends a visitor it does not trust to another page with status 200.
+  if (new URL(response.url).pathname.startsWith("/login")) throw new Refused(401);
+  return response.text();
+}
+
+export const html = async (address: string, signal: AbortSignal, form?: Record<string, string>): Promise<Document> =>
+  new DOMParser().parseFromString(await request(address, signal, PARTIAL, form), "text/html");
+
+export const json = async (address: string, signal: AbortSignal): Promise<any> =>
+  JSON.parse(await request(address, signal, "application/json"));
+
+/** The page's own form token. It stays inside the page. */
+export const token = (): string => /(?:^|; )csrf_token=([^;]*)/.exec(document.cookie)?.[1] ?? "";

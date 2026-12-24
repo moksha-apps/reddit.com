@@ -1,0 +1,212 @@
+import type { Area, Ask, Ready, Result, Row, Stage } from "../area.ts";
+import { bring, choose, confirm, editor, need, undoes, Unready } from "../controls.ts";
+import { attr, deep, has, link, number, pause, time, until, unwrap, wait, words } from "../dom.ts";
+import { following, post, posts } from "../posts.ts";
+import { rich } from "../rich.ts";
+import { html } from "../transport.ts";
+
+/** Some communities show a question or a notice where their posts would be. */
+export function gate(root: Document): string {
+  const box = root.querySelector('community-status-page, xpromo-nsfw-blocking-container, [id*="nsfw-blocking"], shreddit-forbidden, [data-testid*="private-community"]');
+  if (box) return words(box).slice(0, 400) || "closed";
+  return "";
+}
+
+function comment(node: Element): Row | null {
+  const id = attr(node, "thingid");
+  if (!/^t1_[a-z0-9]+$/.test(id)) return null;
+  // The children are inside this element too, so only its own parts are read.
+  const own = <T extends Element>(selector: string) => [...node.querySelectorAll<T>(selector)].find(found => found.closest("shreddit-comment") === node) ?? null;
+  const actions = node.querySelector(`shreddit-comment-action-row[comment-id="${id}"]`);
+  const badges = own("shreddit-comment-badges");
+  const vote = attr(actions, "vote-state");
+  const text = node.querySelector(`[id="${id}-post-rtjson-content"]`) ?? node.querySelector(`[id="${id}-comment-rtjson-content"]`);
+  const { body, cut } = rich(text);
+  const known = attr(badges, "distinguished-as");
+  const menu = own("shreddit-overflow-menu");
+  return {
+    k: "comment", id, parent: attr(node, "parentid"), post: attr(node, "postid"), author: attr(node, "author"), avatar: link(attr(node, "avatar")),
+    at: time(attr(node, "created")), edited: !!own('[data-testid*="edited"], time[edited]'), score: number(attr(actions, "score") || attr(node, "score")), hidden: has(actions, "is-score-hidden"),
+    depth: number(attr(node, "depth")), vote: vote === "UP" ? 1 : vote === "DOWN" ? -1 : 0, op: has(node, "is-op"),
+    mod: known === "MODERATOR" || has(node, "is-mod-distinguished"), admin: known === "ADMIN", pinned: has(badges, "stickied"), locked: has(node, "locked"),
+    flair: words(own("author-flair-event-handler")), path: attr(node, "permalink"), saved: has(menu, "is-comment-saved") || has(menu, "saved"), folded: has(node, "collapsed"),
+    gone: attr(node, "author") === "[deleted]" || attr(node, "author") === "", body, cut,
+  };
+}
+
+/** Comments and the places where more of them wait, in the order the website draws them. */
+async function thread(root: ParentNode, signal: AbortSignal, early: (rows: Row[]) => void): Promise<Row[]> {
+  const rows: Row[] = [];
+  const seen = new Set<string>();
+  let count = 0;
+  for (const node of root.querySelectorAll('shreddit-comment, faceplate-partial[src*="/more-comments/"], [slot="more-comments-permalink"] a, a[slot="more-comments-permalink"]')) {
+    if (node.localName === "shreddit-comment") {
+      const row = comment(node);
+      if (row && !seen.has(row.id)) { seen.add(row.id); rows.push(row); }
+      if (++count % 8 === 0) { if (count === 8) early([...rows]); await pause(); if (signal.aborted) return rows; }
+      continue;
+    }
+    const above = node.closest("shreddit-comment");
+    const depth = above ? number(attr(above, "depth")) + 1 : 0;
+    const parent = attr(above, "thingid");
+    if (node.localName === "a") {
+      rows.push({ k: "deeper", id: `deeper:${parent || rows.length}`, parent, depth, path: new URL(attr(node, "href"), location.origin).pathname });
+      continue;
+    }
+    const form = Object.fromEntries([...node.querySelectorAll<HTMLInputElement>('input[type="hidden"], input[name]')].filter(field => field.name && field.name !== "csrf_token").map(field => [field.name, attr(field, "value")]));
+    const id = `more:${parent || "top"}:${rows.length}`;
+    rows.push({ k: "more", id, parent, depth, at: attr(node, "src"), form, count: number(attr(node.querySelector("faceplate-number"), "number") || new URL(attr(node, "src"), location.origin).searchParams.get("comments-remaining")) });
+  }
+  // The website also draws a plain link beside most of these, for a browser without scripts.
+  const open = new Set(rows.filter(row => row.k === "more").map(row => row.parent));
+  return rows.filter(row => row.k !== "deeper" || !open.has(row.parent));
+}
+
+const body = (root: Document): ParentNode => {
+  // Replies past the first screen arrive inside a template.
+  for (const late of root.querySelectorAll<HTMLTemplateElement>("template#deferred-comments, template[id*=deferred]")) late.replaceWith(late.content);
+  unwrap(root);
+  return root;
+};
+
+const POST = /^t3_[a-z0-9]+$/;
+const COMMENT = /^t1_[a-z0-9]+$/;
+
+/** The card Reddit's own feeds show for one post. */
+async function card(ask: Ask, signal: AbortSignal): Promise<{ id: string; host: HTMLElement; node: HTMLElement }> {
+  const id = String(ask.id);
+  if (!POST.test(id)) throw new Unready("missing");
+  const host = await bring(`/svc/shreddit/partial-feed-post/${id}?pvc=SubredditFeed&fvt=cardView`, signal);
+  const node = host.querySelector<HTMLElement>("shreddit-post");
+  if (!node) throw new Unready("missing");
+  return { id, host, node };
+}
+
+/** One comment without its replies. */
+async function said(ask: Ask, signal: AbortSignal): Promise<{ id: string; host: HTMLElement }> {
+  const id = String(ask.id);
+  if (!COMMENT.test(id)) throw new Unready("missing");
+  const query = new URLSearchParams({ depth: "0", subredditName: String(ask.sub ?? "") });
+  const host = await bring(`/svc/shreddit/comment/${id}?${query}`, signal);
+  if (!host.querySelector(`[thingid="${id}"], [comment-id="${id}"]`)) throw new Unready("missing");
+  return { id, host };
+}
+
+/** The arrow to press for a wish of 1, -1 or 0. Pressing a lit arrow takes the vote back. */
+async function arrow(root: () => ParentNode | null | undefined, wish: unknown, signal: AbortSignal): Promise<HTMLElement | null> {
+  const up = await need(() => root()?.querySelector<HTMLElement>("button[upvote]"), signal);
+  const down = await need(() => root()?.querySelector<HTMLElement>("button[downvote]"), signal);
+  const lit = (button: Element) => attr(button, "aria-pressed") === "true";
+  if (wish === 1) return lit(up) ? null : up;
+  if (wish === -1) return lit(down) ? null : down;
+  return lit(up) ? up : lit(down) ? down : null;
+}
+
+/** A switch in the menu of a post or a comment. */
+const item = (part: (ask: Ask, signal: AbortSignal) => Promise<{ id: string; host: HTMLElement }>, trigger: string, label: RegExp, operation: string): Stage =>
+  async (ask, signal): Promise<Ready> => {
+    const { id, host } = await part(ask, signal);
+    const found = await choose(() => deep(host, trigger), label, signal);
+    return { target: undoes(found) === ask.value ? null : found, answers: [operation], names: id };
+  };
+const POST_MENU = "shreddit-post-overflow-menu button";
+const COMMENT_MENU = "#overflow-trigger";
+
+/** Reddit asks before it deletes. The applet has asked by then, so this opens the question at its Delete button. */
+async function deletion(ask: Ask, signal: AbortSignal, kind: "post" | "comment"): Promise<Ready> {
+  const id = String(ask.id);
+  if (!(kind === "post" ? POST : COMMENT).test(id)) throw new Unready("missing");
+  const part = `${kind}-deletion-modal`;
+  const target = await confirm(`/svc/shreddit/${part}`, `shreddit-${part}`, modal => modal[kind === "post" ? "openModalForPost" : "openModalForComment"](id), all => all.find(button => button.id === "deleteBtn"), signal);
+  return { target, answers: [kind === "post" ? "DeletePost" : "DeleteComment"], names: id };
+}
+
+const created = (reply: string): string => /thingid="(t1_[a-z0-9]+)"/i.exec(reply)?.[1] ?? "";
+
+export const reading: Area = {
+  stages: {
+    async votePost(ask, signal) {
+      const { id, node } = await card(ask, signal);
+      return { target: await arrow(() => node.shadowRoot, ask.value, signal), answers: ["UpdatePostVoteState"], names: id };
+    },
+    async voteComment(ask, signal) {
+      const { id, host } = await said(ask, signal);
+      return { target: await arrow(() => host.querySelector("shreddit-comment-action-row")?.shadowRoot, ask.value, signal), answers: ["UpdateCommentVoteState"], names: id };
+    },
+    savePost: item(card, POST_MENU, /save/i, "UpdatePostSaveState"),
+    hidePost: item(card, POST_MENU, /\bhid/i, "UpdatePostHideState"),
+    followPost: item(card, POST_MENU, /follow/i, "UpdatePostFollowState"),
+    repliesPost: item(card, POST_MENU, /reply notifications/i, "UpdatePostSendRepliesState"),
+    adultPost: item(card, POST_MENU, /nsfw/i, "UpdatePostNsfwState"),
+    spoilerPost: item(card, POST_MENU, /spoiler/i, "UpdatePostSpoilerState"),
+    saveComment: item(said, COMMENT_MENU, /save/i, "UpdateCommentSaveState"),
+    followComment: item(said, COMMENT_MENU, /follow/i, "UpdateCommentFollowState"),
+    repliesComment: item(said, COMMENT_MENU, /reply notifications/i, "UpdateCommentSendRepliesState"),
+    deletePost: (ask, signal) => deletion(ask, signal, "post"),
+    deleteComment: (ask, signal) => deletion(ask, signal, "comment"),
+
+    /**
+     * A new comment, on the page of its own thread. That page carries what Reddit's editor needs to send, which a
+     * part put into another page does not. With an `id` of a comment this answers that comment.
+     */
+    async comment(ask, signal) {
+      const id = String(ask.id);
+      let host: ParentNode | null = null;
+      if (COMMENT.test(id)) {
+        const own = () => document.querySelector(`shreddit-comment[thingid="${id}"]`);
+        const button = await need(() => {
+          const found = own()?.querySelector<HTMLElement>(`:scope > [slot="actionRow"] [slot="comment-reply"] button, shreddit-comment-action-row[comment-id="${id}"] [slot="comment-reply"] button`);
+          return found?.closest("shreddit-comment-action-row")?.shadowRoot ? found : null;
+        }, signal, 12_000);
+        const find = () => document.querySelector(`comment-composer-host[parent-id="${id}"]`);
+        for (let pass = 0; pass < 6 && !host; pass++) { button.click(); host = await until(find, signal, 1500); }
+      } else if (POST.test(id)) {
+        host = await need(() => [...document.querySelectorAll("comment-composer-host")].find(one => one.getAttribute("post-id") === id && !one.closest("shreddit-comment")), signal, 12_000);
+      }
+      if (!host) throw new Unready("missing");
+      return { ...await editor(host, signal), answers: ["/create-comment"], names: "", result: created };
+    },
+    async editComment(ask, signal) {
+      const { id, host } = await said(ask, signal);
+      (await choose(() => deep(host, COMMENT_MENU), /^edit comment/i, signal)).click();
+      return { ...await editor(host, signal), answers: ["UpdateComment", "/edit-comment", "/svc/shreddit/comment"], names: id };
+    },
+  },
+
+  reads: {
+    /** Any page of posts: a feed, a community, a profile or a custom feed. */
+    async posts({ at }, signal): Promise<Result> {
+      const root = await html(String(at), signal);
+      if (signal.aborted) return { rows: [] };
+      const closed = gate(root);
+      const rows = posts(root);
+      if (!rows.length && closed) return { rows, status: "gate", extra: { text: closed } };
+      return { rows, next: following(root) };
+    },
+
+    async post({ id }, signal): Promise<Result> {
+      const root = await html(`/svc/shreddit/partial-feed-post/${id}?pvc=CommentsPage`, signal);
+      const node = root.querySelector("shreddit-post");
+      const row = node && post(node, true);
+      return { rows: row ? [row] : [] };
+    },
+
+    async thread({ at }, signal, early): Promise<Result> {
+      const root = await html(String(at), signal);
+      if (signal.aborted) return { rows: [] };
+      const tree = root.querySelector("shreddit-comment-tree");
+      const extra = {
+        total: number(attr(root.querySelector("shreddit-comment-tree-stats"), "total-comments") || attr(tree, "totalcomments")),
+        sort: attr(root.querySelector("shreddit-comment-tree-stats"), "sort"),
+        closed: !root.querySelector("comment-composer-host, shreddit-composer, faceplate-textarea-input"),
+      };
+      return { rows: await thread(body(root), signal, rows => early({ rows, extra })), extra };
+    },
+
+    /** The replies behind a "more" row. The website takes them with a form it gave with that row. */
+    async more({ at, form }, signal): Promise<Result> {
+      const root = await html(String(at), signal, form as Record<string, string>);
+      return { rows: await thread(body(root), signal, () => {}) };
+    },
+  },
+};
