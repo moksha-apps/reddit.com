@@ -102,9 +102,9 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         private set
     /** The website layer is over the applet. */
     var away by mutableStateOf(false)
-    /** Reddit itself is being opened. */
     /** Until the first list has answered. Its loading shapes carry on from the opening screen. */
     var fresh = true
+    /** Reddit itself is being opened. */
     var opening by mutableStateOf(false)
         private set
     lateinit var palette: Palette
@@ -113,7 +113,7 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         val live = Live(this, session, scope)
         this.live = live
         live.account.start()
-        scope.launch { snapshotFlow { live.account.phase }.collect { if (it == Phase.READY) { live.actions.recover(); live.mine.start(); live.inbox.look(); live.recents.start() } } }
+        scope.launch { snapshotFlow { live.account.phase }.collect { bars.show(); if (it == Phase.READY) { live.actions.recover(); live.mine.start(); live.inbox.look(); live.recents.start() } } }
         return live
     }
 
@@ -152,7 +152,7 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
     fun leave(): Boolean {
         val moved = visits.pop()
         if (moved) { bars.show(); visits.leaving?.close(this) }
-        else if (visits.tab != Tab.HOME) { visits.select(Tab.HOME); return true }
+        else if (visits.tab != Tab.HOME) { bars.show(); visits.select(Tab.HOME); return true }
         return moved
     }
 
