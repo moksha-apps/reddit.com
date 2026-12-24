@@ -83,7 +83,9 @@ data class Profile(override val id: String, val name: String, val title: String,
 @Immutable data class Notice(override val id: String, val path: String, val icon: String, val title: String, val text: String, val at: Long, val fresh: Boolean) : Row
 @Immutable data class Message(override val id: String, val title: String, val author: String, val sub: String, val at: Long, val fresh: Boolean, val path: String, val body: List<Block>, val reply: Boolean) : Row
 @Immutable data class Flair(override val id: String, val text: String, val color: String, val light: Boolean) : Row
-@Immutable data class Me(override val id: String) : Row
+@Immutable data class Me(override val id: String, val icon: String) : Row
+/** The number on the bell. */
+@Immutable data class Bell(override val id: String, val count: Int) : Row
 /** One page of settings. Reddit decides the [fixed] ones itself. */
 class Values(override val id: String, val values: JSONObject, val fixed: Set<String>) : Row
 @Immutable data class Choice(override val id: String, val title: String, val options: List<String>, val chosen: String) : Row
@@ -144,7 +146,8 @@ fun row(json: String): Row? {
         "notice" -> Notice(id, s("path"), s("icon"), s("title"), s("text"), n("at"), b("fresh"))
         "message" -> Message(id, s("title"), s("author"), s("sub"), n("at"), b("fresh"), s("path"), blocks(o.optJSONArray("body")), b("reply"))
         "flair" -> Flair(id, s("text"), s("color"), b("light"))
-        "me" -> Me(id)
+        "me" -> Me(id, s("icon"))
+        "bell" -> Bell(id, n("count").toInt())
         "values" -> Values(id, o.optJSONObject("values") ?: JSONObject(), o.optJSONArray("fixed").words().toSet())
         "choice" -> Choice(id, s("title"), o.optJSONArray("options").words(), s("chosen"))
         else -> null

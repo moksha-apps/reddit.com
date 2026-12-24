@@ -104,6 +104,11 @@ class Marks(private val app: App, private val live: Live) {
                 { if (it == Outcome.DONE) app.tell(if (on) "Reply notifications are on" else "Reply notifications are off") }) { ended, _ -> settle(ended, "change this") {} }
     }
 
+    /** Marks everything that happened as read. */
+    fun readAll(done: suspend () -> Unit) = app.member("mark these as read") {
+        live.actions.wish("readAll", false, true, {}, {}, { live.actions.turn(ask("readAll", "all", it)) }, { if (it == Outcome.DONE) live.scope.launch { done() } }) { ended, _ -> settle(ended, "mark these as read") {} }
+    }
+
     private fun <T : Any> tie(tie: Tie, kind: String, id: String, from: T, to: T, word: String, done: (Outcome) -> Unit = {}, show: (T) -> Unit) = app.member(word) {
         live.actions.wish("$kind ${tie.name}", from, to, { tie.waiting += if (it) 1 else -1; tie.at = System.currentTimeMillis() }, show,
             { live.actions.turn(ask(kind, id, it, "name" to tie.name)) }, done) { ended, last -> settle(ended, word) { show(last) } }

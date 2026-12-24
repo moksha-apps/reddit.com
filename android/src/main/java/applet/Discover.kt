@@ -31,7 +31,7 @@ class DiscoverScreen : Screen {
     override fun Draw(app: App, live: Live) {
         val listing = remember { listing ?: Listing(live, "explore", address, arrange = { rows -> topics = rows.filterIsInstance<Topic>(); placed(rows) }).also { this.listing = it } }
         Framed(app, {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(colors.field)
+            Row(Modifier.padding(start = 16.dp, top = 4.dp, end = WheelRoom, bottom = 4.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(colors.field)
                 .clickable(role = Role.Button) { app.open(SearchScreen("")) }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Search, colors.quiet, Modifier.padding(end = 10.dp), 20.dp)
                 Label("Search Reddit", size = 16, color = colors.quiet)
@@ -115,12 +115,12 @@ class SearchScreen(text: String, private val inside: String = "") : Screen {
         val focus = LocalFocusManager.current
         LaunchedEffect(Unit) { if (writing && asked.isEmpty()) { delay(250); runCatching { field.requestFocus() } } }
         LaunchedEffect(text, writing) {
-            if (!writing || inside.isNotEmpty() || text.trim().length < 2) { if (text.isBlank()) ideas = emptyList(); return@LaunchedEffect }
+            if (!writing || inside.isNotEmpty() || text.trim().length < 2 || text.startsWith("u/")) { if (text.isBlank() || text.startsWith("u/")) ideas = emptyList(); return@LaunchedEffect }
             delay(250)
             live.reader.read("search", "at" to Site.search(text.trim(), "communities", "", "", "")).let { if (it.good) { live.marks.take(it.rows); ideas = it.rows.filterIsInstance<Community>().take(8) } }
         }
         Framed(app, {
-            Row(Modifier.fillMaxWidth().height(BarHeight).padding(end = 12.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(BarHeight).padding(end = WheelRoom, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Back, "Back") { focus.clearFocus(); app.back() }
                 Field(text, { text = it; writing = true }, if (inside.isEmpty()) "Search Reddit" else "Search r/$inside", Modifier.weight(1f).focusRequester(field), one = true, act = ImeAction.Search, capitals = false, done = { focus.clearFocus(); go(live, text) }) {
                     if (text.isNotEmpty()) Tap(Icons.Close, "Clear", tint = colors.quiet, size = 18.dp) { text = ""; writing = true; runCatching { field.requestFocus() } }
@@ -149,6 +149,9 @@ class SearchScreen(text: String, private val inside: String = "") : Screen {
         val words = text.trim()
         if (words.isNotEmpty()) item("go") { Line("Search for “$words”", if (inside.isEmpty()) "" else "in r/$inside", glyph = Icons.Search) { go(words) } }
         if (words.length > 1 && inside.isEmpty()) {
+            // Someone who types u/ or r/ names one place, so it comes first.
+            val named = Regex("/?([ur])/([A-Za-z0-9_-]{2,21})").matchEntire(words)?.destructured
+            named?.let { (kind, name) -> item("named") { Line("Go to $kind/$name", glyph = if (kind == "u") Icons.Person else Icons.Communities) { app.open(if (kind == "u") ProfileScreen(name) else CommunityScreen(name)) } } }
             items(ideas, { it.id }) { CommunityRow(app, live, it) }
             if (Regex("[A-Za-z0-9_-]{3,20}").matches(words)) item("person") { Line("Go to u/$words", glyph = Icons.Person) { app.open(ProfileScreen(words)) } }
         }

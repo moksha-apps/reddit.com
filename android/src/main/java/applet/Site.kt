@@ -22,6 +22,8 @@ fun encoded(text: String): String = URLEncoder.encode(text, "UTF-8")
 object Site {
     const val ORIGIN = "https://www.reddit.com"
     fun community(name: String, sort: String, time: String) = "/svc/shreddit/community-more-posts/$sort/?name=${encoded(name)}" + if (time.isEmpty()) "" else "&t=$time"
+    /** [path] is `/user/<who>/m/<feed>`. */
+    fun custom(path: String, sort: String, time: String) = path.trim('/').split('/').let { "/svc/shreddit/feeds/custom-feed?curator=${encoded(it[1])}&feedName=${encoded(it[3])}&sort=$sort" } + if (time.isEmpty()) "" else "&t=$time"
     fun thread(sub: String, id: String, sort: String) = "/svc/shreddit/comments/r/${encoded(sub)}/$id?render-mode=partial" + if (sort.isEmpty()) "" else "&sort=$sort"
     fun branch(sub: String, id: String, comment: String) = "/svc/shreddit/comments/r/${encoded(sub)}/$id/${if (comment.startsWith("t1_")) comment else "t1_$comment"}?render-mode=partial"
     fun search(text: String, type: String, sort: String, time: String, inside: String) =

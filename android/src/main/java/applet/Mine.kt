@@ -27,6 +27,9 @@ class Mine(private val live: Live) {
         private set
     var failed by mutableStateOf(false)
         private set
+    /** The reader's own picture. */
+    var picture by mutableStateOf("")
+        private set
     private var job: Job? = null
 
     fun start() { if (!loaded) stale() }
@@ -34,6 +37,7 @@ class Mine(private val live: Live) {
     fun stale() { job?.cancel(); job = live.scope.launch { refresh() } }
 
     suspend fun refresh(): Boolean {
+        live.scope.launch { (live.reader.read("me").rows.firstOrNull() as? Me)?.let { if (it.id == live.account.self?.id) picture = it.icon } }
         val answer = live.reader.read("mine")
         failed = !answer.good
         if (failed) return false
@@ -44,24 +48,37 @@ class Mine(private val live: Live) {
         return true
     }
 
-    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); loaded = false; failed = false }
+    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); loaded = false; failed = false; picture = "" }
 }
 
-/** How many messages wait. Reddit is asked at most once a minute, and only when the reader comes by. */
+/** How much came in since the inbox was last open. Reddit is asked at most once a minute, and only when the reader comes by. */
 @Stable
 class Unread(private val live: Live) {
     var count by mutableIntStateOf(0)
         private set
     private var at = 0L
+    private var total = 0
+    private var seen = 0
 
     fun look() {
         val now = System.currentTimeMillis()
         if (live.account.phase != Phase.READY || now - at < 60_000) return
         at = now
-        live.scope.launch { live.reader.read("messages", "at" to "/message/unread.json").let { if (it.good) count = it.rows.size else at = 0 } }
+        live.scope.launch {
+            val answer = live.reader.read("bell")
+            val bell = answer.rows.firstOrNull() as? Bell
+            if (!answer.good || bell == null) { at = 0; return@launch }
+            total = bell.count
+            // Reddit counts on until its own page is opened, so what was seen here is taken off.
+            seen = minOf(seen, total)
+            count = total - seen
+        }
     }
 
-    fun clear() { at = 0; count = 0 }
+    /** The reader has the inbox open. */
+    fun opened() { seen = total; count = 0 }
+
+    fun clear() { at = 0; count = 0; total = 0; seen = 0 }
 }
 
 /** The last searches of one account, kept on this phone. */

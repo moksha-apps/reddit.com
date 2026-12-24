@@ -3,7 +3,7 @@ const NAME = "[A-Za-z0-9_-]{1,50}";
 
 /** The only addresses a read may ask for. Anything else is a mistake or a link from a page. */
 const READABLE = [
-  /^\/svc\/shreddit\/(feeds|community-more-posts|partial-feed-post|comments?|more-comments|search|profiles|user-hover-card|community-hover-card|(post|comment)-deletion-modal|subreddit-mute-modal|left-nav-[a-z-]+|notifications-inbox-content|feed)(\/|\?|$)/,
+  /^\/svc\/shreddit\/(feeds|community-more-posts|partial-feed-post|comments?|more-comments|search|profiles|user-hover-card|community-hover-card|(post|comment)-deletion-modal|subreddit-mute-modal|left-nav-[a-z-]+|notifications-inbox-content|header-action-item-inbox|feed)(\/|\?|$)/,
   /^\/search\/\?/, /^\/explore\/([a-z0-9_]+\/)*(\?|$)/, /^\/notifications\/?$/, /^\/drafts\/?$/, /^\/settings\/[a-z]+\/?$/,
   new RegExp(`^/r/${NAME}/(\\?|$|search/|wiki/|submit/)`), new RegExp(`^/r/${NAME}/about(/rules|/moderators)?\\.json(\\?|$)`),
   new RegExp(`^/r/${NAME}/comments/[a-z0-9]+/`),
@@ -12,7 +12,8 @@ const READABLE = [
 ];
 
 export class Refused extends Error {
-  constructor(readonly status: number) { super(`Reddit answered ${status}`); }
+  /** `reason` is the word Reddit gives for closing a community, such as "private" or "banned". */
+  constructor(readonly status: number, readonly reason = "") { super(`Reddit answered ${status}`); }
 }
 
 export function readable(address: string): string {
@@ -30,7 +31,7 @@ async function request(address: string, signal: AbortSignal, accept: string, for
     init.body = new URLSearchParams({ ...form, csrf_token: token() }).toString();
   }
   const response = await fetch(readable(address), init);
-  if (!response.ok) throw new Refused(response.status);
+  if (!response.ok) throw new Refused(response.status, /"reason": *"([a-z_]+)"/.exec((await response.text()).slice(0, 500))?.[1]);
   // Reddit sends a visitor it does not trust to another page with status 200.
   if (new URL(response.url).pathname.startsWith("/login")) throw new Refused(401);
   return response.text();

@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
 
 val BarHeight = 56.dp
+/** Moksha keeps its debug button at the end of the top bar in every build, so nothing else goes there. */
+val WheelRoom = 60.dp
 val TabsHeight = 48.dp
 
 /** The bars slide away while the reader moves down a list, and return as soon as they move up. */
@@ -87,7 +89,7 @@ fun TopBar(app: App, title: String, close: Boolean = false, end: @Composable Row
 /** The row of a page's bar on its own, for a bar that slides away. */
 @Composable
 fun Crown(app: App, title: String, close: Boolean = false, end: @Composable RowScope.() -> Unit = {}) =
-    Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(BarHeight).padding(start = 4.dp, end = WheelRoom), verticalAlignment = Alignment.CenterVertically) {
         Tap(if (close) Icons.Close else Icons.Back, if (close) "Close" else "Back") { app.back() }
         Label(title, Modifier.padding(start = 8.dp).weight(1f).semantics { heading() }, 19, colors.strong, FontWeight.Bold, 1)
         end()

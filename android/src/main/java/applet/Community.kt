@@ -22,7 +22,7 @@ class CommunityScreen(val name: String) : Screen {
     override val address = "/r/$name/"
     private var about by mutableStateOf<About?>(null)
     /** Why Reddit does not open it: 403 for a private one and 404 for one that is not there. */
-    private var gate by mutableIntStateOf(0)
+    private var gate by mutableStateOf<Pair<String, String>?>(null)
     private var sort by mutableStateOf(Sort.BEST)
     private var span by mutableStateOf(Span.DAY)
     private val lists = HashMap<String, Pair<Listing, LazyListState>>()
@@ -34,8 +34,14 @@ class CommunityScreen(val name: String) : Screen {
 
     private suspend fun read(live: Live) {
         val answer = live.reader.read("community", "name" to name)
-        (answer.rows.firstOrNull() as? About)?.let { live.marks.take(listOf(it)); about = it; gate = 0 }
-        if (answer.status == "gate") gate = answer.code
+        (answer.rows.firstOrNull() as? About)?.let { live.marks.take(listOf(it)); about = it; gate = null }
+        if (answer.status == "gate") gate = when (answer.head.optString("reason")) {
+            "private" -> "r/$name is private" to "Only approved members can see it."
+            "gold_only" -> "r/$name is for Premium members" to "Reddit Premium opens it."
+            "banned" -> "r/$name was banned" to "Reddit closed it for breaking its rules."
+            "quarantined", "gated" -> "r/$name asks something first" to "Confirm on Reddit that you want to see it, then come back."
+            else -> if (answer.code == 404) "There is no r/$name" to "It may have been removed or renamed." else "r/$name doesn’t open" to "It may not exist, or Reddit keeps it closed."
+        }
     }
 
     @Composable
@@ -48,8 +54,8 @@ class CommunityScreen(val name: String) : Screen {
                 about?.let { found -> Tap(Icons.Dots, "More options", tint = colors.quiet) { app.show { Menu(app, live, found) } } }
             }
         }) {
-            if (gate != 0) Blank(if (gate == 404) "There is no r/$name" else "r/$name is private", if (gate == 404) "It may have been banned or renamed." else "Only approved members can see it, or Reddit asks you to confirm something first.",
-                Modifier.padding(top = topInset()), "Open on Reddit") { app.reveal(address, "r/$name") }
+            val closed = gate
+            if (closed != null) Blank(closed.first, closed.second, Modifier.padding(top = topInset()), "Open on Reddit") { app.reveal(address, "r/$name") }
             else Rows(app, live, listing, state, topInset(), empty = "No posts here" to "Nobody has posted in this community yet.", inside = name, refresh = { live.scope.launch { read(live) } }, header = {
                 item("about", "about") { Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { Top(app, live) } }
                 item("sort", "sort") { Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { Order(app) } }
@@ -148,19 +154,29 @@ class AboutScreen(private val name: String) : Screen {
 class CustomScreen(private val path: String, private val name: String) : Screen {
     override val key = "custom:$path"
     override val address = path
-    private var sort by mutableStateOf(Sort.BEST)
-    private val lists = HashMap<Sort, Pair<Listing, LazyListState>>()
-    private fun held(live: Live) = lists.getOrPut(sort) { Listing(live, "posts", if (sort == Sort.BEST) path else "${path.trimEnd('/')}/${sort.name.lowercase()}/") to LazyListState() }
+    private var sort by mutableStateOf(Sort.HOT)
+    private var span by mutableStateOf(Span.DAY)
+    private val lists = HashMap<String, Pair<Listing, LazyListState>>()
+    private fun held(live: Live): Pair<Listing, LazyListState> {
+        val at = Site.custom(path, sort.name, if (sort == Sort.TOP) span.name else "")
+        return lists.getOrPut(at) { Listing(live, "posts", at) to LazyListState() }
+    }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val (listing, state) = held(live)
         Framed(app, {
-            Crown(app, name) {
-                Chip(sort.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Sort.entries) SheetChoice(one.label, one == sort) { sort = one; app.hide() } } }
-                Tap(Icons.Globe, "Edit on Reddit", tint = colors.quiet) { app.reveal(path, name) }
-            }
-        }) { Rows(app, live, listing, state, topInset(), empty = "No posts here" to "Add communities to this feed on Reddit.") }
+            Crown(app, name) { Tap(Icons.Globe, "Edit on Reddit", tint = colors.quiet) { app.reveal(path, name) } }
+        }) {
+            Rows(app, live, listing, state, topInset(), empty = "No posts here" to "Add communities to this feed on Reddit.", header = {
+                item("sort", "sort") {
+                    Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+                        Chip(sort.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Sort.entries) if (one != Sort.BEST) SheetChoice(one.label, one == sort) { sort = one; app.hide() } } }
+                        if (sort == Sort.TOP) Chip(span.label, glyph = Icons.Clock, more = true) { app.show { SheetTitle("Posts from"); for (one in Span.entries) SheetChoice(one.label, one == span) { span = one; app.hide() } } }
+                    }
+                }
+            })
+        }
     }
 
     override suspend fun top(app: App) { app.live?.let { held(it).second.toTop() } }

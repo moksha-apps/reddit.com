@@ -46,7 +46,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
                 if (video != null) Film(app, video) else HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 16.dp, key = { items[it].url }) { Zoomed(items[it], it) }
             }
             if (chrome) {
-                Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .45f)).statusBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .45f)).statusBarsPadding().padding(start = 4.dp, end = WheelRoom), verticalAlignment = Alignment.CenterVertically) {
                     Tap(Icons.Close, "Close", tint = Color.White) { app.leave() }
                     Label(if (items.size > 1) "${pager.currentPage + 1} of ${items.size}" else "", Modifier.weight(1f).padding(start = 8.dp), 15, Color.White, FontWeight.SemiBold)
                     if (video == null) Tap(Icons.Photo, "Save picture", tint = Color.White) { scope.launch { app.tell(if (keep(app, items[pager.currentPage])) "Saved to your pictures" else "Couldn’t save the picture") } }

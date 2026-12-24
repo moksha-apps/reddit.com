@@ -11,7 +11,7 @@ const name = (value: unknown) => encodeURIComponent(String(value));
 
 /** Why a community does not open, in the words the website uses for it. */
 const closed = (error: unknown): Result | null => error instanceof Refused && (error.status === 403 || error.status === 404)
-  ? { rows: [], status: "gate", extra: { code: error.status } } : null;
+  ? { rows: [], status: "gate", extra: { code: error.status, reason: error.reason } } : null;
 
 /** The buttons at the top of a community, which also hold its menus. */
 const header = (ask: Ask, signal: AbortSignal) => bring(`/r/${name(ask.name)}/`, signal,

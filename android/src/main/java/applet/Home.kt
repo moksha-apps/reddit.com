@@ -66,7 +66,7 @@ class HomeScreen : Screen {
         LaunchedEffect(guest) { if (guest) feed = Feed.POPULAR }
         val (listing, state) = held(live)
         Framed(app, {
-            Row(Modifier.fillMaxWidth().height(BarHeight).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(BarHeight).padding(start = 8.dp, end = WheelRoom), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Choose a feed") { app.show { Feeds(app, live) } }.padding(horizontal = 8.dp).semantics(true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
                     Label(feed.label, size = 20, color = colors.strong, weight = FontWeight.Bold, lines = 1)
                     Icon(Icons.Down, colors.strong, Modifier.padding(start = 4.dp), 18.dp)
