@@ -37,8 +37,25 @@ async function request(address: string, signal: AbortSignal, accept: string, for
   return response.text();
 }
 
+/** One answer asked for before anybody needed it. It is used once, and only while it is new. */
+let ready: { path: string; at: number; text: Promise<string | null> } | null = null;
+const READY_MS = 60_000;
+
+/** Asks for a page now, so that the first read of it does not have to wait for everything that comes before. */
+export function ahead(address: string) {
+  const text = request(address, AbortSignal.timeout(20_000), PARTIAL).catch(() => null);
+  ready = { path: readable(address), at: Date.now(), text };
+}
+
+async function early(address: string): Promise<string | null> {
+  const found = ready;
+  if (found?.path !== readable(address)) return null;
+  ready = null;
+  return Date.now() - found.at < READY_MS ? found.text : null;
+}
+
 export const html = async (address: string, signal: AbortSignal, form?: Record<string, string>): Promise<Document> =>
-  new DOMParser().parseFromString(await request(address, signal, PARTIAL, form), "text/html");
+  new DOMParser().parseFromString((form ? null : await early(address)) ?? await request(address, signal, PARTIAL, form), "text/html");
 
 export const json = async (address: string, signal: AbortSignal): Promise<any> =>
   JSON.parse(await request(address, signal, "application/json"));

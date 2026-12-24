@@ -2,9 +2,12 @@ import { feed, readBatch, type PageRuntime } from "@moksha/page";
 import { viewer } from "./identity.ts";
 import { run } from "./read.ts";
 import { prepare, settle } from "./stage.ts";
+import { ahead } from "./transport.ts";
 
 const ORIGIN = "https://www.reddit.com";
 const ROWS_MAX = 600;
+/** The list the applet opens with. It is the same address as the first feed in Home.kt. */
+const HOME = "/svc/shreddit/feeds/interest-home-feed?feed=for-you";
 
 export const feeds = {
   /** Whether someone is signed in, without saying who. */
@@ -34,6 +37,8 @@ export function start(page: PageRuntime) {
   page.net.block({ types: page.location.pathname.includes("/submit") ? ["font"] : ["image", "font"] });
   page.net.holdMedia(true);
   page.net.tap(["/svc/shreddit/graphql", "/create-comment", "/edit-comment", "/edit-post", "/svc/shreddit/comment"], settle, { requestBody: true });
+  // The account is proven only once this page has drawn itself, which takes seconds. The posts come in that time.
+  if (page.location.pathname === "/") ahead(HOME);
   let phase = "";
   let name = "";
   let made = "";
@@ -54,8 +59,7 @@ export function start(page: PageRuntime) {
   };
   const batch = readBatch(look, 120, 400);
   const observer = new MutationObserver(() => batch.schedule());
-  page.onDocument(() => {
-    look();
-    observer.observe(page.document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["user-logged-in", "logged-in-user-id"] });
-  });
+  // Reddit's first element already says who is signed in, long before the rest of the page is there.
+  observer.observe(page.document, { childList: true, subtree: true, attributes: true, attributeFilter: ["user-logged-in", "logged-in-user-id"] });
+  page.onDocument(look);
 }
