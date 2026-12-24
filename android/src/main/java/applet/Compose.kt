@@ -103,7 +103,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
 }
 
 /** Plain words as the rows of a body. */
-private fun paragraphs(text: String) = text.split(Regex("\n+")).filter { it.isNotBlank() }.map { Block("p", 0, 0, false, Words(it, emptyList()), "", "", 0f, emptyList()) }
+internal fun paragraphs(text: String) = text.split(Regex("\n\\s*\n")).filter { it.isNotBlank() }.map { Block("p", 0, 0, false, Words(it, emptyList()), "", "", 0f, emptyList()) }
 
 /** New words for something the reader wrote before. */
 class EditScreen(private val id: String, private val sub: String, body: List<Block>?, private val edited: String? = null) : Screen {

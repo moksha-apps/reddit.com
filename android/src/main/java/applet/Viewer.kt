@@ -68,10 +68,18 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         val scale = remember { Animatable(1f) }
         var shift by remember { mutableStateOf(Offset.Zero) }
         val scope = rememberCoroutineScope()
+        /** How far the picture may move at [zoom] in a box of [box], so its own edge never comes past the edge of the screen. */
+        fun held(wanted: Offset, zoom: Float, box: IntSize): Offset {
+            val ratio = still.ratio.takeIf { it > 0f } ?: (box.width.toFloat() / box.height)
+            val wide = minOf(box.width.toFloat(), box.height * ratio)
+            val across = ((wide * zoom - box.width) / 2).coerceAtLeast(0f)
+            val down = ((wide / ratio * zoom - box.height) / 2).coerceAtLeast(0f)
+            return Offset(wanted.x.coerceIn(-across, across), wanted.y.coerceIn(-down, down))
+        }
         BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().pointerInput(Unit) {
             detectTapGestures(onDoubleTap = { at ->
                 val to = if (scale.value > 1.05f) 1f else 2f
-                val target = if (to == 1f) Offset.Zero else (Offset(size.width / 2f, size.height / 2f) - at) * (to - 1f)
+                val target = if (to == 1f) Offset.Zero else held((Offset(size.width / 2f, size.height / 2f) - at) * (to - 1f), to, size)
                 val from = shift
                 val began = scale.value
                 scope.launch { scale.animateTo(to, Motion.rise()) { shift = from + (target - from) * if (to == began) 1f else (value - began) / (to - began) } }
@@ -79,18 +87,22 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         }.pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false)
+                // A still finger is a tap, which belongs to the taps above.
+                var moved = Offset.Zero
+                var moving = false
                 do {
                     val event = awaitPointerEvent()
                     val fingers = event.changes.count { it.pressed }
                     val pan = event.calculatePan()
-                    if (fingers >= 2 || scale.value > 1.01f) {
+                    moved += pan
+                    if (fingers >= 2 || moved.getDistance() > viewConfiguration.touchSlop) moving = true
+                    if (moving && (fingers >= 2 || scale.value > 1.01f)) {
                         val now = (scale.value * event.calculateZoom()).coerceIn(1f, 4f)
-                        val (across, down) = size.width * (now - 1) / 2 to size.height * (now - 1) / 2
                         val wanted = shift * (now / scale.value) + pan
-                        val held = Offset(wanted.x.coerceIn(-across, across), wanted.y.coerceIn(-down, down))
+                        val kept = held(wanted, now, size)
                         // At its edge the next picture may come.
-                        val pushed = fingers == 1 && held.x != wanted.x && kotlin.math.abs(pan.x) > kotlin.math.abs(pan.y) * 1.5f
-                        shift = held
+                        val pushed = fingers == 1 && kept.x != wanted.x && kotlin.math.abs(pan.x) > kotlin.math.abs(pan.y) * 1.5f
+                        shift = kept
                         scope.launch { scale.snapTo(now) }
                         if (!pushed) event.changes.forEach { it.consume() }
                     }
@@ -122,15 +134,15 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { chrome = !chrome }) }, Alignment.Center) {
             if (playback.current == id) Reel(playback, id, video.file, Modifier.fillMaxSize(), fit = true)
             if (!playback.drawn) { Picture(video.poster, 1080, Modifier.fillMaxSize(), back = Color.Transparent, fit = true); if (playback.failed != id) Ring() }
-            if (playback.failed == id) Column(horizontalAlignment = Alignment.CenterHorizontally) { Label("This video can’t be played", size = 16, color = Color.White); Pill("Try again", quiet = true) { playback.want(id) } }
+            if (playback.failed == id) Column(horizontalAlignment = Alignment.CenterHorizontally) { Label("This video can’t be played", size = 16, color = Color.White); Spacer(Modifier.height(12.dp)); Pill("Try again") { playback.want(id) } }
             if (reading) words.find { at.first in it.from..it.to }?.let { Label(it.text, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp, start = 24.dp, end = 24.dp).background(Color.Black.copy(alpha = .7f)).padding(6.dp), 16, Color.White) }
-            if (chrome) {
-                Box(Modifier.size(72.dp).background(Color.Black.copy(alpha = .5f), androidx.compose.foundation.shape.CircleShape).clickable(role = Role.Button) { playback.toggle() }.semantics { contentDescription = if (playback.paused) "Play" else "Pause" }, Alignment.Center) { Icon(if (playback.paused) Icons.Play else Icons.Pause, Color.White, size = 32.dp) }
+            if (chrome && playback.failed != id) {
+                if (playback.drawn) Box(Modifier.size(72.dp).background(Color.Black.copy(alpha = .5f), androidx.compose.foundation.shape.CircleShape).clickable(role = Role.Button) { playback.toggle() }.semantics { contentDescription = if (playback.paused) "Play" else "Pause" }, Alignment.Center) { Icon(if (playback.paused) Icons.Play else Icons.Pause, Color.White, size = 32.dp) }
                 Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = .45f)).navigationBarsPadding().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label("${clock(at.first / 1000)} / ${clock(at.second / 1000)}", size = 13, color = Color.White)
                     Scrub(at.first, at.second, Modifier.weight(1f).padding(horizontal = 12.dp)) { playback.seek(it); at = it to at.second }
                     if (words.isNotEmpty()) Tap(Icons.Captions, if (reading) "Hide captions" else "Show captions", tint = if (reading) colors.chip else Color.White) { reading = !reading }
-                    if (!video.silent) Tap(if (playback.muted) Icons.SoundOff else Icons.SoundOn, if (playback.muted) "Turn sound on" else "Turn sound off", tint = Color.White) { playback.sound() }
+                    if (!video.silent && !playback.silent) Tap(if (playback.muted) Icons.SoundOff else Icons.SoundOn, if (playback.muted) "Turn sound on" else "Turn sound off", tint = Color.White) { playback.sound() }
                 }
             }
         }

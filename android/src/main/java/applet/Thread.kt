@@ -197,8 +197,8 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             if (post.removed.isNotEmpty()) Label(post.removed, Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), 15, colors.danger)
             MediaBox(app, post, held, Modifier.padding(horizontal = 16.dp))
             val edited = held.edited
-            if (covered && post.media == null) Pill("Show spoiler", Modifier.padding(horizontal = 16.dp), quiet = true) { app.bare[id] = Unit }
-            else if (edited != null) Label(edited, Modifier.padding(16.dp), 16, height = 23f)
+            if (covered && post.media == null && (post.text.isNotEmpty() || !post.body.isNullOrEmpty())) Pill("Show spoiler", Modifier.padding(horizontal = 16.dp), quiet = true) { app.bare[id] = Unit }
+            else if (edited != null) Prose(paragraphs(edited), Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), open = app::follow, show = { app.show(it) })
             else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = app::follow, show = { app.show(it) }) }
             else if (post.text.isNotEmpty()) Label(post.text, Modifier.padding(horizontal = 16.dp), 16, height = 23f)
             if (post.body != null && post.cut) Pill("Read the rest on Reddit", Modifier.padding(horizontal = 16.dp), quiet = true) { app.reveal(post.path, "Reddit") }
@@ -265,7 +265,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                         if (row.flair.isNotEmpty()) Label(row.flair, Modifier.padding(bottom = 4.dp, end = 16.dp), 12, colors.quiet, lines = 1)
                         when {
                             held.gone -> Label("You deleted this comment", Modifier.padding(bottom = 12.dp), 15, colors.quiet)
-                            held.edited != null -> Label(held.edited.orEmpty(), Modifier.padding(end = 16.dp), 15, height = 22f)
+                            held.edited != null -> Prose(remember(held.edited) { paragraphs(held.edited.orEmpty()) }, Modifier.padding(end = 16.dp), 15, open = app::follow, show = { app.show(it) })
                             else -> Prose(row.body, Modifier.padding(end = 16.dp, bottom = if (gone) 12.dp else 0.dp), 15, open = app::follow, show = { app.show(it) })
                         }
                         if (row.cut) Pill("Read the rest on Reddit", quiet = true) { app.reveal(row.path, "Reddit") }

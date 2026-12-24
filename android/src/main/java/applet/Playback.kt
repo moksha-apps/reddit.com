@@ -14,13 +14,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * Plays one video at a time, muted until the reader turns the sound on. Leaving a video keeps its position.
  * A video goes on without a break when it moves from a list to the viewer and back, because only its surface changes.
+ *
+ * Some videos come only as a playlist whose parts Android's player can't read. Each quality in it is one whole file, and
+ * the sound is another. The picture plays from its file, and the sound joins from its own player once the reader wants it.
  */
 @Stable
-class Playback(private val context: Context) {
+class Playback(private val context: Context, private val scope: CoroutineScope, private val fetch: suspend (String) -> ByteArray?) {
     /** The post whose video has the screen. */
     var current by mutableStateOf("")
         private set
@@ -37,8 +43,16 @@ class Playback(private val context: Context) {
     var held by mutableStateOf(false)
     private class Place(val id: String, val view: TextureView, val texture: SurfaceTexture, val surface: Surface, val fit: Boolean)
     private val places = ArrayList<Place>()
+    private var left: Place? = null
     private var player: MediaPlayer? = null
     private var prepared = false
+    private var loading: Job? = null
+    private var voice: MediaPlayer? = null
+    private var spoken = false
+    private var sounds = ""
+    /** This video turned out to have no sound. */
+    var silent by mutableStateOf(false)
+        private set
     private val closing = Executors.newSingleThreadExecutor()
     private val positions = HashMap<String, Int>()
     private var size = 0 to 0
@@ -55,11 +69,18 @@ class Playback(private val context: Context) {
     }
 
     fun stop() {
+        loading?.cancel()
+        loading = null
+        hush()
+        sounds = ""
+        silent = false
+        size = 0 to 0
         player?.let { old ->
             if (prepared) runCatching { positions[current] = old.currentPosition }
             // Letting go of a video takes up to 150 ms, which would show as a stop in the scrolling.
             closing.execute { old.release() }
         }
+        free()
         if (!muted) audio.abandonAudioFocusRequest(focus)
         player = null
         prepared = false
@@ -73,17 +94,46 @@ class Playback(private val context: Context) {
             if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
             muted = false
             runCatching { player?.setVolume(1f, 1f) }
+            speak()
         } else { quiet(); audio.abandonAudioFocusRequest(focus) }
     }
 
     private fun quiet() {
         muted = true
+        hush()
         runCatching { player?.setVolume(0f, 0f) }
+    }
+
+    private fun hush() {
+        voice?.let { old -> closing.execute { old.release() } }
+        voice = null
+        spoken = false
+    }
+
+    /** Starts the sound that has its own file, where the picture is now. */
+    private fun speak() {
+        val film = player?.takeIf { prepared } ?: return
+        if (muted || sounds.isEmpty() || voice != null) return
+        val next = MediaPlayer()
+        voice = next
+        runCatching {
+            next.setDataSource(context, Uri.parse(sounds))
+            next.setOnErrorListener { _, _, _ -> if (voice === next) hush(); true }
+            next.setOnSeekCompleteListener { if (voice === next && !paused && player === film) runCatching { next.start() } }
+            next.setOnPreparedListener { if (voice === next) { spoken = true; match() } }
+            next.prepareAsync()
+        }.onFailure { hush() }
+    }
+
+    /** Brings the sound to where the picture is. */
+    private fun match() {
+        val (film, voice) = (player?.takeIf { prepared } ?: return) to (voice?.takeIf { spoken } ?: return)
+        runCatching { if (voice.isPlaying) voice.pause(); voice.seekTo(film.currentPosition.toLong(), MediaPlayer.SEEK_CLOSEST) }
     }
 
     fun toggle() {
         val player = player?.takeIf { prepared } ?: return
-        runCatching { if (player.isPlaying) player.pause() else player.start(); paused = !player.isPlaying }
+        runCatching { if (player.isPlaying) player.pause() else player.start(); paused = !player.isPlaying; if (paused) voice?.takeIf { spoken && it.isPlaying }?.pause() else match() }
     }
 
     /** Where the video is and how long it is, in milliseconds. */
@@ -91,24 +141,53 @@ class Playback(private val context: Context) {
 
     fun seek(to: Int) { player?.takeIf { prepared }?.let { runCatching { it.seekTo(to.toLong(), MediaPlayer.SEEK_CLOSEST) } } }
 
+    /** The file for the picture and the file for the sound that a playlist names. */
+    private suspend fun files(url: String): Pair<String, String>? {
+        val lines = String(fetch(url) ?: return null).lines()
+        val best = lines.indices.mapNotNull { at ->
+            val shape = Regex("RESOLUTION=(\\d+)x(\\d+)").find(lines[at])?.destructured ?: return@mapNotNull null
+            val name = lines.getOrNull(at + 1)?.takeIf { it.startsWith("CMAF_") } ?: return@mapNotNull null
+            minOf(shape.component1().toInt(), shape.component2().toInt()) to name
+        }
+        val name = (best.filter { it.first <= 720 }.maxByOrNull { it.first } ?: best.minByOrNull { it.first })?.second ?: return null
+        val voice = lines.filter { "TYPE=AUDIO" in it }.mapNotNull { Regex("URI=\"(CMAF_AUDIO_(\\d+)[^\"]*)\"").find(it)?.destructured }.maxByOrNull { it.component2().toInt() }?.component1().orEmpty()
+        fun file(name: String) = url.substringBefore('?').substringBeforeLast('/') + "/" + name.substringBefore('?').replace(".m3u8", ".mp4")
+        return file(name) to if (voice.isEmpty()) "" else file(voice)
+    }
+
     internal fun attach(id: String, url: String, view: TextureView, texture: SurfaceTexture, fit: Boolean, loop: Boolean) {
         val place = Place(id, view, texture, Surface(texture), fit)
         places += place
         if (id != current) return
-        player?.let { runCatching { it.setSurface(place.surface) }; fill(view); return }
-        if (!playable(url)) return
+        player?.let { runCatching { it.setSurface(place.surface) }; free(); fill(view); return }
+        if (!playable(url) || loading?.isActive == true) return
+        if (".m3u8" !in url) return load(id, url, loop)
+        loading = scope.launch {
+            val found = files(url)
+            if (current != id || player != null) return@launch
+            sounds = found?.second.orEmpty()
+            silent = found != null && sounds.isEmpty()
+            load(id, found?.first ?: url, loop)
+        }
+    }
+
+    private fun load(id: String, url: String, loop: Boolean) {
+        val place = places.lastOrNull { it.id == id } ?: return
+        val apart = sounds.isNotEmpty()
         val next = MediaPlayer()
         player = next
         runCatching {
             next.setDataSource(context, Uri.parse(url))
             next.setSurface(place.surface)
-            next.isLooping = loop
+            next.isLooping = loop && !apart
+            if (apart && loop) next.setOnCompletionListener { if (player === next) runCatching { next.seekTo(0L, MediaPlayer.SEEK_CLOSEST); next.start() } }
             next.setVolume(if (muted) 0f else 1f, if (muted) 0f else 1f)
             next.setOnVideoSizeChangedListener { _, width, height -> size = width to height; places.forEach { if (it.id == id) fill(it.view) } }
             next.setOnInfoListener { _, what, _ -> if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && player === next) drawn = true; false }
             next.setOnErrorListener { _, _, _ -> if (player === next) { stop(); failed = id }; true }
+            next.setOnSeekCompleteListener { if (player === next) match() }
             next.setOnPreparedListener {
-                if (player === next) { prepared = true; positions[id]?.let { next.seekTo(it.toLong(), MediaPlayer.SEEK_CLOSEST) }; next.start() }
+                if (player === next) { prepared = true; positions[id]?.let { next.seekTo(it.toLong(), MediaPlayer.SEEK_CLOSEST) }; next.start(); speak() }
             }
             next.prepareAsync()
         }.onFailure { if (player === next) { stop(); failed = id } }
@@ -120,9 +199,17 @@ class Playback(private val context: Context) {
         places -= place
         if (place.id == current && shown) {
             val below = places.lastOrNull { it.id == current }
+            // The viewer draws the same video in a moment. Until then the video keeps this surface, since it stops without one.
+            if (below == null && held) { free(); left = place; return }
             if (below == null) stop() else { runCatching { player?.setSurface(below.surface) }; fill(below.view) }
         }
         closing.execute { place.surface.release(); texture.release() }
+    }
+
+    private fun free() {
+        val place = left ?: return
+        left = null
+        closing.execute { place.surface.release(); place.texture.release() }
     }
 
     /** The picture fills its frame like the still picture before it, or shows whole. */

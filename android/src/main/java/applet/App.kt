@@ -84,7 +84,7 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
     val images = Images(context.applicationContext, scope)
     val visits = Visits(scope)
     val bars = Bars()
-    val playback = Playback(context.applicationContext)
+    val playback = Playback(context.applicationContext, scope, images::bytes)
     var live by mutableStateOf<Live?>(null)
     /** Posts the reader opened, and pictures they uncovered, since the applet started. */
     val seen = mutableStateMapOf<String, Unit>()

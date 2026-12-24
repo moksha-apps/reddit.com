@@ -25,7 +25,7 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
     val held = live.marks.of(post.id)
     if (held.gone) return
     if (held.hidden) {
-        Row(Modifier.padding(bottom = 8.dp).fillMaxWidth().background(colors.card).padding(start = 16.dp, end = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(bottom = 8.dp).fillMaxWidth().background(colors.card).padding(start = 16.dp, end = 16.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Label("Post hidden", Modifier.weight(1f), 15, colors.quiet)
             Pill("Undo", quiet = true) { live.marks.hide(post.id, false) }
         }
@@ -198,7 +198,7 @@ private fun VideoBox(app: App, post: Post, video: Video, wide: Int) {
         if (!playing || !playback.drawn) Picture(video.poster, wide, Modifier.fillMaxSize(), back = Color.Black)
         if (!playing) PlayMark()
         if (video.seconds > 0) Label(clock(video.seconds), Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.Black.copy(alpha = .65f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp), 12, Color.White, FontWeight.SemiBold)
-        if (playing && !video.silent) Box(Modifier.align(Alignment.BottomEnd).size(48.dp).clip(CircleShape).clickable(role = Role.Button) { playback.sound() }.semantics { contentDescription = if (playback.muted) "Turn sound on" else "Turn sound off" }, Alignment.Center) {
+        if (playing && !video.silent && !playback.silent) Box(Modifier.align(Alignment.BottomEnd).size(48.dp).clip(CircleShape).clickable(role = Role.Button) { playback.sound() }.semantics { contentDescription = if (playback.muted) "Turn sound on" else "Turn sound off" }, Alignment.Center) {
             Box(Modifier.size(30.dp).background(Color.Black.copy(alpha = .65f), CircleShape), Alignment.Center) { Icon(if (playback.muted) Icons.SoundOff else Icons.SoundOn, Color.White, size = 16.dp) }
         }
     }
