@@ -29,7 +29,9 @@ export const feeds = {
 export function start(page: PageRuntime) {
   if (page.location.origin !== ORIGIN) return;
   // The applet draws the pictures itself. The website gets its own back whenever it is shown.
-  page.net.block({ types: ["image", "font"] });
+  // The form for a new post keeps them, because it measures each picture before it uploads it, and a block holds
+  // back even a picture that never leaves the page.
+  page.net.block({ types: page.location.pathname.includes("/submit") ? ["font"] : ["image", "font"] });
   page.net.holdMedia(true);
   page.net.tap(["/svc/shreddit/graphql", "/create-comment", "/edit-comment", "/edit-post", "/svc/shreddit/comment"], settle, { requestBody: true });
   let phase = "";

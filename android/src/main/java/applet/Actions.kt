@@ -157,7 +157,7 @@ class Actions(private val session: Session, private val account: Account, privat
     }
 
     /** Gives files the reader picked to the form that is open on the other page. */
-    suspend fun attach(files: List<String>): Outcome = submit(ACTION, "attach", "attach", JSONObject().put("files", JSONArray(files)))
+    suspend fun attach(files: List<String>, video: Boolean): Outcome = submit(ACTION, "attach", "attach", JSONObject().put("files", JSONArray(files)).put("video", video))
 
     /** Sends one write once. Its identity is stored first, so a restart can still learn how it ended. */
     private suspend fun submit(context: String, command: String, target: String, args: JSONObject): Outcome {

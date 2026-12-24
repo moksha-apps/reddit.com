@@ -44,6 +44,7 @@ function type(field: HTMLTextAreaElement, text: string) {
 const made = (reply: string): string => /"id"\s*:\s*"(t3_[a-z0-9]+)"/.exec(reply)?.[1] ?? "";
 
 const MEDIA = "r-post-media-input";
+const FILES = "data-mk-files";
 
 /** How many of the added files Reddit has taken. */
 function uploaded(): number {
@@ -51,16 +52,27 @@ function uploaded(): number {
   try { return typeof value === "string" && value ? [JSON.parse(value)].flat().length : 0; } catch { return 0; }
 }
 
-/** Gives the chosen files to Reddit's own form. The form uploads them, and the post's control waits for that. */
-export const attach: Command<{ files: string[]; target: string; submissionId: string; attemptId: string }> = (_, args) => ({
-  steps: [{ op: "attachFiles", target: { css: `${MEDIA} input[type="file"]`, pierce: true, nth: 0 }, files: args.files, via: "input", timeoutMs: 12_000 }],
-  until: () => {
-    const taken = uploaded() > 0 || deep<HTMLButtonElement>(document, "#inner-post-submit-button")?.disabled === true;
-    if (taken) note(args, true);
-    return taken;
-  },
-  deadlineMs: 14_000,
-});
+/**
+ * Gives the chosen files to Reddit's own form. The form uploads them, and the post's control waits for that.
+ * They go to the form's picture or video button, because only those buttons also say what kind of post this is.
+ * Without that Reddit uploads the files and then makes a post that holds none of them.
+ */
+export const attach: Command<{ files: string[]; video?: boolean; target: string; submissionId: string; attemptId: string }> = (_, args) => {
+  // A selector cannot reach from one shadow tree into the next, so the field gets a mark of its own.
+  const field = [`post-composer-toolbar-button-${args.video ? "video" : "image"}`, MEDIA]
+    .map(name => deep(document, name)?.shadowRoot?.querySelector('input[type="file"]')).find(Boolean);
+  if (!field) throw new Error("The form takes no files");
+  field.setAttribute(FILES, "");
+  return {
+    steps: [{ op: "attachFiles", target: { css: `[${FILES}]`, pierce: true }, files: args.files, via: "input", timeoutMs: 12_000 }],
+    until: () => {
+      const taken = uploaded() > 0 || deep<HTMLButtonElement>(document, "#inner-post-submit-button")?.disabled === true;
+      if (taken) note(args, true);
+      return taken;
+    },
+    deadlineMs: 14_000,
+  };
+};
 
 export const writing: Area = {
   stages: {
@@ -85,6 +97,8 @@ export const writing: Area = {
       // A long video takes a while, so this waits far longer than for a control.
       const files = Number(ask.files ?? 0);
       if (files) await need(() => uploaded() >= files, signal, 180_000);
+      const chosen = document.querySelector<HTMLInputElement>('r-post-composer-form > input[name="type"]');
+      if (files && chosen?.value === "TEXT") throw new Unready("missing");
       const { flair = "", adult = false, spoiler = false } = ask as { flair?: string; adult?: boolean; spoiler?: boolean };
       if (flair || adult || spoiler) await mark(flair, adult, spoiler, signal);
       const field = ask.body ? await need(() => all(document, '[name="body"][contenteditable="true"]').find(one => one.offsetHeight > 0), signal) : undefined;
