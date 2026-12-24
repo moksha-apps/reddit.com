@@ -280,7 +280,7 @@ fun PostSheet(app: App, live: Live, post: Post) {
     val own = post.author == live.account.self?.name
     SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { act { live.marks.save(post.id, post.sub) } }
     if (own) {
-        if (post.type == "text" || post.body != null) SheetRow("Edit post", Icons.Edit) { act { app.open(EditScreen(post.id, post.sub, post.body)) } }
+        if (post.type == "text" || post.body != null) SheetRow("Edit post", Icons.Edit) { act { app.open(EditScreen(post.id, post.sub, post.body, held.edited)) } }
         SheetRow("Turn reply notifications on", Icons.Bell) { act { live.marks.replies(post.id, post.sub, true) } }
         SheetRow("Turn reply notifications off", Icons.Bell) { act { live.marks.replies(post.id, post.sub, false) } }
         SheetRow(if (held.nsfw) "Remove NSFW mark" else "Mark as NSFW", Icons.Eye) { act { live.marks.adult(post.id) } }
@@ -291,7 +291,7 @@ fun PostSheet(app: App, live: Live, post: Post) {
     if (post.crosspostable) SheetRow("Crosspost", Icons.Cross) { app.reveal("/submit/?crosspostSourceId=${post.id}", "Crosspost") }
     SheetRow("Share", Icons.Share) { act { app.share(post.path) } }
     SheetRow("Copy link", Icons.Copy) { act { app.copy(Site.ORIGIN + post.path, "Link") } }
-    if (post.text.isNotEmpty() || post.body != null) SheetRow("Copy text", Icons.Text) { act { app.copy(post.title + "\n\n" + (post.body?.let(::plain) ?: post.text), "Text") } }
+    if (post.text.isNotEmpty() || post.body != null) SheetRow("Copy text", Icons.Text) { act { app.copy(post.title + "\n\n" + (held.edited ?: post.body?.let(::plain) ?: post.text), "Text") } }
     if (!post.gone && !post.personal) SheetRow("Open u/${post.author}", Icons.Person) { app.open(ProfileScreen(post.author)) }
     if (!own && !post.gone) SheetRow("Block u/${post.author}", Icons.Block) { act { app.member("block people") { live.marks.block(post.author, post.authorId) } } }
     if (!own) SheetRow("Report on Reddit", Icons.Flag, colors.danger) { app.reveal(post.path, "Report this post") }

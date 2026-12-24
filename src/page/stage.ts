@@ -1,4 +1,4 @@
-import type { Command, FeedHandle, NetResponse } from "@moksha/page";
+import type { Command, FeedHandle, NetResponse, Step } from "@moksha/page";
 import type { Ask, Ready, Stage } from "./area.ts";
 import { areas } from "./areas/index.ts";
 import { clear, Unready } from "./controls.ts";
@@ -33,6 +33,31 @@ function release() {
   clear();
 }
 
+/**
+ * Makes Reddit's editor ready to be typed into. What stands in it goes: the old words of an edit, or a draft that
+ * Reddit kept. Reddit's sheet about its own app takes the cursor away for as long as it is open, so it is answered
+ * with its own Continue button, and the cursor has to stay before anything is typed.
+ */
+async function empty(field: HTMLElement) {
+  const active = () => (field.getRootNode() as Document | ShadowRoot).activeElement === field;
+  for (let pass = 0; pass < 20; pass++) {
+    document.querySelector<HTMLElement>('#xpromo-bottom-sheet button[title="Continue"], [id^="xpromo"] [data-testid="secondary-button"]')?.click();
+    field.focus({ preventScroll: true });
+    document.getSelection()?.selectAllChildren(field);
+    // The editor learns of the selection from an event that comes a moment later.
+    await wait(80);
+    if (!active()) continue;
+    if (!field.textContent) return;
+    // It puts back what is taken out behind its back, so it is asked to do this itself.
+    field.dispatchEvent(new InputEvent("beforeinput", { inputType: "deleteContentBackward", bubbles: true, cancelable: true, composed: true }));
+    await wait(60);
+  }
+  throw new Unready("slow");
+}
+
+/** Text as an editor takes it: a line at a time, with a break or an empty line in between. */
+const pieces = (text: string) => text.replace(/\r\n?/g, "\n").split(/(\n\n+|\n)/).filter(Boolean).map(piece => /^\n\n+$/.test(piece) ? "\n\n" : piece);
+
 /** Prepares one control while the applet watches this key. The page holds one at a time. */
 export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle) {
   release();
@@ -45,6 +70,8 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
       await wait(1000);
       ready = await find(ask.kind)(ask, signal);
     }
+    if (signal.aborted) return;
+    if (ready.field?.isContentEditable) await empty(ready.field);
     if (signal.aborted) return;
     ready.target?.setAttribute(MARK, "press");
     ready.field?.setAttribute(MARK, "field");
@@ -71,14 +98,24 @@ export const press: Command<Press> = (_, args) => {
   const { target, field } = prepared.ready;
   if (!!field !== (typeof args.text === "string")) throw new Error("The control does not take this");
   const at = (name: string) => ({ css: `[${MARK}="${name}"]`, pierce: true });
-  const last = field ? 1 : 0;
+  // The host's `fill` takes plain fields only, and Reddit's editor is typed into.
+  const write: Step[] = !field ? [] : field.isContentEditable
+    ? pieces(args.text!).map(text => ({ op: "type", target: at("field"), text, force: true }))
+    : [{ op: "fill", target: at("field"), value: args.text!, force: true }];
+  const typed = write.length;
+  // Reddit's forms take whatever has the focus for what was pressed, so the control gets it first, as under a finger.
+  if (field) write.push(
+    { op: "wait", for: { target: { css: `[${MARK}="press"]:not([disabled])`, pierce: true }, state: "attached" }, timeoutMs: 3000 },
+    { op: "focus", target: at("press"), force: true },
+  );
+  const last = write.length;
   return {
     steps: [
-      ...(field ? [{ op: "fill" as const, target: at("field"), value: args.text!, force: true }] : []),
+      ...write,
       { op: "click" as const, target: at("press"), force: true },
     ],
     guard: (element: Element | null, completed: number) => {
-      if (current !== prepared || element !== (completed < last ? field : target)) return false;
+      if (current !== prepared || element !== (completed < typed ? field : target)) return false;
       if (completed === last) active = { target: args.target, submissionId: args.submissionId, attemptId: args.attemptId, startedAt: Date.now(), prepared };
       return true;
     },

@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.node.*
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
@@ -218,7 +219,10 @@ fun Count(value: Long, color: Color, touched: Boolean, modifier: Modifier = Modi
 fun Field(value: String, change: (String) -> Unit, hint: String, modifier: Modifier = Modifier, size: Int = 16, weight: FontWeight = FontWeight.Normal, one: Boolean = false, plain: Boolean = false,
           glyph: Glyph? = null, type: KeyboardType = KeyboardType.Text, act: ImeAction = ImeAction.Default, capitals: Boolean = true, enabled: Boolean = true, done: () -> Unit = {}, end: @Composable () -> Unit = {}) {
     val shape = RoundedCornerShape(12.dp)
-    BasicTextField(value, change, modifier.fillMaxWidth().semantics { contentDescription = hint }, enabled, textStyle = style(size, colors.text, weight, height = size * 1.4f), singleLine = one,
+    // Writing goes on after the words that are there, also when they were put there from outside.
+    var held by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val now = if (held.text == value) held else TextFieldValue(value, TextRange(value.length))
+    BasicTextField(now, { next -> held = next; if (next.text != value) change(next.text) }, modifier.fillMaxWidth().semantics { contentDescription = hint }, enabled, textStyle = style(size, colors.text, weight, height = size * 1.4f), singleLine = one,
         keyboardOptions = KeyboardOptions(if (capitals && type == KeyboardType.Text) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, keyboardType = type, imeAction = act),
         keyboardActions = KeyboardActions { done() }, cursorBrush = SolidColor(colors.accent)) { inner ->
         Row((if (plain) Modifier else Modifier.background(colors.field, shape).padding(start = 14.dp, end = 4.dp)).heightIn(min = 48.dp), verticalAlignment = if (one) Alignment.CenterVertically else Alignment.Top) {

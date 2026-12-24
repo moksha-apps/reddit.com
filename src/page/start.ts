@@ -31,7 +31,7 @@ export function start(page: PageRuntime) {
   // The applet draws the pictures itself. The website gets its own back whenever it is shown.
   page.net.block({ types: ["image", "font"] });
   page.net.holdMedia(true);
-  page.net.tap(["/svc/shreddit/graphql", "/create-comment", "/edit-comment", "/svc/shreddit/comment"], settle, { requestBody: true });
+  page.net.tap(["/svc/shreddit/graphql", "/create-comment", "/edit-comment", "/edit-post", "/svc/shreddit/comment"], settle, { requestBody: true });
   let phase = "";
   let name = "";
   const look = () => {

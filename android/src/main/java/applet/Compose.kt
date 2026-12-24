@@ -106,26 +106,32 @@ class ReplyScreen(private val id: String, private val post: String, private val 
 private fun paragraphs(text: String) = text.split(Regex("\n+")).filter { it.isNotBlank() }.map { Block("p", 0, 0, false, Words(it, emptyList()), "", "", 0f, emptyList()) }
 
 /** New words for something the reader wrote before. */
-class EditScreen(private val id: String, private val sub: String, private val body: List<Block>?, edited: String? = null) : Screen {
+class EditScreen(private val id: String, private val sub: String, body: List<Block>?, private val edited: String? = null) : Screen {
     override val key = "edit:$id"
     /** A post is edited on its own page, and a comment is not. */
     private val whole = id.startsWith("t3_")
     private val path = "/r/$sub/comments/${id.removePrefix("t3_")}/"
     override val bare = true
     override val rises = true
-    private val before = edited ?: body.orEmpty().joinToString("\n\n") { it.words.text }
+    private var body by mutableStateOf(body)
+    private var before = edited ?: plain(body.orEmpty())
     private var text by mutableStateOf(before)
+    /** A list shows only the start of a post, or nothing of a covered one. Its words are read before they can be changed. */
+    private var waiting by mutableStateOf(whole && body == null && edited == null)
     private var busy by mutableStateOf(false)
     private var trouble by mutableStateOf("")
     /** Pictures, lists and bold words would be lost here, because this page only knows plain text. */
-    private val rich = edited == null && body.orEmpty().any { it.type != "p" || it.words.marks.isNotEmpty() || it.quoted }
+    private val rich get() = edited == null && body.orEmpty().any { it.type != "p" || it.words.marks.isNotEmpty() || it.quoted }
 
     @Composable
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
         val field = remember { FocusRequester() }
-        LaunchedEffect(Unit) { live.drafts[key]?.let { text = it }; if (whole) live.scope.launch { live.desk.open(path) }; delay(280); runCatching { field.requestFocus() } }
-        WriteBar(app, if (whole) "Edit post" else "Edit comment", "Save", text.isNotBlank() && text != before, busy) { send(app, live) }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
+        LaunchedEffect(Unit) { if (waiting) fill(live); live.drafts[key]?.let { text = it }; if (whole) live.scope.launch { live.desk.open(path) }; delay(280); runCatching { field.requestFocus() } }
+        WriteBar(app, if (whole) "Edit post" else "Edit comment", "Save", !waiting && text.isNotBlank() && text != before, busy) { send(app, live) }
+        if (waiting) Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (trouble.isEmpty()) Label("Loading your post", size = 15, color = colors.quiet)
+            else { Label(trouble, size = 15, color = colors.quiet); Pill("Try again") { live.scope.launch { fill(live) } } }
+        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
             if (rich) Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).background(colors.unread, RoundedCornerShape(12.dp)).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label("Links, lists and bold words are lost when you save here.", Modifier.weight(1f), 14)
                 Pill("Edit on Reddit", quiet = true) { app.leave(); app.reveal(path, "Edit") }
@@ -133,6 +139,16 @@ class EditScreen(private val id: String, private val sub: String, private val bo
             if (trouble.isNotEmpty()) Label(trouble, Modifier.padding(bottom = 8.dp), 14, colors.danger)
             Field(text, { text = it }, "Your words", Modifier.heightIn(min = 200.dp).focusRequester(field), size = 17, plain = true, enabled = !busy)
         }
+    }
+
+    private suspend fun fill(live: Live) {
+        trouble = ""
+        val post = live.reader.read("post", "id" to id).rows.firstOrNull() as? Post
+        if (post == null) { trouble = "Your post didn’t load."; return }
+        body = post.body.orEmpty()
+        before = plain(body.orEmpty())
+        text = before
+        waiting = false
     }
 
     private fun send(app: App, live: Live) {

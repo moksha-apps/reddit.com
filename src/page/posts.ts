@@ -86,7 +86,7 @@ export function post(node: Element, whole = false): Row | null {
     title: attr(node, "post-title"), path: attr(node, "permalink"), url: link(attr(node, "content-href")),
     author: attr(node, "author"), authorId: attr(node, "author-id"), gone: has(node, "is-author-deleted"),
     sub: attr(node, "subreddit-name"), subName: attr(node, "subreddit-prefixed-name"), subId: attr(node, "subreddit-id"),
-    icon: link(attr(node.querySelector('[data-testid="subreddit-name"] img, [slot="credit-bar"] img'), "src")) || link(attr(node, "icon")),
+    icon: link(attr(node.querySelector('[data-testid="subreddit-name"] img, [slot="credit-bar"] img'), "src")) || link(attr(node, "icon").replace(/^.*\/avatars\/defaults\/.*$/, "")),
     score: number(attr(node, "score")), hidden: !node.hasAttribute("score"), comments: number(attr(node, "comment-count")), awards: number(attr(node, "award-count")),
     ratio: number(attr(node, "upvote-ratio")), at: time(attr(node, "created-timestamp")), domain: attr(node, "domain"),
     flair: words(flair?.querySelector('[aria-label^="Flair"]') ?? flair), language: attr(node, "post-language"),

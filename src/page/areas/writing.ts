@@ -90,12 +90,13 @@ export const writing: Area = {
       return { target, field, answers: ["CreatePost"], names: "", result: made };
     },
 
-    /** New words for a post. Reddit opens its editor in the post, on the page of that post. */
+    /** New words for a post, on the page of that post. Its phone layout keeps the menu beside the post and not in it. */
     async editPost(ask, signal) {
       const id = String(ask.id);
-      const own = await need(() => /^t3_[a-z0-9]+$/.test(id) && document.querySelector(`shreddit-post[id="${id}"]`), signal, 12_000);
-      (await choose(() => deep(own, "shreddit-post-overflow-menu button"), /^edit post/i, signal)).click();
-      const form = await need(() => own.querySelector("edit-post-form"), signal, 12_000);
+      if (!/^t3_[a-z0-9]+$/.test(id)) throw new Unready("missing");
+      await need(() => document.querySelector(`shreddit-post[id="${id}"]`), signal, 12_000);
+      (await choose(() => deep(document, `shreddit-post-overflow-menu[post-id="${id}"] button`), /^edit post/i, signal)).click();
+      const form = await need(() => document.querySelector("edit-post-form"), signal, 12_000);
       const field = await need(() => { const found = deep<HTMLElement>(form, "[contenteditable]"); return found?.offsetHeight ? found : null; }, signal, 12_000);
       const target = await need(() => deep<HTMLElement>(form, '[slot="submit-button"]'), signal);
       await wait(300);
