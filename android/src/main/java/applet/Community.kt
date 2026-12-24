@@ -69,7 +69,7 @@ class CommunityScreen(val name: String) : Screen {
         val tie = live.marks.community(name)
         Column(Modifier.fillMaxWidth().background(colors.card)) {
             if (about != null && about.banner.isNotEmpty()) Picture(about.banner, with(LocalDensity.current) { 720.dp.roundToPx() }, Modifier.fillMaxWidth().height(96.dp))
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(about?.icon.orEmpty(), 52.dp, Modifier.padding(end = 12.dp), name)
                 Column(Modifier.weight(1f)) {
                     Label(about?.name?.let { "r/$it" } ?: "r/$name", Modifier.semantics { heading() }, 20, colors.strong, FontWeight.Bold, 1)

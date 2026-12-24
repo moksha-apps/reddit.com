@@ -164,8 +164,10 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
 
     /** Runs [act] for somebody who is signed in. Anybody else is offered to sign in first. */
     fun member(word: String, act: () -> Unit) {
-        if (live?.account?.phase == Phase.READY) act()
-        else ask("Sign in to $word", "You sign in on Reddit’s own website.", "Sign in") { signIn() }
+        val phase = live?.account?.phase
+        if (phase == Phase.READY) act()
+        // Too early to say whether anyone is signed in.
+        else if (phase != null && phase != Phase.STARTING) ask("Sign in to $word", "You sign in on Reddit’s own website.", "Sign in") { signIn() }
     }
 
     /** Opens Reddit itself for what the applet does not draw. */

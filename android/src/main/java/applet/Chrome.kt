@@ -54,11 +54,11 @@ class Bars : NestedScrollConnection {
 
 /** The bar at the bottom, or the rail at the side when the screen is wide. */
 @Composable
-fun BottomBar(app: App, live: Live, modifier: Modifier, rail: Boolean = false) {
+fun BottomBar(app: App, live: Live?, modifier: Modifier, rail: Boolean = false) {
     val edge = colors.line
     val place = @Composable { tab: Tab, box: Modifier ->
         val chosen = app.visits.tab == tab
-        val count = if (tab == Tab.INBOX) live.inbox.count else 0
+        val count = if (tab == Tab.INBOX) live?.inbox?.count ?: 0 else 0
         Column(box.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { app.choose(tab) }.clearAndSetSemantics {
             selected = chosen; role = Role.Tab; contentDescription = tab.label + if (count > 0) ", $count unread" else ""; onClick { app.choose(tab); true }
         }, Arrangement.Center, Alignment.CenterHorizontally) {

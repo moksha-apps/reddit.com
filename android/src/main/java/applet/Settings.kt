@@ -29,7 +29,7 @@ class SettingsScreen : Screen {
             Line("Theme", look.look.label, glyph = Icons.Sun) { app.show { LookSheet(app) } }
             Line("How posts look", look.density.label, glyph = Icons.Card) { app.show { DensitySheet(app) } }
             Toggle("Play videos by themselves", "Without sound, while they are in view", look.autoplay) { look.autoplay = it }
-            Toggle("Swipe to vote and reply", "Swipe a post or a comment to the right to upvote it, or to the left to reply", look.swipes) { look.swipes = it }
+            Toggle("Swipe to vote and reply", "Swipe a post or a comment to the left to upvote it, or to the right to reply", look.swipes) { look.swipes = it }
             Toggle("Cover adult pictures", "Tap one to see it", look.blur) { look.blur = it }
             if (live.account.phase != Phase.READY) return@Column
             Head("Your Reddit account")

@@ -24,7 +24,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
     Box(Modifier.fillMaxSize().background(colors.page)) {
         when {
             app.ended -> Blank("Reddit was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", reconnect)
-            live == null || live.account.phase == Phase.STARTING -> Opening()
+            live == null || live.account.phase == Phase.STARTING -> Opening(app)
             live.account.phase == Phase.SIGN_IN -> { SignIn(app, live); AskHost(app) }
             live.account.phase == Phase.STUCK -> Column(Modifier.align(Alignment.Center)) {
                 Blank("Couldn’t reach Reddit", "Check the connection, then try again.", action = "Try again") { live.account.retry() }
@@ -77,9 +77,16 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
 
 /** The first moment, before the session answers. It already looks like Home. */
 @Composable
-private fun Opening() = Column(Modifier.statusBarsPadding()) {
-    Box(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 16.dp), Alignment.CenterStart) { Label("Home", size = 20, color = colors.strong, weight = FontWeight.Bold) }
-    Bones()
+private fun Opening(app: App) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth >= 720.dp
+    Row(Modifier.fillMaxSize()) {
+        if (wide) BottomBar(app, null, Modifier, rail = true)
+        Column(Modifier.weight(1f).fillMaxHeight().clipToBounds().statusBarsPadding()) {
+            Box(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 16.dp), Alignment.CenterStart) { Label(app.visits.tab.label, size = 20, color = colors.strong, weight = FontWeight.Bold) }
+            Bones()
+        }
+    }
+    if (!wide) BottomBar(app, null, Modifier.align(Alignment.BottomCenter))
 }
 
 @Composable

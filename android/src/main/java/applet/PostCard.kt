@@ -33,9 +33,10 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
     }
     val density = app.appearance.density
     val menu = { app.show { PostSheet(app, live, post) } }
-    val card = Modifier.padding(bottom = if (density == Density.CARD) 8.dp else 1.dp).fillMaxWidth().background(colors.card)
+    val card = Modifier.fillMaxWidth().background(colors.card)
         .combinedClickable(onLongClickLabel = "More options", onLongClick = menu) { app.open(ThreadScreen(post.id, post.sub, start = post)) }
-    Swipes(app, { live.marks.vote(post.id, post.sub, 1) }, { app.open(ThreadScreen(post.id, post.sub, start = post)); app.member("comment") { app.open(ReplyScreen(post.id, post.id, post.path, post.sub, post.title)) } }) {
+    // The gap below stays outside the part that moves, so the page shows through it.
+    Box(Modifier.padding(bottom = if (density == Density.CARD) 8.dp else 1.dp)) { Swipes(app, { live.marks.vote(post.id, post.sub, 1) }, { app.open(ThreadScreen(post.id, post.sub, start = post)); app.member("comment") { app.open(ReplyScreen(post.id, post.id, post.path, post.sub, post.title)) } }) {
         Column(card.padding(top = 4.dp, bottom = 4.dp)) {
             PostHead(app, live, post, inside, menu)
             if (density == Density.CARD) {
@@ -56,7 +57,7 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
             }
             PostBar(app, live, post)
         }
-    }
+    } }
 }
 
 @Composable

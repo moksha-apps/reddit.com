@@ -1,6 +1,6 @@
 import type { Area, Ask, Result, Row } from "../area.ts";
 import { bring, choose, confirm, need, undoes } from "../controls.ts";
-import { attr, deep, has, link, number, words } from "../dom.ts";
+import { attr, deep, has, link, number, wait, words } from "../dom.ts";
 import { rich } from "../rich.ts";
 import { html, json, Refused } from "../transport.ts";
 
@@ -21,8 +21,11 @@ const LEVELS: Record<string, RegExp> = { FREQUENT: /^all new posts/i, LOW: /^pop
 export const communities: Area = {
   stages: {
     async join(ask, signal) {
-      const host = await header(ask, signal);
+      // The page can be an old copy for a while after a change, and its button would then do the opposite.
+      const [host, about] = await Promise.all([header(ask, signal), json(`/r/${name(ask.name)}/about.json`, signal).catch(() => null)]);
       const control = await need(() => { const found = deep(host, "shreddit-join-button"); return found?.shadowRoot?.querySelector("button") ? found : null; }, signal);
+      const joined = about?.data?.user_is_subscriber;
+      if (typeof joined === "boolean" && joined !== has(control, "subscribed")) { control.toggleAttribute("subscribed", joined); await wait(150); }
       return { target: has(control, "subscribed") === ask.value ? null : control.shadowRoot!.querySelector<HTMLElement>("button"), answers: ["UpdateSubredditSubscriptions"], names: String(ask.id) };
     },
     async favorite(ask, signal) {
