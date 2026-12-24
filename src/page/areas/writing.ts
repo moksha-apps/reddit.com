@@ -74,6 +74,9 @@ export const attach: Command<{ files: string[]; video?: boolean; target: string;
   };
 };
 
+/** The words of a flair without its picture codes, such as ":logo:", unless it has nothing else. */
+const plain = (text: string) => text.replace(/:[\w-]+:/g, " ").replace(/\s+/g, " ").trim() || text;
+
 export const writing: Area = {
   stages: {
     /**
@@ -104,7 +107,8 @@ export const writing: Area = {
       const field = ask.body ? await need(() => all(document, '[name="body"][contenteditable="true"]').find(one => one.offsetHeight > 0), signal) : undefined;
       const target = await need(() => {
         const button = deep<HTMLButtonElement>(document, "#inner-post-submit-button");
-        return button && !button.disabled ? button : null;
+        // Where a body is needed the button wakes up only once there is one, and the body is typed after this.
+        return button && (field || !button.disabled) ? button : null;
       }, signal);
       await named();
       return { target, field, answers: ["CreatePost"], names: "", holds: () => title.value === ask.title, result: made };
@@ -134,7 +138,7 @@ export const writing: Area = {
       try { types = JSON.parse(attr(form, "allowed-post-types") || "[]"); } catch { /* Reddit gave none. */ }
       const allowed = has(box, "flairs-allowed");
       const rows: Row[] = !allowed ? [] : [...box!.querySelectorAll("data[data-id]")].map(node => ({
-        k: "flair", id: attr(node, "data-id"), text: (attr(node, "data-text") || words(node)).trim(), color: attr(node, "data-background-color"), light: attr(node, "data-text-color") === "LIGHT",
+        k: "flair", id: attr(node, "data-id"), text: plain((attr(node, "data-text") || words(node)).trim()), color: attr(node, "data-background-color"), light: attr(node, "data-text-color") === "LIGHT",
       })).filter(row => row.text); // Reddit's own form leaves out a flair without words.
       return { rows, status: form ? "ok" : "gate", extra: { types, required: has(box, "flairs-required"), spoilers: has(box, "spoiler-tag-allowed"), body: has(form, "body-required") } };
     },
