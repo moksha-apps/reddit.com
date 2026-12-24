@@ -45,7 +45,7 @@ class InboxScreen : Screen {
                     app.show {
                         SheetRow("Notification settings", Icons.Settings) { app.open(SettingsPage(Page.NOTIFICATIONS)) }
                         SheetRow("Write a message on Reddit", Icons.Edit) { app.reveal("/message/compose/", "New message") }
-                        if (side == Side.ACTIVITY) SheetRow("Mark all as read", Icons.Check) { live.marks.readAll { listing.refresh() } }
+                        if (side == Side.ACTIVITY) SheetRow("Mark all as read", Icons.Check) { app.hide(); live.marks.readAll { listing.refresh() } }
                     }
                 }
             }

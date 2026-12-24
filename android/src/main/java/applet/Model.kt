@@ -38,6 +38,13 @@ data class Post(
 ) : Row {
     /** The post is on someone's own page and not in a community. */
     val personal get() = subName.startsWith("u/")
+    /** The post as another post shows it when it is shared there. */
+    val shared get() = Cross(path, subName, title, if (nsfw || spoiler) null else when (media) {
+        is Video -> Still(media.poster, "", media.poster, 0, 0)
+        is Stills -> media.items.firstOrNull()
+        is Preview -> media.items.firstOrNull()
+        null -> null
+    }, text)
 }
 
 /** A comment on its own, with the thread it belongs to. */

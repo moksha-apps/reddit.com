@@ -207,9 +207,9 @@ class WriteScreen(private val title: String, private val detail: String, private
     }
 }
 
-/** A new post. The form on Reddit is filled and pressed from here. */
-class ComposeScreen(sub: String) : Screen {
-    override val key = "compose"
+/** A new post. The form on Reddit is filled and pressed from here. With [cross] it shares that post in another community. */
+class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
+    override val key = if (cross == null) "compose" else "crosspost:${cross.id}"
     override val bare = true
     override val rises = true
     private enum class Kind(val label: String, val glyph: Glyph, val word: String) { TEXT("Text", Icons.Text, "TEXT"), PHOTO("Pictures", Icons.Photo, "IMAGE"), VIDEO("Video", Icons.Film, "VIDEO"), LINK("Link", Icons.Link, "LINK") }
@@ -220,7 +220,7 @@ class ComposeScreen(sub: String) : Screen {
 
     private var sub by mutableStateOf(sub)
     private var kind by mutableStateOf(Kind.TEXT)
-    private var title by mutableStateOf("")
+    private var title by mutableStateOf(cross?.title.orEmpty())
     private var body by mutableStateOf("")
     private var link by mutableStateOf("")
     private val shots = mutableStateListOf<Shot>()
@@ -238,9 +238,9 @@ class ComposeScreen(sub: String) : Screen {
     private var given = false
 
     private val types get() = rules?.head?.optJSONArray("types")?.words().orEmpty()
-    private fun allowed(one: Kind) = types.isEmpty() || one.word in types || one == Kind.PHOTO && "GALLERY" in types
+    private fun allowed(one: Kind) = cross != null || types.isEmpty() || one.word in types || one == Kind.PHOTO && "GALLERY" in types
     private val ready get() = sub.isNotEmpty() && title.isNotBlank() && title.length <= 300 && when (kind) {
-        Kind.TEXT -> rules?.head?.optBoolean("body") != true || body.isNotBlank()
+        Kind.TEXT -> cross != null || rules?.head?.optBoolean("body") != true || body.isNotBlank()
         Kind.PHOTO, Kind.VIDEO -> shots.isNotEmpty()
         Kind.LINK -> Regex("https?://\\S+\\.\\S+").matches(link.trim())
     } && (flair != null || rules?.head?.optBoolean("required") != true)
@@ -259,7 +259,7 @@ class ComposeScreen(sub: String) : Screen {
             else if (found.status == "gate") trouble = "Reddit doesn’t let you post in r/$sub"
         }
         if (choosing) Picker(app, live) else Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-            WriteBar(app, "New post", "Post", ready, busy.isNotEmpty()) { send(app, live) }
+            WriteBar(app, if (cross == null) "New post" else "Crosspost", "Post", ready, busy.isNotEmpty()) { send(app, live) }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
                 val idle = busy.isEmpty()
                 Row(Modifier.clip(CircleShape).background(colors.field).clickable(idle, role = Role.Button) { choosing = true }.heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -267,7 +267,7 @@ class ComposeScreen(sub: String) : Screen {
                     Label("r/$sub", size = 15, weight = FontWeight.Bold)
                     Icon(Icons.Down, colors.quiet, Modifier.padding(start = 6.dp), 16.dp)
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+                if (cross == null) Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
                     for (one in Kind.entries) if (allowed(one)) Chip(one.label, glyph = one.glyph, on = one == kind) { if (idle && one != kind) turn(live, one) }
                     if ("POLL" in types) Chip("Poll", glyph = Icons.Poll) { app.reveal("/r/$sub/submit/?type=POLL", "New poll") }
                 }
@@ -288,12 +288,13 @@ class ComposeScreen(sub: String) : Screen {
                     if (rules?.head?.optBoolean("spoilers", true) != false) Chip("Spoiler", on = spoiler) { if (idle) spoiler = !spoiler }
                 }
                 Divider(Modifier.padding(vertical = 8.dp))
+                cross?.let { CrossBox(app, it.shared, Modifier.padding(bottom = 12.dp), opens = false) }
                 when (kind) {
                     Kind.LINK -> Field(link, { link = it.trim() }, "https://", Modifier.padding(bottom = 12.dp), one = true, glyph = Icons.Link, type = KeyboardType.Uri, enabled = idle)
                     Kind.PHOTO, Kind.VIDEO -> Shots(app, live, idle)
                     Kind.TEXT -> Unit
                 }
-                Field(body, { body = it }, if (rules?.head?.optBoolean("body") == true && kind == Kind.TEXT) "Body" else "Body (optional)", Modifier.heightIn(min = 160.dp), size = 16, plain = true, enabled = idle)
+                Field(body, { body = it }, if (rules?.head?.optBoolean("body") == true && kind == Kind.TEXT && cross == null) "Body" else "Body (optional)", Modifier.heightIn(min = 160.dp), size = 16, plain = true, enabled = idle)
             }
         }
     }
@@ -346,7 +347,7 @@ class ComposeScreen(sub: String) : Screen {
             try {
                 val name = title.trim()
                 val words = body.trim()
-                val open = if (files) "/r/$sub/submit/?type=IMAGE" else "/r/$sub/submit/?type=${kind.word}" + if (kind == Kind.LINK) "&url=${encoded(link.trim())}" else ""
+                val open = if (cross != null) "/r/$sub/submit/?source_id=${cross.id}&composer_entry=crosspost_post_action_bar" else if (files) "/r/$sub/submit/?type=IMAGE" else "/r/$sub/submit/?type=${kind.word}" + if (kind == Kind.LINK) "&url=${encoded(link.trim())}" else ""
                 if (!live.desk.open(open, again = !files)) { trouble = "Couldn’t open Reddit’s form. Nothing was posted."; return@launch }
                 val ask = JSONObject().put("kind", "post").put("title", name).put("body", words.isNotEmpty())
                 if (files) {
@@ -381,7 +382,7 @@ class ComposeScreen(sub: String) : Screen {
             delay(250)
             live.reader.read("search", "at" to Site.search(filter.trim(), "communities", "", "", "")).let { if (it.good) others = it.rows.filterIsInstance<Community>() }
         }
-        TopBar(app, "Post to", close = true)
+        TopBar(app, if (cross == null) "Post to" else "Crosspost to", close = true)
         Field(filter, { filter = it }, "Find a community", Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), one = true, glyph = Icons.Search, capitals = false)
         Divider()
         val mine = live.mine.communities.filter { it.name.contains(filter.trim(), true) }
@@ -396,13 +397,13 @@ class ComposeScreen(sub: String) : Screen {
                 }
             }
             if (!live.mine.loaded && !live.mine.failed) item { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Ring() } }
-            item { Line("Post to your own profile", "On Reddit’s website", glyph = Icons.Person) { app.leave(); app.reveal("/submit/", "New post") } }
+            item { Line("Post to your own profile", "On Reddit’s website", glyph = Icons.Person) { app.leave(); app.reveal(if (cross == null) "/submit/" else "/submit/?source_id=${cross.id}", "New post") } }
         }
     }
 
     private fun kept() = JSONObject().put("sub", sub).put("kind", kind.name).put("title", title).put("body", body).put("link", link).toString()
     private fun restore(draft: String) {
-        if (title.isNotEmpty() || body.isNotEmpty() || link.isNotEmpty()) return
+        if (cross == null && title.isNotEmpty() || body.isNotEmpty() || link.isNotEmpty()) return
         val old = JSONObject(draft)
         if (sub.isEmpty()) { sub = old.optString("sub"); choosing = sub.isEmpty() }
         kind = Kind.valueOf(old.optString("kind"))
@@ -412,7 +413,7 @@ class ComposeScreen(sub: String) : Screen {
     override fun back(app: App): Boolean = when {
         busy.isNotEmpty() -> true
         choosing && sub.isNotEmpty() -> { choosing = false; true }
-        else -> app.leaving(key, kept(), title.isNotBlank() || body.isNotBlank() || link.isNotBlank() || shots.isNotEmpty())
+        else -> app.leaving(key, kept(), title != cross?.title.orEmpty() || body.isNotBlank() || link.isNotBlank() || shots.isNotEmpty())
     }
 
     override fun close(app: App) { app.live?.let { live -> clear(live); if (given) live.desk.left() } }

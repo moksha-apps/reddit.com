@@ -85,8 +85,9 @@ export const writing: Area = {
      */
     async post(ask, signal) {
       const title = await need(() => deep<HTMLTextAreaElement>(document, 'textarea[name="title"]'), signal, 12_000);
-      // For a link Reddit looks up a title of its own and puts it in, over anything typed before that.
-      if (new URLSearchParams(location.search).get("type") === "LINK") await until(() => title.value, signal, 5_000);
+      // For a link or a crosspost Reddit puts in a title of its own, over anything typed before that.
+      const query = new URLSearchParams(location.search);
+      if (query.get("type") === "LINK" || query.has("source_id")) await until(() => title.value, signal, 5_000);
       // Reddit may still be putting an old draft into the form, so the title has to stay as it was typed.
       const named = async () => {
         for (let calm = 0, pass = 0; calm < 3; pass++) {

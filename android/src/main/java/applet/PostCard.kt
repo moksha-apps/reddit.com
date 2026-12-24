@@ -262,8 +262,8 @@ fun PollBox(app: App, post: Post, poll: Poll, modifier: Modifier = Modifier) = C
 }
 
 @Composable
-fun CrossBox(app: App, cross: Cross, modifier: Modifier = Modifier) =
-    Row(modifier.padding(top = 8.dp).fillMaxWidth().clip(Corner).border(1.dp, colors.line, Corner).clickable(role = Role.Button, onClickLabel = "Open original post") { app.follow(cross.path) }.padding(12.dp)) {
+fun CrossBox(app: App, cross: Cross, modifier: Modifier = Modifier, opens: Boolean = true) =
+    Row(modifier.padding(top = 8.dp).fillMaxWidth().clip(Corner).border(1.dp, colors.line, Corner).clickable(opens, role = Role.Button, onClickLabel = "Open original post") { app.follow(cross.path) }.padding(12.dp)) {
         Column(Modifier.weight(1f)) {
             Label("Crossposted from ${cross.sub}", size = 13, color = colors.quiet, lines = 1)
             Label(cross.title, Modifier.padding(top = 4.dp), 15, colors.text, FontWeight.SemiBold, 3)
@@ -288,7 +288,7 @@ fun PostSheet(app: App, live: Live, post: Post) {
         SheetRow("Change flair on Reddit", Icons.Tag) { app.reveal(post.path, "Change flair") }
     } else SheetRow(if (held.followed) "Stop following post" else "Follow post", Icons.Bell) { act { live.marks.follow(post.id, post.sub) } }
     SheetRow(if (held.hidden) "Show post again" else "Hide post", Icons.EyeOff) { act { live.marks.hide(post.id, !held.hidden) } }
-    if (post.crosspostable) SheetRow("Crosspost", Icons.Cross) { app.reveal("/submit/?crosspostSourceId=${post.id}", "Crosspost") }
+    if (post.crosspostable) SheetRow("Crosspost", Icons.Cross) { act { app.member("crosspost") { app.open(ComposeScreen("", post)) } } }
     SheetRow("Share", Icons.Share) { act { app.share(post.path) } }
     SheetRow("Copy link", Icons.Copy) { act { app.copy(Site.ORIGIN + post.path, "Link") } }
     if (post.text.isNotEmpty() || post.body != null) SheetRow("Copy text", Icons.Text) { act { app.copy(post.title + "\n\n" + (held.edited ?: post.body?.let(::plain) ?: post.text), "Text") } }
