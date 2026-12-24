@@ -1,0 +1,377 @@
+# How the Reddit website works
+
+Problem ID: reddit-applet
+Problem: Build a new Reddit applet from scratch on the Moksha platform
+Spirit animal: 🦝 Raccoon
+
+Checked on 24 December 2026 on signed-in www.reddit.com in a desktop browser at 1280 × 900. Every request below was made from inside the signed-in page. The phone layout inside an Android WebView has not been checked yet. See [open questions](#open-questions).
+
+This document says what the website offers and how each part is read and written. It does not decide how the applet looks. The website defines the features. The applet's design must feel like a native client.
+
+Words used in the tables:
+
+- **Native** means the applet draws it.
+- **Site** means the applet opens the website's own page or dialog.
+- **Drop** means the applet leaves it out.
+- **Run** means the request was sent and the reply was read. **Seen** means the shape was read from the site's code or markup and never sent.
+
+## What the applet must respect
+
+1. The signed-in account's identity and feed are private. Never copy a username, account id, feed row or token into a document, a log, a commit or a screenshot. Use r/test, r/programming, r/Kotlin, r/androiddev and r/AskReddit as examples.
+2. The site refuses some requests on purpose. JSON post listings return 403, and so do command-line downloads of its scripts. Do not work around a refusal. Everything needed is available to the signed-in page by other routes.
+3. CAPTCHA, SMS codes, email codes and phone prompts belong to the person. The applet shows the real page for them.
+4. Never repeat a write whose result is unknown. Read the state again instead.
+5. Spending money stays on the site: awards, Premium, advertising and paid subscriptions.
+6. Account deletion, password, email, phone, passkey and two-factor pages stay on the site.
+
+## How a page is built
+
+The site is server-rendered HTML with Lit web components. There is no page-wide JSON. Data sits in three places:
+
+| Place | Example | Use |
+| --- | --- | --- |
+| Element attributes | `shreddit-post[score]` | Posts, comments, communities |
+| Element children in named slots | `[slot="text-body"]` | Rich text, media, flair |
+| JSON inside an attribute | `[initialstate]`, `[initialstatejson]` | Settings, joined communities, custom feeds |
+
+Many blocks arrive later through `faceplate-partial[src]`. Its `loading` attribute says when: `lazy` near the viewport, `action` on a click, `programmatic` when a script asks, `preload` at once. A partial is fetched with `Accept: text/vnd.reddit.partial+html, text/html;q=0.9`. Without that header the same address returns a full page of about 360 KB.
+
+Class names are utility classes and change often. Select by tag, attribute, slot, `id` pattern, `data-testid` or `noun`. The five-letter hashes in `/svc/shreddit/partial/<hash>/…` change with every release and those addresses are signed. Read them from the page and never store them.
+
+### Traps
+
+- **Most comments are inside a `<template>`.** The comment reply holds only the first few `shreddit-comment` elements in the document. The rest are in `template#deferred-comments`, which `querySelectorAll` does not enter. One thread showed 6 comments to a plain query and had 34. Read `template.content` too.
+- **Comment replies are large.** 34 comments took 1.2 MB of HTML and 100 comments took 3 MB, both uncompressed. Parsing 1.2 MB took 13 ms on a desktop and will take longer on a phone. Send only the extracted fields to Kotlin.
+- **A community's first page has about three posts** in 650 KB of HTML. The next ones come from the paging request.
+- **Ads are `shreddit-ad-post`.** Select `shreddit-post` and skip `shreddit-ad-post`.
+- **Search results do not use `shreddit-post`.** They have their own markup. See [search](#search).
+- **`/r/all/` redirects to `/`.** `/best/communities/1/` redirects to `/explore/`.
+- **Some addresses answer 200 with an empty page:** `/notifications/messages`, `/settings/email`, `/communities/best/1/`, `/topics/a-1/`, `/coins`, `/following`, `/watch`, and a community that does not exist. A status of 200 is not proof of content.
+- **Community typeahead returns adult communities** even when they were not asked for. Each result carries `isNsfw`.
+- **An unknown GraphQL operation or a wrong input answers 500** with the text `Internal Server Error`. It does not say which field was wrong.
+- **Timestamps differ.** Posts and comments use `2026-12-24T10:22:49.714000+0000`. JSON endpoints use seconds since 1970.
+
+## Reading a post
+
+`shreddit-post` attributes:
+
+`id` (`t3_…`), `post-title`, `permalink`, `content-href`, `author`, `author-id`, `subreddit-name`, `subreddit-prefixed-name`, `subreddit-id`, `score`, `comment-count`, `award-count`, `upvote-ratio`, `created-timestamp`, `post-type`, `domain`, `icon`, `view-context`, `post-language`, `is-crosspostable`, `is-embeddable`, `item-state`, `moderation-verdict`, `user-logged-in`.
+
+| Part | Where |
+| --- | --- |
+| Body text | `[slot="text-body"]`, element `#<post id>-post-rtjson-content` |
+| Flair | `shreddit-post-flair` in `[slot="post-flair"]` |
+| Locked, pinned, archived | `shreddit-status-icons` |
+| Archived or removed notice | `[slot="post-archived-banner"]`, `[slot="post-removed-banner"]` |
+| Current vote | The `vote-type` attribute on `shreddit-post`. It was `upvote` after an upvote and absent with no vote. `downvote` is expected and was not read. A live page also has `aria-pressed` on `button[upvote]` and `button[downvote]` in the post's shadow root |
+| Saved, followed | Empty attributes `is-post-saved` and `is-post-followed` on `shreddit-post-overflow-menu`. Absent means no. Both were checked in a feed and on a post page. The marker for hidden was not read |
+
+| `post-type` | Media |
+| --- | --- |
+| `text` | None. The body is in `text-body` |
+| `image` | `[slot="post-media-container"] img#post-image` with `srcset`, `width` and `height`. The full picture is in `zoomable-img img`, on `i.redd.it` |
+| `gallery` | `gallery-carousel li[slot^="page-"]`. The first pages use `src` and `srcset`. Later pages use `data-lazy-src` and `data-lazy-srcset`. Each `img` has `width` and `height`. A caption is in `figcaption` when there is one |
+| `video` | `shreddit-player` with `src` (HLS), `packaged-media-json` (MP4 files by size), `caption-url` (WebVTT) and an `img[slot="poster"]` |
+| `link` | `[slot="thumbnail"] a[href]` with a preview picture. `domain` names the site |
+| `poll` | `shreddit-post-poll` with the vote count, the options and each option's votes |
+| `crosspost` | Not opened yet. The original post is nested in the card |
+
+Media hosts: `i.redd.it`, `preview.redd.it`, `external-preview.redd.it`, `v.redd.it`, `styles.redditmedia.com`, `www.redditstatic.com`, `a.thumbs.redditmedia.com`, `b.thumbs.redditmedia.com`. Preview addresses are signed. Use one of the sizes in `srcset` and never build another.
+
+## Feeds
+
+| Screen | Address | Decision |
+| --- | --- | --- |
+| Home, For You | `/` | Native |
+| Home, Following | `/`, second tab. The paging request has `feed=` | Native |
+| Popular | `/r/popular/` | Native |
+| News | `/news/` | Native |
+| Community | `/r/<name>/` with `best`, `hot`, `new`, `top/?t=`, `rising` | Native |
+| Custom feed | `/user/<name>/m/<feed>/` | Native |
+| Explore | `/explore/` | Native |
+| Answers | `/answers/` | Site |
+| Profile lists | `/user/<name>/` and the pages in [profiles](#profiles) | Native |
+
+`t` is `hour`, `day`, `week`, `month`, `year` or `all`.
+
+`shreddit-feed[reload-url]` gives the feed's own address. The next page is in the last `faceplate-partial[src]` of each reply:
+
+- Community: `/svc/shreddit/community-more-posts/<sort>/?after=<cursor>&t=DAY&name=<name>&adDistance=…&ad_posts_served=…&navigationSessionId=<uuid>&feedLength=…`
+- Home: `/svc/shreddit/feeds/interest-home-feed?after=<cursor>&distance=…&cursor=…&feed=for-you&…`
+
+Follow the address the reply gives. Do not assemble one. `/r/popular/` and `/news/` send no posts in the first HTML and put them in a deferred partial.
+
+The site also has a card or compact view (`?feedViewType=cardView|compactView`, saved as `postFeedLayout`).
+
+## Post and comments
+
+A post page is `/r/<name>/comments/<id>/<slug>/`. One comment is `/r/<name>/comments/<id>/comment/<comment id>/`.
+
+| Request | Result |
+| --- | --- |
+| `GET /svc/shreddit/comments/r/<name>/t3_<id>?render-mode=partial` with an optional `sort` | Run. The comment tree. It took 1.3 s |
+| `POST` to the `src` of `#top-level-more-comments-partial` | Run. The next comments at the top level, about 10 in 290 KB |
+| `POST` to the `src` of `.more-comments-partial` | Run. The replies under one comment, about 10 in 260 KB |
+| `GET /svc/shreddit/comment/t1_<id>?depth=…&subredditName=…` | Run. One comment, which the site uses after an edit |
+
+Both `POST` requests are form encoded. They send every hidden `input` in the partial, which is `cursor`, plus `csrf_token`. The `src` carries `startingDepth`, `commentParentPositions`, `commentPositionOffset` and `comments-remaining`. Without a cursor there are no more comments.
+
+The site's code names these comment sorts: `CONFIDENCE` (shown as Best), `TOP`, `NEW`, `CONTROVERSIAL`, `OLD`, `QA` and `LIVE`. Only `sort=top` was sent.
+
+`shreddit-comment` attributes: `thingid` (`t1_…`), `parentid`, `postid`, `author`, `avatar`, `created`, `score`, `depth`, `permalink`, `content-type`, `comment-position`, `comment-parent-positions`, `is-op`, `reload-url`.
+
+| Part | Where |
+| --- | --- |
+| Body | `#<comment id>-comment-rtjson-content` |
+| Vote | `shreddit-comment-action-row[vote-state]`, with `score` |
+| Moderator, OP and other badges | `shreddit-comment-badges`, `shreddit-comment-author-modifier-icon` |
+| Author flair | `author-flair-event-handler` and the flair next to the name |
+| Continue this thread | `[slot="more-comments-permalink"] a` |
+| Menu | `shreddit-overflow-menu`, with `author-id`, `permalink` and state |
+
+Body HTML uses paragraphs, headings, bold, italic, strikethrough, superscript, links, bullet and number lists, quotes, inline code, code blocks, tables, spoilers, pictures and GIFs. A comment can also hold a picture.
+
+## Writing
+
+### One request for most writes
+
+```
+POST /svc/shreddit/graphql
+Accept: application/json
+Content-Type: application/json
+
+{"operation":"<name>","variables":{…},"csrf_token":"<csrf_token cookie>"}
+```
+
+A success is status 200 with an empty outer `errors` list and `data.<field>.ok` equal to `true`. `<field>` is the operation name with a small first letter. Several replies also return the new state, such as `voteState`. The page can read the `csrf_token` cookie. Only stored operation names are accepted.
+
+| Action | Operation and input | Checked |
+| --- | --- | --- |
+| Vote on a post | `UpdatePostVoteState {input:{postId, voteState}}` with `UP`, `DOWN`, `NONE` | Run |
+| Vote on a comment | `UpdateCommentVoteState {input:{commentId, voteState}}` | Run |
+| Save a post | `UpdatePostSaveState {input:{postId, saveState}}` with `SAVED`, `NONE` | Run |
+| Save a comment | `UpdateCommentSaveState {input:{commentId, saveState}}` | Run |
+| Hide a post | `UpdatePostHideState {input:{postId, hideState}}` with `HIDDEN`, `NONE` | Run |
+| Follow a post | `UpdatePostFollowState {input:{postId, followState}}` with `FOLLOWED`, `UNFOLLOWED` | Run |
+| Follow a comment | `UpdateCommentFollowState {input:{commentId, followState}}` | Run |
+| Join or leave | `UpdateSubredditSubscriptions {input:{inputs:[{subredditId, subscribeState}]}}` with `SUBSCRIBED`, `NONE` | Run |
+| Favourite a community | `UpdateSubredditFavoriteState {input:{subredditId, favoriteState}}` | Run with `NONE`. The other value is `FAVORITED` |
+| Community notifications | `UpdateSubredditMuteAndNotificationLevelSettings {input:{subredditId, subredditNotificationLevel}}` with `LOW`. The settings page also sends `isUpdateFromSubredditEnabled` and `isSubredditUpdatesInterestingPostEnabled` | Run |
+| Mute a community | `UpdateSubredditMuteSettings {input:{subredditId}}`, undone by `DeleteSubredditMuteSettings` | Seen |
+| Follow a person | `UpdateProfileFollowState {input:{accountId, state}}` with `FOLLOWED`, `NONE` | Run |
+| Block a person | `UpdateRedditorBlockState {input:{redditorId, blockState}}` with `BLOCKED`, `NONE` | Seen |
+| Delete a post | `DeletePost {input:{postId}}` | Run |
+| Delete a comment | `DeleteComment {input:{commentId}}` | Run |
+| Edit a post's body | `UpdatePost {input:{postId, content:{richText}}}` | Run |
+| Edit a comment | `UpdateComment {input:{commentId, content:{richText}}}` | Run |
+| Mark spoiler | `UpdatePostSpoilerState {input:{postId, spoilerState}}` with `SPOILER`, `NONE` | Run |
+| Mark adult | `UpdatePostNsfwState {input:{postId, nsfwState}}` with `NSFW`, `NONE` | Run with `NONE` |
+| Reply notifications on own post | `UpdatePostSendRepliesState {input:{postId, sendRepliesState}}` with `SEND`, `DO_NOT_SEND` | Run |
+| Change post flair | `UpdatePostFlair`, `ClearPostFlair` | Seen |
+| Show fewer from a community | `UpdateRecommendationPreferences {dislikedSubredditPreference:{action, subredditId}}` | Seen |
+| Make a share link | `CreateShareUrl {input:{url}}` returns `/r/<name>/s/<code>` | Run |
+| Make a custom feed | `CustomFeedCreate {input:{displayName, descriptionMd, visibility, subredditIds}}` with `PRIVATE`. Returns `path` | Run |
+| Add to or remove from a custom feed | `CustomFeedAddSubreddits`, `CustomFeedRemoveSubreddits {label, subredditIds}` | Seen |
+| Message moderators | `SendMessageToSubreddit {body, subject, subredditId}` | Seen |
+| Save, change or delete a draft | `CreateDraft`, `UpdateDraft`, `DeletePostDraft {draftId}` | Seen |
+
+`richText` is a string holding the JSON form of Reddit's rich text:
+
+```
+{"document":[{"e":"par","c":[{"e":"text","t":"Hello"}]}]}
+```
+
+`ConvertMarkdownToRTJSON {markdown}` turns Markdown into this form, so the applet's editor can work in Markdown. It was run with bold, a link and a list. `data.convertedValue` is a JSON string that holds another JSON string, so parse it twice. `ConvertRTJSONToMarkdown` goes the other way.
+
+### Writes that carry a reCAPTCHA token
+
+Creating a post or a comment also sends `recaptchaToken`. The site's own code makes it. The applet must let the site's composer do this. It must not make or fake a token.
+
+| Action | What the site sends |
+| --- | --- |
+| Post | `CreatePost {input:{subredditName, title, content:{richText}, isNsfw, isSpoiler, isCommercialCommunication, correlationId, recaptchaToken}}`. The reply has `createSubredditPost.post.id` and `permalink`, or `fieldErrors[]` with a message for each field |
+| Comment | `POST /svc/shreddit/t3_<post id>/create-comment`, form encoded: `content` (rich text), `mode=richText`, `richTextMedia=[]`, `createCommentCujAttemptId`, `csrf_token`, `recaptchaToken` |
+| Reply | The same, plus `parentId=t1_…` and `commentDepth` |
+
+The comment reply is HTML that holds the new `shreddit-comment`. Its `thingid` proves which comment was made.
+
+How the composer was driven in the page:
+
+- **Comment.** Click `faceplate-textarea-input` under the post. It becomes `comment-composer-host[post-id]` with a `[contenteditable="true"]` field. Focus it, insert text with `document.execCommand('insertText')`, then click `button[slot="submit-button"]`. Setting `textContent` does not reach the editor's own state.
+- **Reply.** Click the button in the comment's `[slot="comment-reply"]`. The new `comment-composer-host` has `parent-id`.
+- **Post.** `/r/<name>/submit/?type=TEXT|IMAGE|LINK|POLL`, or `/submit` with a community picker. After success the site moves to `/r/<name>/?created=t3_…`.
+- **Crosspost.** The submit page accepts `crosspostSourceId`.
+
+While a person types a post, the site sends `ValidateCreatePostInput {input:{subredditId, postType, title, content}}`. It returns `fieldErrors[]`, so rule problems can be shown before sending. It was run. The comment box does the same with `EvaluateCommentAutomationsByPostId`.
+
+Pictures and videos: `CreateMediaUploadLease {input:{mimetype}}` returns `mediaId`, `uploadLeaseUrl` and headers. The file then goes to that address. This was only seen. Giving the file to the site's own picker is simpler because the site then does the upload.
+
+The submit page has: community, title (required), tags (flair, NSFW, spoiler, brand affiliate), media or link, body, Save Draft and Post. Some communities do not allow tags, and some require flair.
+
+### Menus
+
+| Menu | Items |
+| --- | --- |
+| Someone's post | Follow, Save, Hide, Report, Show fewer posts like this (seen in code), Crosspost, Share |
+| Own post | Edit, Delete, Save, Hide, flair, NSFW, spoiler, reply notifications |
+| Someone's comment | Follow, Save, Share, Report |
+| Own comment | Edit, Delete, reply notifications |
+| Community | Add to favourites, add to custom feed, mute, notification level, message moderators |
+| Person | Follow, start chat, block, report, message, add to custom feed |
+
+Reporting is a dialog with several steps that follow local law and community rules. Its partial answered with an error when it was opened directly. **Decision: Site.**
+
+## Communities
+
+| Data | Where |
+| --- | --- |
+| Name, id, description, weekly numbers | `shreddit-subreddit-header` attributes |
+| Joined and notification level | `shreddit-subreddit-header-buttons`, `shreddit-join-button` |
+| Icon, banner, member count, rules, dates | `/r/<name>/about.json`, status 200 |
+| Rules | `/r/<name>/about/rules.json`, status 200. The page redirects to `/mod/<name>/rules/` |
+| Moderators | `/r/<name>/about/moderators.json`, status 200 |
+| Highlights | The carousel above the posts |
+| Wiki | `/r/<name>/wiki/index/`. Some communities turn it off |
+| Small card | `/svc/shreddit/community-hover-card/<name>`, 3 KB |
+
+The community page also has Create Post, Join, sort, card or compact view, highlights, rules, user flair, Message Mods and the moderator list. All are Native except the installed apps and the wiki, which are Site.
+
+Joined communities are in `left-nav-communities-controller[initialstatejson]` from `/svc/shreddit/left-nav-communities-section`. Each has `id`, `prefixedName`, `isFavorite`, `styles.icon64` and `styles.primaryColor`. The first page load after joining returned an empty list. A later one had all three. Custom feeds are in `left-nav-multireddits-controller[initialstatejson]` from `/svc/shreddit/left-nav-multireddits-section`, with `path`, `displayName`, `isFavorited` and `icon`.
+
+Explore has a topic filter and rows of `community-recommendation`. Each row has a `shreddit-join-button` with `subreddit-id`, `name` and `prefixed-name`.
+
+Private, quarantined, adult and banned communities each show a gate instead of posts. They were not opened. The adult gate changes `isNsfwEnabled`, so the person must confirm it.
+
+## Search
+
+`/search/?q=<words>&type=<type>` works. Add `/r/<name>` in front to search inside a community.
+
+| Type | Result selector |
+| --- | --- |
+| Posts (default) | `[data-testid="search-sdui-post"][data-thingid]`, title in `a[data-testid="post-title"]`, counts in `[data-testid="search-counter-row"]`, picture in `[data-testid="search_post_thumbnail"]` |
+| `communities` | `[data-testid="search-community"]`, with `shreddit-join-button` |
+| `comments` | `[data-testid="search-sdui-comment-unit"]`, text in `[data-testid="search-comment-content"]` |
+| `media` | `search-media-feed`, items with `zoomable-img` |
+| `people` | `[data-testid="search-author"]` |
+
+The next page is the `faceplate-partial[src]` that starts with `/svc/shreddit/search/`. Posts and media have a sort (relevance, hot, top, new, comments) and a time range. Comments have a sort. `SubredditTypeahead {query, productSurface:"web3x", filters:[]}` returns suggestions with `id`, `name`, `prefixedName` and `isNsfw`. The site keeps recent searches. The applet should keep its own, on the phone.
+
+## Profiles
+
+| Page | Address | Who can open it |
+| --- | --- | --- |
+| Overview, Posts, Comments | `/user/<name>/`, `submitted/`, `comments/` | Anyone |
+| Saved, Hidden, Upvoted, Downvoted, History | `saved/`, `hidden/`, `upvoted/`, `downvoted/`, `history/` | Owner |
+| Achievements | `achievements/` | Anyone |
+
+Posts are `shreddit-post`. Comments are `shreddit-profile-comment` with `comment-id`, `href` and an action row. `/user/<name>/about.json` has the karma, the date joined, the avatar and the banner. `/user/<name>/trophies.json` has the trophies. `/svc/shreddit/user-hover-card/<name>` is a 10 KB card with the same facts and the follow state. The owner can hide posts and comments from their profile, so an empty profile is a normal state.
+
+## Inbox and chat
+
+| Part | How | Decision |
+| --- | --- | --- |
+| Notifications | `/notifications` loads `/svc/shreddit/notifications-inbox-content/20/route` | Native |
+| Messages | `/message/inbox.json`, status 200 | Native |
+| Chat | `/chat`, a separate app (`rs-app`) that uses Matrix and its own socket | Site |
+
+The test account's inbox was empty: "You don't have any activity yet". The markup of a notification is therefore unknown. Build the empty screen from this text and the row when a real notification exists.
+
+Notification settings name every kind: mentions, comments on your posts, upvotes, replies, new followers, awards, followed posts, followed comments, keyword alerts, achievements, trending posts, announcements, cake day, mod notifications and more.
+
+## Settings
+
+Each settings page puts its whole state into JSON in an `initialstate` attribute.
+
+| Page | Element | Decision |
+| --- | --- | --- |
+| `/settings/account` | `settings-account-section` | Site. It holds email, phone, password, passkey, birthday, gender, location, linked accounts, two-factor and Delete account |
+| `/settings/profile` | `settings-profile-section`, `settings-profile-visibility-section`, `settings-profile-advanced-section` | Native for display name, about, visibility switches. Site for avatar, banner and social links |
+| `/settings/privacy` | `settings-privacy-section` | Native |
+| `/settings/preferences` | `settings-preferences` | Native |
+| `/settings/notifications` | `settings-notifications-section` | Native |
+
+Writes use `UpdateAccountPreferences {input:{<one key>: value}}`. Run with `isVideoAutoplayEnabled`. The key that is written often differs from the key that is read:
+
+| Read | Write |
+| --- | --- |
+| `isVideoAutoplayDisabled` | `isVideoAutoplayEnabled`, the opposite value |
+| `isNsfwContentShown` | `isNsfwEnabled` |
+| `isNsfwMediaBlocked` | `isNsfwMediaBlocked` |
+| `isFollowersEnabled` | `enableFollowers` |
+| `isShowFollowersCountEnabled` | `showFollowersCount` |
+| `isOnlinePresenceShown` | `isOnlinePresenceShown` |
+| `isProfileHiddenFromRobots` | `isProfileHiddenFromRobots` |
+| `acceptPrivateMessagesFrom` | `acceptPrivateMessagesFrom` with `EVERYONE` or `WHITELISTED` |
+| `acceptChatRequestsFrom` | `acceptChatRequestsFrom` with `ANYBODY`, `NOBODY` or `ACCOUNT_AGE_30_DAYS` |
+| `acceptCommunityInviteRequestsFrom` | The same key with `ALL` or `NONE` |
+| `isAdPersonalizationAllowed`, `isThirdPartyInfoAdPersonalizationAllowed` | The same keys |
+| `postFeedLayout` | The same key, `CARD`, `CLASSIC` or `COMPACT` |
+| `language` | The same key |
+| `isHotkeysEnabled` | The same key. Drop, because it is about keyboards |
+
+Others have their own operation:
+
+- `UpdateSubredditSettings` with the profile's id: display name, about, `isNsfw`, `isTopListingAllowed`.
+- `UpdateProfilePrivacyPreferencesV2`: which posts and comments the profile shows.
+- `UpdateNotificationPreferences {input:{preferences:[{isEnabled, messageType}]}}` for push and `UpdateInboxNotificationPreferences` for the inbox.
+- `UpdateSensitiveAdsPreferences`, `UpdatePreferredLanguagesPreference`, `UpdateFollowedKeywords`.
+
+`preferencesState.<key>.state` equal to `DISABLED` means the site does not let this account change the setting. Show it as fixed. `BlockedAccounts {cursor}` and `MutedSubreddits {cursor}` list blocked people and muted communities. Both were run and were empty.
+
+## Account
+
+- `/api/me.json` tells whether someone is signed in, and as whom. `shreddit-app` has `user-logged-in` and `logged-in-user-id` on every page. The applet can prove the owner with either.
+- `/login/` holds `auth-flow-manager`, with Google, Apple, a passkey, and email or username with a password. A password may need a one-time code. The applet shows the real page.
+- The test account signs in through Google. Google may refuse embedded browsers. This must be tried on the emulator first.
+- Sign out is `POST /svc/shreddit/account/logout`. This was only seen.
+- Signed out, communities and posts still load. The feeds can be read without an account.
+
+## Related work to read
+
+The X applet solves the same kind of problem on Moksha. It is on branch `feat/x-applet`, in `/Users/rit/Nirvana/moksha-worktrees/x-applet`. Read it only, because another thread writes there. Its applet is in `applets/moksha-apps/x.com`. Five of its platform commits are not in `develop`: `d35d127c`, `e03cca29`, `39374e52`, `91180812` and `5a33c573`. Check that `develop` has an API before relying on it.
+
+## Themes
+
+The applet needs three themes. Light and dark are its own. The third is called `moksha-light-theme`, and it follows the beige, orange, maroon and yellow look of the Hacker News applet and the Solarized theme of the Moksha app.
+
+| Role | Moksha app, Solarized | Hacker News, light | Hacker News, solar |
+| --- | --- | --- | --- |
+| Page | `#FBF7EF` | `#F8F6F2` | `#FDF6E3` |
+| Card | `#FFFFFF` | `#FFFFFF` | `#FFFBF0` |
+| Field or chip | `#F0EBE4` | `#EFECE6` | `#EEE8D5` |
+| Text | `#1E1419` | `#1C1B18` | `#073642` |
+| Quiet text | `#5E5157` | `#656159` | `#4F666D` |
+| Line | `#E7E2E4` | `#E8E2D7` | `#E0D9C3` |
+| Accent | `#5E1A14` maroon | `#C53F05` orange | `#B5410F` orange |
+| Yellow | `#D9A441` gold | None | None |
+
+Upvote orange and downvote blue must stay easy to tell apart in all three. Check text contrast on each background.
+
+## Other pages
+
+| Page | Decision |
+| --- | --- |
+| `/drafts` | Native if the list can be read, otherwise Site |
+| `/achievements` | Native list, or Site |
+| `/premium`, Advertise, awards | Site |
+| Creating or managing a community, `/mod/…` | Site |
+| Developer apps inside posts | Site |
+| Help, policies | Open in the browser |
+
+## Open questions
+
+Answer these on the emulator before building the part that depends on them.
+
+1. Does the phone layout in the WebView use the same components and addresses? Does it cover the page with an "open the app" sheet?
+2. Does Google sign-in finish inside the applet's sign-in screen?
+3. Do requests made from inside the page behave the same when the WebView is hidden?
+4. Which markup does a notification use?
+5. Which request votes in a poll? No operation name was found.
+6. How are a crosspost, a GIF comment and a picture comment marked up?
+7. What do the private, quarantined and adult gates look like?
+8. A `POST` for more top-level comments returned 10 comments but no new `#top-level-more-comments-partial`. Where is the next cursor?
+9. How long does the comment request take on the emulator, and does parsing it stall the page?
+
+## State left on the test account
+
+It has joined r/programming, r/Kotlin and r/androiddev, and has one private custom feed called "android things". The test post in r/test was deleted. One test comment remains under the deleted post. Every vote, save, hide and follow was undone. The r/test notification level was set to `LOW`.
