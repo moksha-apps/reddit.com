@@ -34,6 +34,8 @@ data class Post(
     val score: Long, val hidden: Boolean, val comments: Long, val awards: Int, val ratio: Float, val at: Long, val domain: String, val flair: String,
     val nsfw: Boolean, val spoiler: Boolean, val locked: Boolean, val pinned: Boolean, val archived: Boolean, val removed: String,
     val vote: Int, val saved: Boolean, val followed: Boolean, val replies: Boolean, val crosspostable: Boolean,
+    /** Why Reddit suggested it, or empty when it did not. */
+    val suggested: String,
     val text: String, val body: List<Block>?, val cut: Boolean, val media: Media?, val poll: Poll?, val cross: Cross?,
 ) : Row {
     /** The post is on someone's own page and not in a community. */
@@ -131,7 +133,7 @@ fun row(json: String): Row? {
         "post" -> Post(id, s("type"), s("title"), s("path"), s("url"), s("author"), s("authorId"), b("gone"), s("sub"), s("subName"), s("subId"), s("icon"),
             n("score"), b("hidden"), n("comments"), o.optInt("awards"), o.optDouble("ratio", .0).toFloat(), n("at"), s("domain"), s("flair"),
             b("nsfw"), b("spoiler"), b("locked"), b("pinned"), b("archived"), s("removed"), o.optInt("vote"), b("saved"), b("followed"), b("replies"), b("crosspostable"),
-            s("text"), o.optJSONArray("body")?.let(::blocks), b("cut"), o.optJSONObject("media")?.let(::media),
+            s("suggested"), s("text"), o.optJSONArray("body")?.let(::blocks), b("cut"), o.optJSONObject("media")?.let(::media),
             o.optJSONObject("poll")?.let { poll -> Poll(poll.optBoolean("open"), poll.optJSONArray("options").each { Option(it.text("id"), it.text("text"), it.optLong("votes"), it.optBoolean("chosen")) }, poll.optLong("total"), poll.optLong("ends")) },
             o.optJSONObject("cross")?.let { Cross(it.text("path"), it.text("sub"), it.text("title"), it.optJSONObject("media")?.let(::still), it.text("text")) })
         "said" -> Said(id, s("path"), s("title"), s("post"), s("sub"), s("icon"), s("author"), n("at"), n("score"), o.optInt("vote"), s("text"))

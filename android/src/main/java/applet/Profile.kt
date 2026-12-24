@@ -154,6 +154,7 @@ class MeScreen : Screen {
         Line("Settings", glyph = Icons.Settings) { app.open(SettingsScreen()) }
         Head("On Reddit’s website")
         Line("Chat", glyph = Icons.Chat) { app.reveal("/chat/", "Chat") }
+        Line("Answers", glyph = Icons.Search) { app.reveal("/answers/", "Answers") }
         Line("Drafts", glyph = Icons.Edit) { app.reveal("/drafts/", "Drafts") }
         Line("Achievements", glyph = Icons.Star) { app.reveal("/user/${self.name}/achievements/", "Achievements") }
         Line("Create a community", glyph = Icons.Plus) { app.reveal("/", "Create a community") }

@@ -151,6 +151,14 @@ export const reading: Area = {
     },
     savePost: item(card, POST_MENU, /save/i, "UpdatePostSaveState"),
     hidePost: item(card, POST_MENU, /\bhid/i, "UpdatePostHideState"),
+    /** Offered only for a post that Reddit suggested. Its feed says so on the menu, and the card alone does not. */
+    async fewerPost(ask, signal) {
+      const { host } = await card(ask, signal);
+      const menu = await need(() => host.querySelector<HTMLElement>("shreddit-post-overflow-menu"), signal);
+      menu.setAttribute("is-recommended-post", "");
+      menu.setAttribute("recommendation-source", String(ask.source));
+      return { target: await choose(() => deep(host, POST_MENU), /fewer/i, signal), answers: ["UpdateRecommendationPreferences"], names: String(ask.sub) };
+    },
     followPost: item(card, POST_MENU, /follow/i, "UpdatePostFollowState"),
     repliesPost: item(card, POST_MENU, /reply notifications/i, "UpdatePostSendRepliesState"),
     adultPost: item(card, POST_MENU, /nsfw/i, "UpdatePostNsfwState"),

@@ -102,6 +102,11 @@ class Marks(private val app: App, private val live: Live) {
     }
 
     fun hide(id: String, to: Boolean) { val one = of(id); post(one, "hidePost", one.hidden, to, "hide this post") { one.hidden = it } }
+    /** Asks Reddit to suggest less from this community. It keeps no state that could be shown. */
+    fun fewer(post: Post) = app.member("change your suggestions") {
+        live.actions.wish("fewerPost ${post.id}", false, true, {}, {}, { live.actions.turn(ask("fewerPost", post.id, it, "sub" to post.subId, "source" to post.suggested)) },
+            { if (it == Outcome.DONE) app.tell("Reddit was asked to show fewer posts like this") }) { ended, _ -> settle(ended, "change your suggestions") {} }
+    }
     fun adult(id: String) { val one = of(id); post(one, "adultPost", one.nsfw, !one.nsfw, "change this post") { one.nsfw = it } }
     fun spoiler(id: String) { val one = of(id); post(one, "spoilerPost", one.spoiler, !one.spoiler, "change this post") { one.spoiler = it } }
 

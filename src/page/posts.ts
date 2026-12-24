@@ -97,6 +97,7 @@ export function post(node: Element, whole = false): Row | null {
     nsfw: has(node, "nsfw"), spoiler: has(node, "spoiler"), locked: has(node, "locked"), pinned: has(node, "stickied") || has(node, "pinned"),
     archived: !!node.querySelector('[slot="post-archived-banner"]'), removed: words(node.querySelector('[slot="post-removed-banner"]')),
     vote: vote === "upvote" ? 1 : vote === "downvote" ? -1 : 0, saved: has(menu, "is-post-saved"), followed: has(menu, "is-post-followed"), replies: has(menu, "is-receiving-post-replies"),
+    suggested: has(menu, "is-recommended-post") ? attr(menu, "recommendation-source") : "",
     joined: has(node, "is-subscribed"), crosspostable: has(node, "is-crosspostable"),
     text: whole ? "" : excerpt(content), ...(body ? { body: body.body, cut: body.cut } : {}),
     media: media(node, type), poll: poll(node),

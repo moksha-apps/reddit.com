@@ -320,6 +320,7 @@ fun PostSheet(app: App, live: Live, post: Post) {
         if (!post.sub.startsWith("u_")) SheetRow("Change flair", Icons.Tag) { app.show { FlairSheet(app, live, post) } }
     } else SheetRow(if (held.followed) "Stop following post" else "Follow post", Icons.Bell) { act { live.marks.follow(post.id, post.sub) } }
     SheetRow(if (held.hidden) "Show post again" else "Hide post", Icons.EyeOff) { act { live.marks.hide(post.id, !held.hidden) } }
+    if (post.suggested.isNotEmpty()) SheetRow("Show fewer posts like this", Icons.VoteDown) { act { live.marks.fewer(post) } }
     if (post.crosspostable) SheetRow("Crosspost", Icons.Cross) { act { app.member("crosspost") { app.open(ComposeScreen("", post)) } } }
     SheetRow("Share", Icons.Share) { act { app.share(post.path) } }
     SheetRow("Copy link", Icons.Copy) { act { app.copy(Site.ORIGIN + post.path, "Link") } }
