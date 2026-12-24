@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
             // Opening the session moves this view. Its pages must survive that.
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                val palette = appearance.palette(night)
+                val palette = appearance.palette(isSystemInDarkTheme())
                 val tall = app.visits.top.tall && app.live?.account?.phase in setOf(Phase.READY, Phase.GUEST)
                 LaunchedEffect(palette, tall) { paint(palette, tall) }
                 Themed(palette) { CompositionLocalProvider(LocalImages provides app.images) { Shell(app, ::recreate) } }
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(screen)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (!app.back()) finish() }
+            override fun handleOnBackPressed() { if (!app.back()) moveTaskToBack(true) }
         })
         scope.launch {
             try {
