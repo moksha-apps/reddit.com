@@ -136,9 +136,15 @@ class Marks(private val app: App, private val live: Live) {
         if (to) app.ask("Block u/$name?", "They won’t be able to see your posts or comments, and you won’t see theirs.", "Block") { go() } else go()
     }
 
+    /** What went into a custom feed or out of it since the start. Reddit never says that a person is in one. */
+    private val filed = mutableStateMapOf<String, Boolean>()
+    fun filed(one: Custom, id: String) = filed["${one.path} $id"] ?: one.added
+
     /** Puts the community or person [id] into a custom feed or takes it out. */
-    fun folder(one: Custom, id: String, from: Boolean, to: Boolean, show: (Boolean) -> Unit) =
-        live.actions.wish("folder ${one.path} $id", from, to, {}, show, { live.actions.turn(ask("folder", id, it, "at" to one.path)) }) { ended, last -> settle(ended, "change ${one.name}") { show(last) } }
+    fun folder(one: Custom, id: String, to: Boolean) {
+        val key = "${one.path} $id"
+        live.actions.wish("folder $key", filed(one, id), to, {}, { filed[key] = it }, { live.actions.turn(ask("folder", id, it, "at" to one.path)) }) { ended, last -> settle(ended, "change ${one.name}") { filed[key] = last } }
+    }
 
     suspend fun makeFolder(name: String, secret: Boolean, with: String): Ended =
         live.actions.press("send", ask("makeFolder", "new", secret, "with" to with), name).also {

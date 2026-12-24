@@ -215,16 +215,15 @@ class CustomScreen(private val path: String, private val name: String) : Screen 
 @Composable
 fun FolderSheet(app: App, live: Live, id: String) {
     var answer by remember { mutableStateOf<Answer?>(null) }
-    val added = remember { mutableStateMapOf<String, Boolean>() }
-    LaunchedEffect(id) { live.reader.read("folders", "id" to id).let { found -> found.rows.filterIsInstance<Custom>().forEach { added[it.path] = it.added }; answer = found } }
+    LaunchedEffect(id) { answer = live.reader.read("folders", "id" to id) }
     SheetTitle("Add to a custom feed")
     val now = answer
     when {
         now == null -> Label("Loading your custom feeds…", Modifier.padding(horizontal = 24.dp, vertical = 16.dp), 15, colors.quiet)
         !now.good && now.status != "empty" -> Label("Couldn’t load your custom feeds. Close this and try again.", Modifier.padding(horizontal = 24.dp, vertical = 16.dp), 15, colors.quiet)
         else -> for (one in now.rows.filterIsInstance<Custom>()) {
-            val on = added[one.path] == true
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(on, role = Role.Checkbox) { live.marks.folder(one, id, on, it) { state -> added[one.path] = state } }.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val on = live.marks.filed(one, id)
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(on, role = Role.Checkbox) { live.marks.folder(one, id, it) }.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Folder, colors.text, Modifier.padding(end = 16.dp))
                 Label(one.name, Modifier.weight(1f), 16, weight = FontWeight.Medium, lines = 1)
                 if (on) Icon(Icons.Check, colors.accent, size = 20.dp)

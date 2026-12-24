@@ -57,6 +57,9 @@ export const communities: Area = {
       const path = folder(ask.at);
       const host = await bring(FOLDERS + name(ask.id), signal);
       const row = await need(() => [...host.querySelectorAll("custom-feed-list-item")].find(one => attr(one, "label") === path), signal);
+      // Reddit's list never marks a person who is in a feed, and it can be a minute behind for a community. The button
+      // follows the mark, so taking something out sets it first.
+      if (!ask.value && !has(row, "added")) { row.setAttribute("added", ""); await wait(300); }
       const target = await need(() => deep(row.shadowRoot ?? row, "custom-feed-add-button")?.shadowRoot?.querySelector<HTMLElement>("button"), signal, 12_000);
       return { target: has(row, "added") === ask.value ? null : target, answers: [ask.value ? "CustomFeedAddSubreddits" : "CustomFeedRemoveSubreddits"], names: String(ask.id) };
     },

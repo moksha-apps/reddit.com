@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 class Listing(private val live: Live, private val kind: String, private val at: String, private vararg val fields: Pair<String, Any>,
               private val arrange: (List<applet.Row>) -> List<applet.Row> = { it }) {
     val rows = mutableStateListOf<applet.Row>()
+    /** Its loading shapes look like posts and not like lines. */
+    val posts get() = kind == "posts" || kind == "search"
     var loading by mutableStateOf(false)
         private set
     /** The last read did not work. */
@@ -152,7 +154,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                         listing.failed -> if (listing.rows.isEmpty()) Blank("Couldn’t load this", "Check the connection, then try again.", action = "Try again") { listing.retry() }
                             else Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) { Label("Couldn’t load more", size = 14, color = colors.quiet); Pill("Try again", quiet = true) { listing.retry() } }
                         listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty())
-                        !listing.loaded -> if (bones) Bones(now = app.fresh) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
+                        !listing.loaded -> if (bones) Bones(now = app.fresh, posts = listing.posts) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
                         listing.next.isNotEmpty() -> Box(Modifier.fillMaxWidth().height(88.dp), Alignment.Center) { Ring() }
                         listing.rows.isEmpty() -> Blank(empty.first, empty.second)
                         else -> Label("That’s everything", Modifier.padding(24.dp), 14, colors.quiet)

@@ -134,7 +134,7 @@ fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp) {
 
 /** The shapes of a few posts. They appear after a moment, so a fast answer never flashes them. */
 @Composable
-fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = true, now: Boolean = false) {
+fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = true, now: Boolean = false, posts: Boolean = true) {
     val shown = remember { Animatable(if (now) 1f else 0f) }
     LaunchedEffect(Unit) { delay(120); shown.animateTo(1f, tween(200)) }
     val pulse = rememberInfiniteTransition(label = "bones").animateFloat(1f, .55f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "bones")
@@ -142,7 +142,12 @@ fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = tru
     @Composable fun bar(width: Float, height: Dp, top: Dp) =
         Spacer(Modifier.padding(top = top).fillMaxWidth(width).height(height).background(fill, RoundedCornerShape(4.dp)))
     Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }.graphicsLayer { alpha = shown.value * pulse.value }) {
-        repeat(count) { index ->
+        if (!posts) repeat(count * 2) {
+            Row(Modifier.fillMaxWidth().background(colors.card).padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.padding(end = 12.dp).size(40.dp).background(fill, CircleShape))
+                Column(Modifier.weight(1f)) { bar(.5f, 14.dp, 0.dp); bar(.8f, 12.dp, 8.dp) }
+            }
+        } else repeat(count) { index ->
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(colors.card).padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.padding(end = 8.dp).size(24.dp).background(fill, CircleShape))

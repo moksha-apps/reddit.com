@@ -151,7 +151,7 @@ class MineScreen : Screen {
                     item("foot") {
                         when {
                             mine.failed && !mine.loaded -> Blank("Couldn’t load your communities", "Check the connection, then try again.", action = "Try again") { mine.stale() }
-                            !mine.loaded -> Bones(pictures = false)
+                            !mine.loaded -> Bones(posts = false)
                             mine.communities.isEmpty() -> Blank("No communities yet", "Join one and it shows up here.", action = "Discover communities") { app.choose(Tab.DISCOVER) }
                             found.isEmpty() -> Blank("No community matches", "")
                         }
