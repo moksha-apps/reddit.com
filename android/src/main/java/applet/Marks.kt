@@ -16,6 +16,8 @@ class Held(val id: String) {
     var hidden by mutableStateOf(false)
     var nsfw by mutableStateOf(false)
     var spoiler by mutableStateOf(false)
+    /** The flair the reader gave it here, "" for none, or null when nothing changed. */
+    var flair by mutableStateOf<String?>(null)
     /** Its poll as Reddit shows it after the reader voted here. */
     var poll by mutableStateOf<Poll?>(null)
     var voting by mutableStateOf(false)
@@ -57,7 +59,7 @@ class Marks(private val app: App, private val live: Live) {
         fun fresh(one: Held) = one.waiting == 0 && now - one.at > 30_000
         fun fresh(one: Tie) = one.waiting == 0 && now - one.at > 30_000
         for (row in rows) when (row) {
-            is Post -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.nsfw = row.nsfw; it.spoiler = row.spoiler; it.touched = false } }
+            is Post -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.nsfw = row.nsfw; it.spoiler = row.spoiler; it.flair = null; it.touched = false } }
             is Remark -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false; it.edited = null } }
             is Said -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score } }
             is About -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite; it.muted = row.muted; it.level = row.level } }
@@ -164,6 +166,23 @@ class Marks(private val app: App, private val live: Live) {
                 val now = (live.reader.read("post", "id" to post.id).rows.firstOrNull() as? Post)?.poll?.takeIf { it.options.none { left -> left.id.isNotEmpty() } }
                 one.poll = now ?: poll.copy(options = poll.options.map { it.copy(id = "", chosen = it.id == option.id) }, total = poll.total + 1)
             } finally { one.voting = false }
+        }
+    }
+
+    /** Gives a post another flair, or none, on the page of that post. */
+    fun flair(post: Post, flair: Flair?) = app.member("change the flair") {
+        val one = of(post.id)
+        val before = one.flair
+        val next = flair?.text.orEmpty()
+        if (one.waiting > 0 || next == (before ?: post.flair)) return@member
+        one.flair = next
+        app.scope.launch {
+            one.waiting++
+            val ended = if (live.desk.open(post.path)) live.actions.press("post", JSONObject().put("kind", "flair").put("id", post.id).put("value", flair?.id.orEmpty())) else Ended(Outcome.FAILED)
+            live.desk.left()
+            one.waiting--
+            one.at = System.currentTimeMillis()
+            if (ended.outcome != Outcome.DONE) settle(ended, "change the flair") { one.flair = before }
         }
     }
 

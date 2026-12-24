@@ -83,7 +83,8 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
 
 @Composable
 fun Flags(post: Post, held: Held, modifier: Modifier) {
-    if (!post.pinned && !held.nsfw && !held.spoiler && !post.locked && !post.archived && post.flair.isEmpty() && post.removed.isEmpty()) return
+    val flair = held.flair ?: post.flair
+    if (!post.pinned && !held.nsfw && !held.spoiler && !post.locked && !post.archived && flair.isEmpty() && post.removed.isEmpty()) return
     @OptIn(ExperimentalLayoutApi::class)
     FlowRow(modifier.padding(bottom = 6.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(4.dp)) {
         if (post.pinned) Badge("Pinned", Icons.Pin)
@@ -92,7 +93,7 @@ fun Flags(post: Post, held: Held, modifier: Modifier) {
         if (post.locked) Badge("Locked", Icons.Lock)
         if (post.archived) Badge("Archived", Icons.Clock)
         if (post.removed.isNotEmpty()) Badge("Removed", ink = colors.danger)
-        if (post.flair.isNotEmpty()) Badge(post.flair)
+        if (flair.isNotEmpty()) Badge(flair)
     }
 }
 
@@ -283,6 +284,27 @@ fun CrossBox(app: App, cross: Cross, modifier: Modifier = Modifier, opens: Boole
         cross.still?.let { Picture(it.small.ifEmpty { it.url }, 320, Modifier.padding(start = 12.dp).size(72.dp), RoundedCornerShape(8.dp)) }
     }
 
+/** The flairs that the post's community offers. */
+@Composable
+fun FlairSheet(app: App, live: Live, post: Post) {
+    val held = live.marks.of(post.id)
+    val now = held.flair ?: post.flair
+    var offered by remember { mutableStateOf<Answer?>(null) }
+    LaunchedEffect(post.id) { offered = live.reader.read("flairs", "name" to post.sub) }
+    val flairs = offered?.rows.orEmpty().filterIsInstance<Flair>()
+    fun pick(flair: Flair?) { app.hide(); live.marks.flair(post, flair) }
+    SheetTitle("Flair")
+    when {
+        offered == null -> Label("Loading…", Modifier.padding(24.dp), 15, colors.quiet)
+        offered?.good != true -> Label("The flairs didn’t load. Try again in a moment.", Modifier.padding(24.dp), 15, colors.quiet)
+        flairs.isEmpty() -> Label("r/${post.sub} has no flairs to choose from.", Modifier.padding(24.dp), 15, colors.quiet)
+        else -> {
+            if (offered?.head?.optBoolean("required") != true) SheetChoice("None", now.isEmpty()) { pick(null) }
+            for (one in flairs) SheetChoice(one.text, one.text == now) { pick(one) }
+        }
+    }
+}
+
 /** Everything that can be done with a post. */
 @Composable
 fun PostSheet(app: App, live: Live, post: Post) {
@@ -295,7 +317,7 @@ fun PostSheet(app: App, live: Live, post: Post) {
         SheetRow(if (held.replies) "Turn reply notifications off" else "Turn reply notifications on", Icons.Bell) { act { live.marks.replies(post.id, post.sub) } }
         SheetRow(if (held.nsfw) "Remove NSFW mark" else "Mark as NSFW", Icons.Eye) { act { live.marks.adult(post.id) } }
         SheetRow(if (held.spoiler) "Remove spoiler mark" else "Mark as spoiler", Icons.EyeOff) { act { live.marks.spoiler(post.id) } }
-        SheetRow("Change flair on Reddit", Icons.Tag) { app.reveal(post.path, "Change flair") }
+        if (!post.sub.startsWith("u_")) SheetRow("Change flair", Icons.Tag) { app.show { FlairSheet(app, live, post) } }
     } else SheetRow(if (held.followed) "Stop following post" else "Follow post", Icons.Bell) { act { live.marks.follow(post.id, post.sub) } }
     SheetRow(if (held.hidden) "Show post again" else "Hide post", Icons.EyeOff) { act { live.marks.hide(post.id, !held.hidden) } }
     if (post.crosspostable) SheetRow("Crosspost", Icons.Cross) { act { app.member("crosspost") { app.open(ComposeScreen("", post)) } } }

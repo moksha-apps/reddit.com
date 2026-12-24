@@ -1,7 +1,7 @@
 import type { Command } from "@moksha/page";
 import type { Area, Result, Row } from "../area.ts";
 import { choose, need, Unready } from "../controls.ts";
-import { all, attr, deep, has, until, wait, words } from "../dom.ts";
+import { all, attr, deep, has, until, wait, words, within } from "../dom.ts";
 import { note } from "../record.ts";
 import { html } from "../transport.ts";
 
@@ -131,6 +131,21 @@ export const writing: Area = {
       // The form looks at its field before the field knows its new words, so it hears of them once more.
       field.addEventListener("input", () => void wait(250).then(() => field.dispatchEvent(new Event("input", { bubbles: true, composed: true }))), { once: true, signal });
       return { target, field, answers: ["SendMessageToSubreddit", "SendDirectChatToRedditor"], names: "", holds: () => to.value === ask.id && title.value === ask.title, refuses };
+    },
+
+    /** Another flair for a post, or none, on the page of that post. */
+    async flair({ id, value }, signal) {
+      await need(() => document.querySelector(`shreddit-post[id="${CSS.escape(String(id))}"]`), signal, 12_000);
+      (await choose(() => deep(document, `shreddit-post-overflow-menu[post-id="${CSS.escape(String(id))}"] button`), /^(add|edit|change) post flair/i, signal)).click();
+      const modal = await need(() => document.querySelector("shreddit-update-post-flair-modal"), signal, 12_000);
+      const find = () => modal.querySelector<HTMLElement>(`faceplate-radio-input[value="${CSS.escape(String(value) || "remove-flair")}"]`);
+      const choice = await need(find, signal);
+      const chosen = () => attr(find(), "aria-checked") === "true";
+      // The dialog names the flair the post has now. What is marked in it can be a choice nobody saved.
+      if ((attr(modal, "current-flair-id") || "") === String(value)) return { target: null, answers: [], names: "" };
+      if (!chosen()) choice.click();
+      const target = await need(() => within<HTMLElement>(modal, 'button[slot="primaryButton"]:not([disabled])'), signal);
+      return { target, answers: ["UpdatePostFlair", "ClearPostFlair"], names: String(id), holds: chosen };
     },
 
     /** New words for a post, on the page of that post. Its phone layout keeps the menu beside the post and not in it. */
