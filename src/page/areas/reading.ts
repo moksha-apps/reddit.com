@@ -29,7 +29,7 @@ function comment(node: Element): Row | null {
     at: time(attr(node, "created")), edited: !!own('[data-testid*="edited"], time[edited]'), score: number(attr(actions, "score") || attr(node, "score")), hidden: has(actions, "is-score-hidden"),
     depth: number(attr(node, "depth")), vote: vote === "UP" ? 1 : vote === "DOWN" ? -1 : 0, op: has(node, "is-op"),
     mod: known === "MODERATOR" || has(node, "is-mod-distinguished"), admin: known === "ADMIN", pinned: has(badges, "stickied"), locked: has(node, "locked"),
-    flair: words(own("author-flair-event-handler")), path: attr(node, "permalink"), saved: has(menu, "is-comment-saved") || has(menu, "saved"), followed: has(menu, "is-followed"), replies: has(menu, "is-send-replies"), folded: has(node, "collapsed"),
+    flair: words(own("author-flair-event-handler")), path: attr(node, "permalink"), saved: has(menu, "is-saved"), followed: has(menu, "is-followed"), replies: has(menu, "is-send-replies"), folded: has(node, "collapsed"),
     gone: attr(node, "author") === "[deleted]" || attr(node, "author") === "", body, cut,
   };
 }
