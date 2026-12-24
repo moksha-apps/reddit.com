@@ -43,6 +43,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     var visiting = false
     /** Reddit's page says that someone is signed in. */
     private var here = false
+    private var slow: Job? = null
 
     fun start() {
         // This watch says nothing about the person. While it is open the host also reports moves the website makes.
@@ -57,10 +58,13 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                 }
             }
         }
-        scope.launch {
-            delay(20_000)
-            if (phase == Phase.STARTING) phase = Phase.STUCK
-        }
+        limit()
+    }
+
+    /** The reader hears about it when Reddit stays silent. */
+    private fun limit() {
+        slow?.cancel()
+        slow = scope.launch { delay(30_000); if (phase == Phase.STARTING) phase = Phase.STUCK }
     }
 
     /** Reads without an account. */
@@ -95,7 +99,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
             null
         }
         if (found == null) {
-            if ((phase == Phase.READY || phase == Phase.STARTING) && !visiting) phase = Phase.STUCK
+            if (phase == Phase.READY && !visiting) phase = Phase.STUCK
             return false
         }
         val before = self
@@ -123,7 +127,12 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     fun retry() {
         phase = if (self == null) Phase.STARTING else Phase.READY
-        scope.launch { prove() }
+        scope.launch {
+            limit()
+            if (here) { hold(); return@launch }
+            // Without a connection the page never arrived, so there is nothing to prove until it is loaded again.
+            try { session.loadPath(MAIN, "/") } catch (_: ClientFailure) { phase = Phase.STUCK }
+        }
     }
 
     /** Someone else is signed in, or nobody. Nothing of the last person may stay. */

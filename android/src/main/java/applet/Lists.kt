@@ -48,7 +48,9 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         job = live.scope.launch {
             loading = true
             try {
-                val answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields)
+                var answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields)
+                // One slow or dropped answer is common on a phone. The reader hears about it only when it happens twice.
+                if (!answer.good && answer.status != "gate") { delay(800); answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields) }
                 Snapshot.withMutableSnapshot {
                     failed = !answer.good && answer.status != "gate"
                     closed = if (answer.status == "gate") answer.head.optString("text").ifEmpty { "closed" } else null
@@ -125,6 +127,9 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
          refresh: (suspend () -> Unit)? = null, bones: Boolean = true, header: (LazyListScope.() -> Unit)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
     LaunchedEffect(listing) { listing.start() }
     if (listing.loaded || listing.failed) SideEffect { app.fresh = false }
+    // A short message cannot be scrolled, so bars that slid away over the loading shapes would never come back.
+    val short = (listing.loaded || listing.failed) && listing.rows.isEmpty()
+    LaunchedEffect(short) { if (short) app.bars.show() }
     val scope = rememberCoroutineScope()
     val pull = remember(listing) { Pull(scope) { refresh?.invoke(); if (!listing.refresh()) app.tell("Couldn’t refresh. Check the connection.") } }
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

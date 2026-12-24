@@ -168,8 +168,10 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                     }
                 }
                 PullRing(pull, top)
-                val under by remember { derivedStateOf { shown.count { it.row.depth == 0 && it.row is Remark } > 1 } }
-                if (under) Box(Modifier.align(Alignment.BottomEnd).padding(12.dp).shadow(4.dp, CircleShape).background(colors.card, CircleShape)) {
+                val many by remember { derivedStateOf { shown.count { it.row.depth == 0 && it.row is Remark } > 1 } }
+                // It must not cover the choice of order.
+                val clear by remember { derivedStateOf { state.layoutInfo.run { visibleItemsInfo.none { it.key == "sort" && it.offset + it.size > viewportEndOffset - afterContentPadding * 5 / 4 } } } }
+                if (many && clear) Box(Modifier.align(Alignment.BottomEnd).padding(12.dp).shadow(4.dp, CircleShape).background(colors.card, CircleShape)) {
                     Tap(Icons.NextRoot, "Next comment", tint = colors.strong) { scope.launch { next() } }
                 }
             }
