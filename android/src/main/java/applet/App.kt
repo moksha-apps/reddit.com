@@ -32,6 +32,8 @@ interface Screen {
     val tall: Boolean get() = false
     /** Back closes something inside the page first. False when there is nothing to close. */
     fun back(app: App): Boolean = false
+    /** Back may do something inside the page first, so the page does not follow the finger. */
+    val steady: Boolean get() = false
     /** The same tab was tapped again at its first page. */
     suspend fun top(app: App) {}
     /** The reader left this page for good. */
@@ -149,6 +151,20 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         visits.top.back(this) -> true
         else -> leave()
     }
+
+    /** How far a sheet follows the finger of a Back gesture. */
+    val lean = Animatable(0f)
+    /** Nothing is left for Back to close, so the system may show what is behind the applet. */
+    val bottom get() = question == null && sheet == null && visits.tab == Tab.HOME && visits.stack.size == 1
+
+    /** Shows what Back would leave behind while the finger still moves. */
+    fun peek(progress: Float) {
+        if (question != null) return
+        if (sheet != null) scope.launch { lean.snapTo(progress) } else if (!visits.top.steady) visits.peek(progress)
+    }
+
+    /** The finger went back, or Back did something else than leave the page. */
+    fun settle() { scope.launch { lean.animateTo(0f, Motion.quick()) }; visits.settle() }
 
     /** Leaves the page, whatever is open inside it. */
     fun leave(): Boolean {
@@ -275,9 +291,11 @@ class Visits(private val scope: CoroutineScope) {
     /** How far the top page, or the one that is leaving, covers the one below. */
     val cover = Animatable(1f)
     private var motion: Job? = null
+    private var peeking = false
 
     fun push(screen: Screen) {
         motion?.cancel()
+        peeking = false
         leaving = null
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             cover.snapTo(0f)
@@ -288,6 +306,7 @@ class Visits(private val scope: CoroutineScope) {
 
     fun swap(screen: Screen) {
         motion?.cancel()
+        peeking = false
         leaving = null
         stack.add(screen)
         if (stack.size > 2) stack.removeAt(stack.lastIndex - 1)
@@ -297,6 +316,7 @@ class Visits(private val scope: CoroutineScope) {
     fun pop(): Boolean {
         if (stack.size < 2) return false
         motion?.cancel()
+        peeking = false
         leaving = stack.removeAt(stack.lastIndex)
         motion = scope.launch {
             cover.animateTo(0f, Motion.rise())
@@ -304,6 +324,21 @@ class Visits(private val scope: CoroutineScope) {
             cover.snapTo(1f)
         }
         return true
+    }
+
+    /** Moves the top page a little aside, so the one below can be seen. */
+    fun peek(progress: Float) {
+        if (stack.size < 2 || leaving != null) return
+        peeking = true
+        motion?.cancel()
+        motion = scope.launch(start = CoroutineStart.UNDISPATCHED) { cover.snapTo(1f - progress * .3f) }
+    }
+
+    fun settle() {
+        if (!peeking) return
+        peeking = false
+        motion?.cancel()
+        motion = scope.launch { cover.animateTo(1f, Motion.quick()) }
     }
 
     fun reset() {

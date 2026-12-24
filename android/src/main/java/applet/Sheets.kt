@@ -37,7 +37,7 @@ fun SheetHost(app: App) {
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .4f * open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } }
             .semantics { contentDescription = "Close"; onClick { app.hide(); true } })
         Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().navigationBarsPadding().imePadding().padding(8.dp).widthIn(max = 560.dp).fillMaxWidth()
-            .onSizeChanged { height = it.height.coerceAtLeast(1) }.graphicsLayer { translationY = (1f - open.value) * (size.height + 60.dp.toPx()) }
+            .onSizeChanged { height = it.height.coerceAtLeast(1) }.graphicsLayer { translationY = (1f - open.value * (1f - app.lean.value * .15f)) * (size.height + 60.dp.toPx()) }
             .clip(RoundedCornerShape(28.dp)).background(colors.card).pointerInput(Unit) { detectTapGestures { } }
             .draggable(rememberDraggableState { delta -> scope.launch { open.snapTo((open.value - delta / height).coerceIn(0f, 1f)) } }, Orientation.Vertical,
                 onDragStopped = { speed -> if (speed > 900f || open.value < .7f) app.hide() else open.animateTo(1f, Motion.quick()) })

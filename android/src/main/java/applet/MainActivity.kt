@@ -2,10 +2,12 @@ package applet
 
 import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -51,9 +53,14 @@ class MainActivity : ComponentActivity() {
             }
         }
         root.addView(screen)
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (!app.back()) moveTaskToBack(true) }
-        })
+        val back = object : OnBackPressedCallback(true) {
+            override fun handleOnBackProgressed(backEvent: BackEventCompat) = app.peek(backEvent.progress)
+            override fun handleOnBackCancelled() = app.settle()
+            override fun handleOnBackPressed() { if (!app.back()) moveTaskToBack(true); app.settle() }
+        }
+        onBackPressedDispatcher.addCallback(this, back)
+        // From Android 12 the system itself moves the applet aside, and it can show the home screen while the finger moves.
+        if (Build.VERSION.SDK_INT >= 31) scope.launch { snapshotFlow { app.bottom }.collect { back.isEnabled = !it } }
         scope.launch {
             try {
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE)

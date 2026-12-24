@@ -100,6 +100,8 @@ class ReplyScreen(private val id: String, private val post: String, private val 
         }
     }
 
+    override val steady get() = true
+
     override fun back(app: App) = busy || app.leaving(key, text, text.isNotBlank())
 }
 
@@ -171,6 +173,8 @@ class EditScreen(private val id: String, private val sub: String, body: List<Blo
         }
     }
 
+    override val steady get() = true
+
     override fun back(app: App) = busy || app.leaving(key, text, text != before)
 }
 
@@ -198,6 +202,8 @@ class WriteScreen(private val title: String, private val detail: String, private
             }
         }
     }
+
+    override val steady get() = true
 
     override fun back(app: App): Boolean {
         if (busy) return true
@@ -259,6 +265,8 @@ class MessageScreen(private val to: String = "", title: String = "") : Screen {
             } finally { busy = false }
         }
     }
+
+    override val steady get() = true
 
     override fun back(app: App) = busy || app.leaving(key, JSONObject().put("to", name).put("title", title).put("text", text).toString(), text.isNotBlank() || title != first || name != to)
 }
@@ -469,6 +477,8 @@ class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
         kind = Kind.valueOf(old.optString("kind"))
         title = old.optString("title"); body = old.optString("body"); link = old.optString("link")
     }
+
+    override val steady get() = true
 
     override fun back(app: App): Boolean = when {
         busy.isNotEmpty() -> true

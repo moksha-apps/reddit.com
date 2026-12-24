@@ -173,6 +173,8 @@ class SearchScreen(text: String, private val inside: String = "") : Screen {
         }
     }
 
+    override val steady get() = true
+
     override fun back(app: App): Boolean {
         if (!writing || asked.isEmpty()) return false
         text = asked
