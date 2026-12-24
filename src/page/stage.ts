@@ -48,8 +48,10 @@ async function empty(field: HTMLElement) {
     await wait(80);
     if (!active()) continue;
     if (!field.textContent) return;
-    // It puts back what is taken out behind its back, so it is asked to do this itself.
-    field.dispatchEvent(new InputEvent("beforeinput", { inputType: "deleteContentBackward", bubbles: true, cancelable: true, composed: true }));
+    // Its large editor puts back what is taken out behind its back, so it is asked first. The small one leaves this
+    // to the browser.
+    const asked = new InputEvent("beforeinput", { inputType: "deleteContentBackward", bubbles: true, cancelable: true, composed: true });
+    if (field.dispatchEvent(asked)) document.execCommand("delete");
     await wait(60);
   }
   throw new Unready("slow");
