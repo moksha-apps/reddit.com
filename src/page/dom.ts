@@ -71,8 +71,8 @@ export function all<T extends Element = HTMLElement>(root: ParentNode, selector:
 /** Reddit wraps parts it draws late in a template. This puts their content in place. */
 export function unwrap(root: ParentNode) {
   for (let pass = 0; pass < 5; pass++) {
-    const found = root.querySelectorAll<HTMLTemplateElement>("ac-render-template > template");
+    const found = root.querySelectorAll<HTMLTemplateElement>("ac-render-template > template, rpl-dialog > template:not([shadowrootmode])");
     if (!found.length) return;
-    for (const template of found) template.parentElement!.replaceWith(template.content);
+    for (const template of found) (template.parentElement!.localName === "rpl-dialog" ? template : template.parentElement!).replaceWith(template.content);
   }
 }

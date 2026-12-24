@@ -3,7 +3,7 @@ const NAME = "[A-Za-z0-9_-]{1,50}";
 
 /** The only addresses a read may ask for. Anything else is a mistake or a link from a page. */
 const READABLE = [
-  /^\/svc\/shreddit\/(feeds|community-more-posts|partial-feed-post|comments?|more-comments|search|profiles|user-hover-card|community-hover-card|(post|comment)-deletion-modal|subreddit-mute-modal|left-nav-[a-z-]+|notifications-inbox-content|header-action-item-inbox|feed)(\/|\?|$)/,
+  /^\/svc\/shreddit\/(feeds|community-more-posts|partial-feed-post|comments?|more-comments|search|profiles|user-hover-card|community-hover-card|(post|comment)-deletion-modal|subreddit-mute-modal|custom-feed-(add|create)-modal|left-nav-[a-z-]+|notifications-inbox-content|header-action-item-inbox|feed)(\/|\?|$)/,
   /^\/search\/\?/, /^\/explore\/([a-z0-9_]+\/)*(\?|$)/, /^\/notifications\/?$/, /^\/drafts\/?$/, /^\/settings\/[a-z]+\/?$/,
   new RegExp(`^/r/${NAME}/(\\?|$|search/|wiki/|submit/)`), new RegExp(`^/r/${NAME}/about(/rules|/moderators)?\\.json(\\?|$)`),
   new RegExp(`^/r/${NAME}/comments/[a-z0-9]+/`),

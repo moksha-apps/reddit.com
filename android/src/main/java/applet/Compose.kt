@@ -92,7 +92,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
                 val new = ended.result.ifEmpty { "t1_new${System.nanoTime()}" }
                 live.marks.of(new).let { it.vote = 1; it.score = 1; it.at = System.currentTimeMillis() }
                 app.visits.stack.filterIsInstance<ThreadScreen>().filter { it.id == post }.forEach {
-                    it.added(Remark(new, id, post, self?.name.orEmpty(), "", System.currentTimeMillis(), false, 1, false, 0, 1, false, false, false, false, false, "", path, false, false, false, paragraphs(words), false))
+                    it.added(Remark(new, id, post, self?.name.orEmpty(), "", System.currentTimeMillis(), false, 1, false, 0, 1, false, false, false, false, false, "", path, false, false, true, false, false, paragraphs(words), false))
                 }
                 if (app.visits.top === this@ReplyScreen) app.leave()
                 app.tell("Your comment is on Reddit")

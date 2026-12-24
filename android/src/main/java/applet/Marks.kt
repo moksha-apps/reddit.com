@@ -11,9 +11,14 @@ class Held(val id: String) {
     var score by mutableLongStateOf(0)
     var saved by mutableStateOf(false)
     var followed by mutableStateOf(false)
+    /** The writer hears about replies to it. */
+    var replies by mutableStateOf(false)
     var hidden by mutableStateOf(false)
     var nsfw by mutableStateOf(false)
     var spoiler by mutableStateOf(false)
+    /** Its poll as Reddit shows it after the reader voted here. */
+    var poll by mutableStateOf<Poll?>(null)
+    var voting by mutableStateOf(false)
     /** The reader deleted it here. */
     var gone by mutableStateOf(false)
     /** New words the reader gave it here, until the thread is read again. */
@@ -52,8 +57,8 @@ class Marks(private val app: App, private val live: Live) {
         fun fresh(one: Held) = one.waiting == 0 && now - one.at > 30_000
         fun fresh(one: Tie) = one.waiting == 0 && now - one.at > 30_000
         for (row in rows) when (row) {
-            is Post -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.nsfw = row.nsfw; it.spoiler = row.spoiler; it.touched = false } }
-            is Remark -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.touched = false; it.edited = null } }
+            is Post -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.nsfw = row.nsfw; it.spoiler = row.spoiler; it.touched = false } }
+            is Remark -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false; it.edited = null } }
             is Said -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score } }
             is About -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite; it.muted = row.muted; it.level = row.level } }
             is Community -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite } }
@@ -98,10 +103,10 @@ class Marks(private val app: App, private val live: Live) {
     fun adult(id: String) { val one = of(id); post(one, "adultPost", one.nsfw, !one.nsfw, "change this post") { one.nsfw = it } }
     fun spoiler(id: String) { val one = of(id); post(one, "spoilerPost", one.spoiler, !one.spoiler, "change this post") { one.spoiler = it } }
 
-    /** Reddit does not say how reply notifications stand, so both ways are offered. */
-    fun replies(id: String, sub: String, on: Boolean) = app.member("change this") {
-        live.actions.wish("replies $id", !on, on, {}, {}, { live.actions.turn(ask(if (id.startsWith("t3_")) "repliesPost" else "repliesComment", id, it, "sub" to sub)) },
-                { if (it == Outcome.DONE) app.tell(if (on) "Reply notifications are on" else "Reply notifications are off") }) { ended, _ -> settle(ended, "change this") {} }
+    fun replies(id: String, sub: String) {
+        val one = of(id)
+        val to = !one.replies
+        post(one, if (id.startsWith("t3_")) "repliesPost" else "repliesComment", one.replies, to, "change this", sub, { if (it == Outcome.DONE) app.tell(if (to) "Reply notifications are on" else "Reply notifications are off") }) { one.replies = it }
     }
 
     /** Marks everything that happened as read. */
@@ -127,6 +132,39 @@ class Marks(private val app: App, private val live: Live) {
         val to = !tie.blocked
         fun go() = tie(tie, "block", id, tie.blocked, to, if (to) "block u/$name" else "unblock u/$name", { if (it == Outcome.DONE) app.tell(if (to) "u/$name is blocked" else "u/$name is no longer blocked") }) { tie.blocked = it }
         if (to) app.ask("Block u/$name?", "They won’t be able to see your posts or comments, and you won’t see theirs.", "Block") { go() } else go()
+    }
+
+    /** Puts the community or person [id] into a custom feed or takes it out. */
+    fun folder(one: Custom, id: String, from: Boolean, to: Boolean, show: (Boolean) -> Unit) =
+        live.actions.wish("folder ${one.path} $id", from, to, {}, show, { live.actions.turn(ask("folder", id, it, "at" to one.path)) }) { ended, last -> settle(ended, "change ${one.name}") { show(last) } }
+
+    suspend fun makeFolder(name: String, secret: Boolean, with: String): Ended =
+        live.actions.press("send", ask("makeFolder", "new", secret, "with" to with), name).also {
+            if (it.outcome == Outcome.DONE && it.result.isNotEmpty()) live.mine.add(Custom(it.result, name, it.result, "", 0, false))
+            if (it.outcome != Outcome.FAILED) live.mine.stale()
+        }
+
+    fun deleteFolder(path: String) = app.member("delete this") {
+        app.scope.launch {
+            val ended = live.actions.press("send", JSONObject().put("kind", "deleteFolder").put("id", path))
+            if (ended.outcome == Outcome.DONE) { app.tell("Deleted"); live.mine.remove(path); live.mine.stale(); if (app.visits.top.key == "custom:$path") app.leave() }
+            else settle(ended, "delete this") {}
+        }
+    }
+
+    /** Votes in a poll. Reddit takes one vote per person and never changes it, so this shows nothing until it is in. */
+    fun ballot(post: Post, poll: Poll, option: Option) = app.member("vote") {
+        val one = of(post.id)
+        if (one.voting) return@member
+        one.voting = true
+        app.scope.launch {
+            try {
+                val ended = live.actions.turn(ask("votePoll", post.id, option.id))
+                if (ended.outcome != Outcome.DONE) return@launch settle(ended, "vote") {}
+                val now = (live.reader.read("post", "id" to post.id).rows.firstOrNull() as? Post)?.poll?.takeIf { it.options.none { left -> left.id.isNotEmpty() } }
+                one.poll = now ?: poll.copy(options = poll.options.map { it.copy(id = "", chosen = it.id == option.id) }, total = poll.total + 1)
+            } finally { one.voting = false }
+        }
     }
 
     fun delete(id: String, sub: String) = app.member("delete this") {

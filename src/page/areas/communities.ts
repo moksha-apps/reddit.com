@@ -1,6 +1,6 @@
 import type { Area, Ask, Result, Row } from "../area.ts";
-import { bring, choose, confirm, need, undoes } from "../controls.ts";
-import { attr, deep, has, link, number, wait, words } from "../dom.ts";
+import { bring, cards, choose, confirm, need, undoes, Unready } from "../controls.ts";
+import { attr, all, deep, has, link, number, wait, unwrap, words } from "../dom.ts";
 import { rich } from "../rich.ts";
 import { html, json, Refused } from "../transport.ts";
 
@@ -16,6 +16,9 @@ const closed = (error: unknown): Result | null => error instanceof Refused && (e
 /** The buttons at the top of a community, which also hold its menus. */
 const header = (ask: Ask, signal: AbortSignal) => bring(`/r/${name(ask.name)}/`, signal,
   ...["SubredditFeedPage", "SubredditHeader_", "CommunityJoinActions", "CustomFeedAddModal"].map(part => `faceplate-loader[name^="${part}"]`), "shreddit-subreddit-header-buttons");
+/** The reader's custom feeds, as the website lists them when a community or a person is to be put into one. */
+const FOLDERS = "/svc/shreddit/custom-feed-add-modal?subredditId=";
+const folder = (path: unknown) => { if (!/^\/user\/[\w-]+\/m\/\w+\/$/.test(String(path))) throw new Unready("missing"); return String(path); };
 const LEVELS: Record<string, RegExp> = { FREQUENT: /^all new posts/i, LOW: /^popular posts/i, OFF: /^off/i };
 
 export const communities: Area = {
@@ -49,9 +52,46 @@ export const communities: Area = {
       const found = await choose(() => deep(deep(host, "shreddit-notification-frequency-control")?.shadowRoot ?? document.createElement("i"), "button"), LEVELS[String(ask.value)] ?? /^$/, signal);
       return { target: found, answers: ["UpdateSubredditMuteAndNotificationLevelSettings"], names: String(ask.id) };
     },
+    /** Puts a community or a person into a custom feed, or takes them out. */
+    async folder(ask, signal) {
+      const path = folder(ask.at);
+      const host = await bring(FOLDERS + name(ask.id), signal);
+      const row = await need(() => [...host.querySelectorAll("custom-feed-list-item")].find(one => attr(one, "label") === path), signal);
+      const target = await need(() => deep(row.shadowRoot ?? row, "custom-feed-add-button")?.shadowRoot?.querySelector<HTMLElement>("button"), signal, 12_000);
+      return { target: has(row, "added") === ask.value ? null : target, answers: [ask.value ? "CustomFeedAddSubreddits" : "CustomFeedRemoveSubreddits"], names: String(ask.id) };
+    },
+    /** A new custom feed. A `value` of true keeps it from everybody else. */
+    async makeFolder(ask, signal) {
+      const host = await bring(`/svc/shreddit/custom-feed-create-modal?subredditIds=${name(ask.with ?? "")}`, signal);
+      // Reddit moves the open question to the end of the page, out of the part that brought it.
+      const made = host.querySelector("custom-feed-details-form");
+      const form = await need(() => (made?.isConnected ? made : [...document.querySelectorAll("custom-feed-details-form")].pop())?.shadowRoot, signal, 12_000);
+      const field = await need(() => deep<HTMLElement>(form, 'input[name="displayName"]'), signal);
+      const secret = await need(() => deep<HTMLElement>(form, '[data-testid="private-toggle"]'), signal);
+      if ((attr(secret, "aria-checked") === "true") !== !!ask.value) { secret.click(); await wait(200); }
+      const target = await need(() => all<HTMLElement>(form, "button").find(one => /^(submit|create)/i.test(words(one))), signal);
+      return { field, target, answers: ["CustomFeedCreate"], names: "", result: reply => /"path"\s*:\s*"([^"]+)"/.exec(reply)?.[1] ?? "" };
+    },
+    /** Reddit asks before it deletes. The applet has asked by then. */
+    async deleteFolder(ask, signal) {
+      const path = folder(ask.id);
+      const host = await bring(path, signal, 'faceplate-loader[name^="CustomFeed"]', "custom-feed-header");
+      (await choose(() => deep(host, 'button[aria-haspopup="true"]'), /^delete/i, signal)).click();
+      const target = await need(() => cards().flatMap(card => all<HTMLElement>(card, "button")).find(one => /^(yes, )?delete/i.test(words(one))), signal);
+      return { target, answers: ["CustomFeedDelete"], names: path };
+    },
   },
 
   reads: {
+    /** The custom feeds of the reader, and which of them hold the community or person with this id. */
+    async folders({ id }, signal): Promise<Result> {
+      const root = await html(FOLDERS + name(id), signal);
+      unwrap(root);
+      return { rows: [...root.querySelectorAll("custom-feed-list-item")].map(one => ({
+        k: "custom", id: attr(one, "label"), path: attr(one, "label"), name: attr(one, "display-name"), icon: link(attr(one, "icon-src")), count: number(attr(one, "subreddit-count")), added: has(one, "added"),
+      })) };
+    },
+
     /** The header of a community and what a person may do there. */
     async community({ name: which }, signal): Promise<Result> {
       try {

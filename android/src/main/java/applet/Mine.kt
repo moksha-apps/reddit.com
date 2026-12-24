@@ -31,8 +31,14 @@ class Mine(private val live: Live) {
     var picture by mutableStateOf("")
         private set
     private var job: Job? = null
+    /** Reddit lists custom feeds from an old copy for a while after a change, so changes made here win over it. */
+    private var made = emptyList<Custom>()
+    private val gone = mutableSetOf<String>()
 
     fun start() { if (!loaded) stale() }
+    fun add(feed: Custom) { gone -= feed.path; made = made.filter { it.path != feed.path } + feed; custom = settled(custom) }
+    fun remove(path: String) { gone += path; made = made.filter { it.path != path }; custom = settled(custom) }
+    private fun settled(found: List<Custom>) = (found + made.filter { one -> found.none { it.path == one.path } }).filter { it.path !in gone }
     /** Something changed, so the list is read again. */
     fun stale() { job?.cancel(); job = live.scope.launch { refresh() } }
 
@@ -43,12 +49,12 @@ class Mine(private val live: Live) {
         if (failed) return false
         live.marks.take(answer.rows)
         communities = answer.rows.filterIsInstance<Community>().sortedBy { it.name.lowercase() }
-        custom = answer.rows.filterIsInstance<Custom>()
+        custom = settled(answer.rows.filterIsInstance<Custom>())
         loaded = true
         return true
     }
 
-    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); loaded = false; failed = false; picture = "" }
+    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); made = emptyList(); gone.clear(); loaded = false; failed = false; picture = "" }
 }
 
 /** How much came in since the inbox was last open. Reddit is asked at most once a minute, and only when the reader comes by. */
@@ -135,9 +141,10 @@ class MineScreen : Screen {
                     @Composable fun wide(content: @Composable () -> Unit) = Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { content() }
                     if (starred.isNotEmpty()) item("head:star") { wide { Head("Favorites") } }
                     items(starred, { it.id }) { wide { CommunityRow(app, live, it, star = true) } }
-                    if (mine.custom.isNotEmpty() && filter.isBlank()) {
+                    if (mine.loaded && filter.isBlank()) {
                         item("head:custom") { wide { Head("Custom feeds") } }
                         items(mine.custom, { it.id }) { wide { RowView(app, live, it) } }
+                        item("make") { wide { Box(Modifier.background(colors.card)) { SheetRow("New custom feed", Icons.Plus) { app.open(FolderScreen()) } } } }
                     }
                     if (others.isNotEmpty()) item("head:all") { wide { Head("Communities") } }
                     items(others, { it.id }) { wide { CommunityRow(app, live, it, star = true) } }

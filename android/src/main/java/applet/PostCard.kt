@@ -5,6 +5,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -44,7 +45,7 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
                 Label(post.title, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), 18, if (app.seen.containsKey(post.id)) colors.quiet else colors.text, FontWeight.SemiBold, 6, height = 24f)
                 if (post.media != null) MediaBox(app, post, held, Modifier.padding(horizontal = 16.dp))
                 else if (post.text.isNotEmpty() && !held.spoiler) Label(post.text, Modifier.padding(horizontal = 16.dp), 15, colors.quiet, lines = 4, height = 21f)
-                post.poll?.let { PollBox(app, post, it, Modifier.padding(horizontal = 16.dp)) }
+                post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
                 post.cross?.let { CrossBox(app, it, Modifier.padding(horizontal = 16.dp)) }
             } else Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                 val side = if (density == Density.COMPACT) 72.dp else 64.dp
@@ -243,22 +244,31 @@ private fun Thumb(app: App, post: Post, held: Held, side: Dp, modifier: Modifier
     }
 }
 
-/** The options of a poll. Voting in one happens on Reddit. */
+/** A poll. Its options can be chosen until the reader has voted, and then they show the results. */
 @Composable
-fun PollBox(app: App, post: Post, poll: Poll, modifier: Modifier = Modifier) = Column(modifier.padding(top = 8.dp).fillMaxWidth().border(1.dp, colors.line, Corner).padding(12.dp), Arrangement.spacedBy(8.dp)) {
-    val told = poll.options.any { it.votes > 0 }
+fun PollBox(app: App, live: Live, post: Post, first: Poll, modifier: Modifier = Modifier) = Column(modifier.padding(top = 8.dp).fillMaxWidth().border(1.dp, colors.line, Corner).padding(12.dp), Arrangement.spacedBy(8.dp)) {
+    val held = live.marks.of(post.id)
+    val poll = held.poll ?: first
+    val asks = poll.options.any { it.id.isNotEmpty() }
+    var choice by remember(post.id) { mutableStateOf("") }
     val fill = colors.field
+    val lit = colors.accent
     for (option in poll.options) {
-        val share = if (poll.total > 0) option.votes.toFloat() / poll.total else 0f
-        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(8.dp)).drawBehind { drawRect(fill, size = size.copy(width = if (told) size.width * share else size.width)) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(option.text, Modifier.weight(1f), 15, colors.text, if (option.chosen) FontWeight.Bold else FontWeight.Normal)
-            if (option.chosen) Icon(Icons.Check, colors.accent, Modifier.padding(horizontal = 6.dp), 16.dp, "Your vote")
-            if (told) Label(short(option.votes), size = 13, color = colors.quiet)
+        val share = if (poll.total > 0 && !asks) option.votes.coerceAtLeast(0).toFloat() / poll.total else 0f
+        val picked = asks && option.id == choice
+        val shape = RoundedCornerShape(8.dp)
+        Row(Modifier.fillMaxWidth().heightIn(min = if (asks) 48.dp else 40.dp).clip(shape).border(1.dp, if (picked) lit else colors.line, shape)
+            .drawBehind { drawRect(fill, size = size.copy(width = size.width * share)) }
+            .then(if (asks) Modifier.selectable(picked, !held.voting, Role.RadioButton) { choice = option.id } else Modifier)
+            .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(option.text, Modifier.weight(1f), 15, colors.text, if (option.chosen || picked) FontWeight.Bold else FontWeight.Normal)
+            if (option.chosen || picked) Icon(Icons.Check, lit, Modifier.padding(horizontal = 6.dp), 16.dp, if (option.chosen) "Your vote" else null)
+            if (!asks && option.votes >= 0) Label(short(option.votes), size = 13, color = colors.quiet)
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Label("${short(poll.total)} votes" + if (!poll.open) " · Closed" else if (poll.ends > 0) " · Ends ${date(poll.ends)}" else "", Modifier.weight(1f), 13, colors.quiet)
-        if (poll.open && poll.options.none { it.chosen }) Pill("Vote on Reddit", quiet = true) { app.reveal(post.path, "Vote on Reddit") }
+        Label("${short(poll.total)} ${if (poll.total == 1L) "vote" else "votes"}" + if (!poll.open) " · Closed" else if (poll.ends > 0) " · Ends ${date(poll.ends)}" else "", Modifier.weight(1f), 13, colors.quiet)
+        if (asks) Pill(if (held.voting) "Voting…" else "Vote", quiet = choice.isEmpty() || held.voting) { poll.options.find { it.id == choice }?.let { live.marks.ballot(post, poll, it) } }
     }
 }
 
@@ -282,8 +292,7 @@ fun PostSheet(app: App, live: Live, post: Post) {
     SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { act { live.marks.save(post.id, post.sub) } }
     if (own) {
         if (post.type == "text" || post.body != null) SheetRow("Edit post", Icons.Edit) { act { app.open(EditScreen(post.id, post.sub, post.body, held.edited)) } }
-        SheetRow("Turn reply notifications on", Icons.Bell) { act { live.marks.replies(post.id, post.sub, true) } }
-        SheetRow("Turn reply notifications off", Icons.Bell) { act { live.marks.replies(post.id, post.sub, false) } }
+        SheetRow(if (held.replies) "Turn reply notifications off" else "Turn reply notifications on", Icons.Bell) { act { live.marks.replies(post.id, post.sub) } }
         SheetRow(if (held.nsfw) "Remove NSFW mark" else "Mark as NSFW", Icons.Eye) { act { live.marks.adult(post.id) } }
         SheetRow(if (held.spoiler) "Remove spoiler mark" else "Mark as spoiler", Icons.EyeOff) { act { live.marks.spoiler(post.id) } }
         SheetRow("Change flair on Reddit", Icons.Tag) { app.reveal(post.path, "Change flair") }

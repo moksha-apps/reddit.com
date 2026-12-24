@@ -29,7 +29,7 @@ function comment(node: Element): Row | null {
     at: time(attr(node, "created")), edited: !!own('[data-testid*="edited"], time[edited]'), score: number(attr(actions, "score") || attr(node, "score")), hidden: has(actions, "is-score-hidden"),
     depth: number(attr(node, "depth")), vote: vote === "UP" ? 1 : vote === "DOWN" ? -1 : 0, op: has(node, "is-op"),
     mod: known === "MODERATOR" || has(node, "is-mod-distinguished"), admin: known === "ADMIN", pinned: has(badges, "stickied"), locked: has(node, "locked"),
-    flair: words(own("author-flair-event-handler")), path: attr(node, "permalink"), saved: has(menu, "is-comment-saved") || has(menu, "saved"), folded: has(node, "collapsed"),
+    flair: words(own("author-flair-event-handler")), path: attr(node, "permalink"), saved: has(menu, "is-comment-saved") || has(menu, "saved"), followed: has(menu, "is-followed"), replies: has(menu, "is-send-replies"), folded: has(node, "collapsed"),
     gone: attr(node, "author") === "[deleted]" || attr(node, "author") === "", body, cut,
   };
 }
@@ -134,6 +134,20 @@ export const reading: Area = {
     async voteComment(ask, signal) {
       const { id, host } = await said(ask, signal);
       return { target: await arrow(() => host.querySelector("shreddit-comment-action-row")?.shadowRoot, ask.value, signal), answers: ["UpdateCommentVoteState"], names: id };
+    },
+    /** A vote in a poll. Reddit takes one vote and shows the results from then on, so it cannot be changed. */
+    async votePoll(ask, signal) {
+      const { id, host } = await card(ask, signal);
+      const box = await need(() => host.querySelector<HTMLElement>("shreddit-post-poll"), signal);
+      if (!box.querySelector('faceplate-radio-input[name="poll"]')) return { target: null, answers: [], names: id };
+      const option = [...box.querySelectorAll<HTMLElement>('faceplate-radio-input[name="poll"]')].find(one => attr(one, "value") === String(ask.value));
+      if (!option) throw new Unready("missing");
+      // The code for polls loads when a poll first appears, which can take a while.
+      await need(() => customElements.get("shreddit-post-poll") && customElements.get("faceplate-radio-input"), signal, 20_000);
+      await wait(300);
+      option.click();
+      const target = await need(() => [...box.querySelectorAll<HTMLButtonElement>("button")].filter(one => !one.disabled && /^vote$/i.test(words(one))).at(-1), signal);
+      return { target, answers: ["UpdatePostPollVoteState"], names: id };
     },
     savePost: item(card, POST_MENU, /save/i, "UpdatePostSaveState"),
     hidePost: item(card, POST_MENU, /\bhid/i, "UpdatePostHideState"),

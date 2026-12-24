@@ -212,7 +212,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = app::follow, show = { app.show(it) }) }
             else if (post.text.isNotEmpty()) Label(post.text, Modifier.padding(horizontal = 16.dp), 16, height = 23f)
             if (post.body != null && post.cut) Pill("Read the rest on Reddit", Modifier.padding(horizontal = 16.dp), quiet = true) { app.reveal(post.path, "Reddit") }
-            post.poll?.let { PollBox(app, post, it, Modifier.padding(horizontal = 16.dp)) }
+            post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
             post.cross?.let { CrossBox(app, it, Modifier.padding(horizontal = 16.dp)) }
             if (post.ratio > 0) Label("${(post.ratio * 100).toInt()}% upvoted", Modifier.padding(start = 16.dp, top = 8.dp), 13, colors.quiet)
             PostBar(app, live, post) { app.scope.launch { state.animateScrollToItem(1) } }
@@ -322,8 +322,7 @@ fun RemarkSheet(app: App, live: Live, row: Remark, sub: String) {
     SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { act { live.marks.save(row.id, sub) } }
     if (own) {
         SheetRow("Edit", Icons.Edit) { act { app.open(EditScreen(row.id, sub, row.body, held.edited)) } }
-        SheetRow("Turn reply notifications on", Icons.Bell) { act { live.marks.replies(row.id, sub, true) } }
-        SheetRow("Turn reply notifications off", Icons.Bell) { act { live.marks.replies(row.id, sub, false) } }
+        SheetRow(if (held.replies) "Turn reply notifications off" else "Turn reply notifications on", Icons.Bell) { act { live.marks.replies(row.id, sub) } }
     } else SheetRow(if (held.followed) "Stop following comment" else "Follow comment", Icons.Bell) { act { live.marks.follow(row.id, sub) } }
     SheetRow("Share", Icons.Share) { act { app.share(row.path) } }
     SheetRow("Copy link", Icons.Copy) { act { app.copy(Site.ORIGIN + row.path, "Link") } }

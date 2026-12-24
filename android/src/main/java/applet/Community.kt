@@ -3,6 +3,7 @@ package applet
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -82,7 +83,7 @@ class CommunityScreen(val name: String) : Screen {
                     }
                 }
             }
-            if (about != null && about.text.isNotEmpty()) Label(about.text, Modifier.clickable(role = Role.Button, onClickLabel = "About this community") { app.open(AboutScreen(name)) }.padding(horizontal = 16.dp, vertical = 10.dp), 14, colors.text, lines = 3, height = 20f)
+            if (about != null && about.text.isNotEmpty()) Label(about.text.replace(Regex("\\s+"), " "), Modifier.clickable(role = Role.Button, onClickLabel = "About this community") { app.open(AboutScreen(name)) }.padding(horizontal = 16.dp, vertical = 10.dp), 14, colors.text, lines = 3, height = 20f)
             else Spacer(Modifier.height(12.dp))
             if (about?.banned == true) Label("You are banned from this community", Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), 14, colors.danger)
             if (about?.quarantine == true) Label("Reddit has quarantined this community", Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), 14, colors.danger)
@@ -113,7 +114,7 @@ class CommunityScreen(val name: String) : Screen {
         SheetRow("About this community", Icons.Info) { app.open(AboutScreen(name)) }
         SheetRow("Share", Icons.Share) { act { app.share(address) } }
         SheetRow("Copy link", Icons.Copy) { act { app.copy(Site.ORIGIN + address, "Link") } }
-        SheetRow("Add to a custom feed on Reddit", Icons.Folder) { app.reveal(address, "r/$name") }
+        SheetRow("Add to a custom feed", Icons.Folder) { app.member("use custom feeds") { app.show { FolderSheet(app, live, about.id) } } }
         SheetRow("Message the moderators", Icons.Mail) { app.reveal("/message/compose/?to=r/$name", "Message the moderators") }
         if (about.moderator) SheetRow("Moderate on Reddit", Icons.Lock) { app.reveal("/mod/$name/queue/", "Moderate r/$name") }
         SheetRow("Open on Reddit", Icons.Globe) { app.reveal(address, "r/$name") }
@@ -166,9 +167,9 @@ class CustomScreen(private val path: String, private val name: String) : Screen 
     override fun Draw(app: App, live: Live) {
         val (listing, state) = held(live)
         Framed(app, {
-            Crown(app, name) { Tap(Icons.Globe, "Edit on Reddit", tint = colors.quiet) { app.reveal(path, name) } }
+            Crown(app, name) { Tap(Icons.Dots, "More", tint = colors.quiet) { app.show { Menu(app, live) } } }
         }) {
-            Rows(app, live, listing, state, topInset(), empty = "No posts here" to "Add communities to this feed on Reddit.", header = {
+            Rows(app, live, listing, state, topInset(), empty = "No posts here" to "Open a community, then choose Add to a custom feed in its menu.", header = {
                 item("sort", "sort") {
                     Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
                         Chip(sort.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Sort.entries) if (one != Sort.BEST) SheetChoice(one.label, one == sort) { sort = one; app.hide() } } }
@@ -179,5 +180,63 @@ class CustomScreen(private val path: String, private val name: String) : Screen 
         }
     }
 
+    @Composable
+    private fun Menu(app: App, live: Live) {
+        SheetRow("Copy link", Icons.Copy) { app.hide(); app.copy(Site.ORIGIN + path, "Link") }
+        SheetRow("Edit on Reddit", Icons.Globe) { app.reveal(path, name) }
+        if (path.split('/').getOrNull(2).equals(live.account.self?.name, true)) SheetRow("Delete custom feed", Icons.Trash, colors.danger) {
+            app.ask("Delete $name?", "You stay a member of its communities.", "Delete") { live.marks.deleteFolder(path) }
+        }
+    }
+
     override suspend fun top(app: App) { app.live?.let { held(it).second.toTop() } }
+}
+
+/** The reader's custom feeds, to put one community or person into. */
+@Composable
+fun FolderSheet(app: App, live: Live, id: String) {
+    var answer by remember { mutableStateOf<Answer?>(null) }
+    val added = remember { mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(id) { live.reader.read("folders", "id" to id).let { found -> found.rows.filterIsInstance<Custom>().forEach { added[it.path] = it.added }; answer = found } }
+    SheetTitle("Add to a custom feed")
+    val now = answer
+    when {
+        now == null -> Label("Loading your custom feeds…", Modifier.padding(horizontal = 24.dp, vertical = 16.dp), 15, colors.quiet)
+        !now.good && now.status != "empty" -> Label("Couldn’t load your custom feeds. Close this and try again.", Modifier.padding(horizontal = 24.dp, vertical = 16.dp), 15, colors.quiet)
+        else -> for (one in now.rows.filterIsInstance<Custom>()) {
+            val on = added[one.path] == true
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(on, role = Role.Checkbox) { live.marks.folder(one, id, on, it) { state -> added[one.path] = state } }.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Folder, colors.text, Modifier.padding(end = 16.dp))
+                Label(one.name, Modifier.weight(1f), 16, weight = FontWeight.Medium, lines = 1)
+                if (on) Icon(Icons.Check, colors.accent, size = 20.dp)
+            }
+        }
+    }
+    SheetRow("New custom feed", Icons.Plus) { app.open(FolderScreen(id)) }
+}
+
+/** Makes a custom feed. It starts with the community or person [with] when there is one. */
+class FolderScreen(private val with: String = "") : Screen {
+    override val key = "folder:$with"
+    override val address = "/best/communities/1/"
+    private var name by mutableStateOf("")
+    private var secret by mutableStateOf(true)
+    private var busy by mutableStateOf(false)
+
+    @Composable
+    override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.page).imePadding()) {
+        TopBar(app, "New custom feed", close = true) {
+            Pill(if (busy) "Creating…" else "Create", enabled = name.isNotBlank() && !busy) {
+                busy = true
+                app.scope.launch {
+                    val ended = live.marks.makeFolder(name.trim(), secret, with)
+                    busy = false
+                    if (ended.outcome == Outcome.DONE) { app.leave(); app.tell("${name.trim()} is ready") }
+                    else app.tell(if (ended.outcome == Outcome.UNSURE) "Not confirmed by Reddit. Look at your custom feeds before you try again." else ended.message.ifEmpty { "Couldn’t create this feed" })
+                }
+            }
+        }
+        Column(Modifier.padding(16.dp)) { Field(name, { name = it.take(50) }, "Name", one = true, enabled = !busy) }
+        Toggle("Private", "Only you can see this feed", secret, !busy) { secret = it }
+    }
 }

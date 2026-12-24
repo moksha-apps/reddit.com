@@ -62,11 +62,15 @@ function media(post: Element, type: string): Record<string, unknown> | null {
 function poll(post: Element): Record<string, unknown> | null {
   const box = post.querySelector("shreddit-post-poll");
   if (!box) return null;
-  const options = [...box.querySelectorAll('faceplate-radio-input[name="poll"]')].map(one => ({ id: attr(one, "value"), text: words(one), votes: -1, chosen: has(one, "checked") }));
-  const results = options.length ? options : [...box.querySelectorAll("li, [data-testid*=option]")].map(one => ({
-    id: "", text: words(one.querySelector("span:not(:has(*)):last-of-type") ?? one), votes: number(attr(one.querySelector("faceplate-number"), "number")), chosen: !!one.querySelector('svg[icon-name*="check"]'),
-  }));
-  return { open: options.length > 0, options: results, total: number(attr(box.querySelector("faceplate-number"), "number")), ends: time(attr(box.querySelector("faceplate-timeago"), "ts")) };
+  const ends = time(attr(box.querySelector("faceplate-timeago"), "ts"));
+  const choices = [...box.querySelectorAll('faceplate-radio-input[name="poll"]')].map(one => ({ id: attr(one, "value"), text: words(one), votes: -1, chosen: false }));
+  // Results show once the reader has voted or the poll has closed. Every option then has a bar with its number beside it.
+  const results = choices.length ? choices : [...box.querySelectorAll("rpl-tooltip")].flatMap(bar => {
+    const count = bar.parentElement?.parentElement?.querySelector("faceplate-number");
+    const option = bar.parentElement?.parentElement?.parentElement;
+    return count && option ? [{ id: "", text: words(option.querySelector("span")), votes: number(attr(count, "number")), chosen: !!option.querySelector('.font-bold, [src*="self-avatar-polls"]') }] : [];
+  });
+  return { open: ends > 0, options: results, total: number(attr(box.querySelector("faceplate-number"), "number")), ends };
 }
 
 /** A post from its `shreddit-post` element. A whole one also has its body, which a list leaves out. */
@@ -92,7 +96,7 @@ export function post(node: Element, whole = false): Row | null {
     flair: words(flair?.querySelector('[aria-label^="Flair"]') ?? flair), language: attr(node, "post-language"),
     nsfw: has(node, "nsfw"), spoiler: has(node, "spoiler"), locked: has(node, "locked"), pinned: has(node, "stickied") || has(node, "pinned"),
     archived: !!node.querySelector('[slot="post-archived-banner"]'), removed: words(node.querySelector('[slot="post-removed-banner"]')),
-    vote: vote === "upvote" ? 1 : vote === "downvote" ? -1 : 0, saved: has(menu, "is-post-saved"), followed: has(menu, "is-post-followed"),
+    vote: vote === "upvote" ? 1 : vote === "downvote" ? -1 : 0, saved: has(menu, "is-post-saved"), followed: has(menu, "is-post-followed"), replies: has(menu, "is-receiving-post-replies"),
     joined: has(node, "is-subscribed"), crosspostable: has(node, "is-crosspostable"),
     text: whole ? "" : excerpt(content), ...(body ? { body: body.body, cut: body.cut } : {}),
     media: media(node, type), poll: poll(node),
