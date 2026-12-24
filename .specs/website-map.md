@@ -375,3 +375,32 @@ Answer these on the emulator before building the part that depends on them.
 ## State left on the test account
 
 It has joined r/programming, r/Kotlin and r/androiddev, and has one private custom feed called "android things". The test post in r/test was deleted. One test comment remains under the deleted post. Every vote, save, hide and follow was undone. The r/test notification level was set to `LOW`.
+
+## What the phone WebView showed
+
+These checks used the unchanged embedded starter on an Android 17 emulator with WebView 145.0.7632.218. The session was signed out.
+
+### Page and requests
+
+- The site answered the first load with an automatic JavaScript check. It passed without any input.
+- `shreddit-app` reported `routename=frontpage`, `route-type=webview`, `devicetype=mobile` and `app-name=mweb3x`.
+- The phone page uses the same `shreddit-post`, `shreddit-feed`, `shreddit-ad-post` and partial elements as the desktop page. It adds `reddit-header-small`, `configured-xpromo-modal` and `#xpromo-small-header`.
+- A sheet that promotes the Reddit app covers the visible signed-out site. Open `/login/` directly for sign-in, because that page has no such sheet.
+- Same-origin requests work while the applet covers the page. The page still reports `visibilityState: visible`.
+- The `csrf_token` cookie exists while signed out.
+- `/r/<name>/about.json` answers 403 while signed out. It answered 200 in the signed-in desktop browser.
+
+| Page requested | Size | Request | Parse | Items |
+| --- | --- | --- | --- | --- |
+| Community | 587 KB | 965 ms | 37 ms | 3 posts |
+| Large community | 579 KB | 1210 ms | 66 ms | not counted |
+| Comments | 271 KB | 862 ms | 14 ms | 10 comments, 4 of them outside the template |
+| Search | 591 KB | 954 ms | 17 ms | 7 posts |
+
+Each row is one measurement on the emulator, not an average.
+
+### Google sign-in
+
+- With the emulator's host graphics, "Continue with Google" crashed the applet twice. The emulator then offers only OpenGL ES 3.0. Calling `navigator.gpu.requestAdapter()` on a Reddit page produced the same fatal error, so WebGPU on that graphics stack triggers it. The crash needs neither Moksha code nor the Google page.
+- With `-gpu swiftshader` the emulator offers OpenGL ES 3.1. The same WebGPU call and the Google button no longer crash. Use this mode for sign-in only, because software drawing makes speed measurements meaningless.
+- The Google page should open in a new window. On Moksha `develop` at `11553976` an embedded applet has no window support, so the Google page replaced the Reddit page. Sign-in was not completed in that state.
