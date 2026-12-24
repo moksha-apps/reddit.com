@@ -1,0 +1,312 @@
+package applet
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.*
+import computer.nirvana.moksha.client.ClientFailure
+import computer.nirvana.moksha.runtime.WebsiteSheet
+import computer.nirvana.moksha.sdk.Session
+import kotlinx.coroutines.*
+
+/**
+ * One visited page. A new screen is a class with its own file: open it with [App.open].
+ * Its scroll and choices live here, so they are still there when the reader comes back to it.
+ */
+@Stable
+interface Screen {
+    val key: String
+    /** The address on Reddit that shows the same thing, or "" when there is none. */
+    val address: String get() = ""
+    @Composable fun Draw(app: App, live: Live)
+    /** The page fills the screen, without the bottom bar. */
+    val bare: Boolean get() = false
+    /** The page comes up from the bottom, as the composer does, instead of in from the side. */
+    val rises: Boolean get() = false
+    /** The page lets the one below show through, as a photo does while it is dragged away. It fades in and out. */
+    val clear: Boolean get() = false
+    /** A picture reaches under the clock, so the page draws there itself and the clock is white. */
+    val tall: Boolean get() = false
+    /** Back closes something inside the page first. False when there is nothing to close. */
+    fun back(app: App): Boolean = false
+    /** The same tab was tapped again at its first page. */
+    suspend fun top(app: App) {}
+    /** The reader left this page for good. */
+    fun close(app: App) {}
+}
+
+/** Something to be sure about before it happens. */
+class Question(val title: String, val text: String, val yes: String, val no: String = "Cancel", val not: () -> Unit = {}, val run: () -> Unit)
+
+class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: () -> Unit)
+
+/** What the applet holds while one session is open. */
+@Stable
+class Live(app: App, val session: Session, val scope: CoroutineScope) {
+    val account: Account = Account(session, scope, { app.closeWebsite() }) { app.forget() }
+    val reader = Reader(session, account)
+    val journal = Journal(session)
+    val actions = Actions(session, account, journal, scope) { app.tell(it) }
+    val marks = Marks(app, this)
+    val mine = Mine(this)
+    val inbox = Unread(this)
+    val desk = Desk(session, account, scope)
+    val recents = Recents(this)
+    /** What the reader began to write and kept. It is gone when the applet closes. */
+    val drafts = HashMap<String, String>()
+}
+
+/** The page that opens at real addresses: for a comment, a new post, and Reddit itself. One use at a time. */
+class Desk(private val session: Session, private val account: Account, private val scope: CoroutineScope) {
+    /** The address the page was last sent to and stands ready at. */
+    private var at = ""
+
+    /** Opens [path] and proves there that it is still the same person. */
+    suspend fun open(path: String, again: Boolean = false): Boolean {
+        if (path == at && !again && proven()) return true
+        at = ""
+        return try {
+            if (!session.loadPath(ACTION, path)) return false
+            withTimeoutOrNull(20_000) { while (!proven()) delay(200); true }?.also { at = path } ?: false
+        } catch (_: ClientFailure) { false }
+    }
+
+    private suspend fun proven() = try { session.verifyAccount(ACTION) && account.self != null } catch (_: ClientFailure) { false }
+    fun left() { at = "" }
+    fun again() { if (at.isNotEmpty()) scope.launch { withTimeoutOrNull(12_000) { while (!proven()) delay(150) } } }
+}
+
+@Stable
+class App(val context: Context, val appearance: Appearance, val scope: CoroutineScope) {
+    val images = Images(context.applicationContext, scope)
+    val visits = Visits(scope)
+    val bars = Bars()
+    val playback = Playback(context.applicationContext)
+    var live by mutableStateOf<Live?>(null)
+    /** Posts the reader opened, and pictures they uncovered, since the applet started. */
+    val seen = mutableStateMapOf<String, Unit>()
+    val bare = mutableStateMapOf<String, Unit>()
+    /** The session ended. Only a new Activity can open another. */
+    var ended by mutableStateOf(false)
+    var sheet by mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null)
+        private set
+    var question by mutableStateOf<Question?>(null)
+        private set
+    var toast by mutableStateOf<Toast?>(null)
+        private set
+    /** The website layer is over the applet. */
+    var away by mutableStateOf(false)
+    /** Reddit itself is being opened. */
+    var opening by mutableStateOf(false)
+        private set
+    lateinit var palette: Palette
+
+    fun begin(session: Session): Live {
+        val live = Live(this, session, scope)
+        this.live = live
+        live.account.start()
+        scope.launch { snapshotFlow { live.account.phase }.collect { if (it == Phase.READY) { live.actions.recover(); live.mine.start(); live.inbox.look(); live.recents.start() } } }
+        return live
+    }
+
+    fun open(screen: Screen) {
+        if (visits.top.key == screen.key) { sheet = null; return }
+        sheet = null
+        bars.show()
+        visits.push(screen)
+    }
+
+    /** Puts [screen] in the place of the one on top. */
+    fun replace(screen: Screen) {
+        sheet = null
+        bars.show()
+        visits.swap(screen)
+    }
+
+    fun choose(tab: Tab) {
+        when {
+            tab.make == null -> member("post") { open(ComposeScreen(visits.stack.filterIsInstance<CommunityScreen>().lastOrNull()?.name.orEmpty())) }
+            tab != visits.tab -> { bars.show(); playback.stop(); visits.select(tab); if (tab == Tab.INBOX) live?.inbox?.look() }
+            visits.stack.size > 1 -> { bars.show(); visits.reset() }
+            else -> scope.launch { bars.show(); visits.top.top(this@App) }
+        }
+    }
+
+    /** Back closes the nearest layer first. False when nothing is left to close. */
+    fun back(): Boolean = when {
+        question != null -> { question = null; true }
+        sheet != null -> { sheet = null; true }
+        visits.top.back(this) -> true
+        else -> leave()
+    }
+
+    /** Leaves the page, whatever is open inside it. */
+    fun leave(): Boolean {
+        val moved = visits.pop()
+        if (moved) { bars.show(); visits.leaving?.close(this) }
+        else if (visits.tab != Tab.HOME) { visits.select(Tab.HOME); return true }
+        return moved
+    }
+
+    fun show(content: @Composable ColumnScope.() -> Unit) { sheet = content }
+    fun hide() { sheet = null }
+    fun ask(title: String, text: String, yes: String, no: String = "Cancel", not: () -> Unit = {}, run: () -> Unit) { sheet = null; question = Question(title, text, yes, no, not, run) }
+    fun answered() { question = null }
+
+    fun tell(text: String, action: String? = null, glyph: Glyph? = null, run: () -> Unit = {}) { toast = Toast(text, action, glyph, run) }
+    fun quiet(which: Toast) { if (toast === which) toast = null }
+
+    /** Runs [act] for somebody who is signed in. Anybody else is offered to sign in first. */
+    fun member(word: String, act: () -> Unit) {
+        if (live?.account?.phase == Phase.READY) act()
+        else ask("Sign in to $word", "You sign in on Reddit’s own website.", "Sign in") { signIn() }
+    }
+
+    /** Opens Reddit itself for what the applet does not draw. */
+    fun reveal(path: String, title: String) {
+        val live = live ?: return
+        sheet = null
+        playback.stop()
+        if (opening) return
+        opening = true
+        scope.launch {
+            try {
+                live.desk.left()
+                val shown = try {
+                    live.session.loadPath(ACTION, path.removePrefix(Site.ORIGIN).ifEmpty { "/" }) &&
+                        live.session.showWebsite(ACTION, WebsiteSheet(title, color = palette.page.argb(), accent = palette.accent.argb()))
+                } catch (_: ClientFailure) { false }
+                if (!shown) tell("Couldn’t open Reddit")
+            } finally { opening = false }
+        }
+    }
+
+    /** The reader closed Reddit. They may have changed the account there, which only Reddit can say. */
+    fun returned() {
+        val live = live ?: return
+        scope.launch {
+            if (live.account.phase != Phase.READY) return@launch
+            val now = live.reader.read("me").rows.firstOrNull()?.id ?: return@launch
+            if (now != live.account.self?.id) runCatching { live.session.loadPath(MAIN, "/") }
+            else { live.mine.stale(); live.inbox.look() }
+        }
+    }
+
+    /** Signing in happens on Reddit, in the page that everything is read from. */
+    fun signIn() {
+        val session = live?.session ?: return
+        scope.launch {
+            val shown = runCatching {
+                session.loadPath(MAIN, "/login/") && session.showWebsite(MAIN, WebsiteSheet("Sign in to Reddit", color = palette.page.argb(), accent = palette.accent.argb()))
+            }.getOrDefault(false)
+            if (!shown) tell("Couldn’t open Reddit. Try again.")
+        }
+    }
+
+    suspend fun closeWebsite() { if (away) runCatching { live?.session?.showWebsite(MAIN, false) } }
+
+    fun share(path: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, if (path.startsWith("http")) path else Site.ORIGIN + path)
+        context.startActivity(Intent.createChooser(send, null))
+    }
+
+    fun copy(text: String, word: String) {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Reddit", text))
+        if (android.os.Build.VERSION.SDK_INT < 33) tell("$word copied")
+    }
+
+    /** Another person, or nobody, is signed in. Nothing of the last one stays. */
+    fun forget() {
+        live?.actions?.stop()
+        live?.marks?.clear()
+        live?.mine?.clear()
+        live?.inbox?.clear()
+        live?.desk?.left()
+        live?.recents?.clear()
+        live?.drafts?.clear()
+        playback.stop()
+        sheet = null
+        question = null
+        toast = null
+        seen.clear()
+        bare.clear()
+        visits.clear()
+    }
+
+    fun end() {
+        live = null
+        ended = true
+        playback.stop()
+    }
+}
+
+/** The five places in the bottom bar. The one without [make] opens over the page the reader is on. */
+enum class Tab(val label: String, val line: Glyph, val fill: Glyph, val make: (() -> Screen)?) {
+    HOME("Home", Icons.Home, Icons.HomeFill, { HomeScreen() }),
+    DISCOVER("Discover", Icons.Search, Icons.SearchFill, { DiscoverScreen() }),
+    CREATE("Create", Icons.Plus, Icons.Plus, null),
+    INBOX("Inbox", Icons.Bell, Icons.BellFill, { InboxScreen() }),
+    ME("Me", Icons.Person, Icons.PersonFill, { MeScreen() })
+}
+
+/** Each tab's own pages. The page under the top one stays composed, so Back has nothing to build. */
+@Stable
+class Visits(private val scope: CoroutineScope) {
+    var tab by mutableStateOf(Tab.HOME)
+        private set
+    private val stacks = Tab.entries.associateWith { tab -> mutableStateListOf<Screen>().apply { tab.make?.let { add(it()) } } }
+    val stack get() = stacks.getValue(tab)
+    val top get() = stack.last()
+    /** The page sliding away after Back. */
+    var leaving by mutableStateOf<Screen?>(null)
+        private set
+    /** How far the top page, or the one that is leaving, covers the one below. */
+    val cover = Animatable(1f)
+    private var motion: Job? = null
+
+    fun push(screen: Screen) {
+        motion?.cancel()
+        leaving = null
+        motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            cover.snapTo(0f)
+            stack.add(screen)
+            cover.animateTo(1f, if (screen.rises) Motion.rise() else Motion.page())
+        }
+    }
+
+    fun swap(screen: Screen) {
+        motion?.cancel()
+        leaving = null
+        stack.add(screen)
+        if (stack.size > 2) stack.removeAt(stack.lastIndex - 1)
+        scope.launch { cover.snapTo(1f) }
+    }
+
+    fun pop(): Boolean {
+        if (stack.size < 2) return false
+        motion?.cancel()
+        leaving = stack.removeAt(stack.lastIndex)
+        motion = scope.launch {
+            cover.animateTo(0f, Motion.rise())
+            leaving = null
+            cover.snapTo(1f)
+        }
+        return true
+    }
+
+    fun reset() {
+        while (stack.size > 2) stack.removeAt(1)
+        pop()
+    }
+
+    fun select(next: Tab) { leaving = null; tab = next }
+
+    fun clear() {
+        leaving = null
+        tab = Tab.HOME
+        for ((tab, stack) in stacks) { stack.clear(); tab.make?.let { stack.add(it()) } }
+    }
+}

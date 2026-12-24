@@ -1,0 +1,61 @@
+package applet
+
+import android.net.Uri
+import computer.nirvana.moksha.client.ClientFailure
+import computer.nirvana.moksha.runtime.WebsiteSheet
+import kotlinx.coroutines.launch
+
+private val HOSTS = setOf("reddit.com", "www.reddit.com", "old.reddit.com", "new.reddit.com", "np.reddit.com", "sh.reddit.com", "m.reddit.com")
+
+/** The screen that shows a path of Reddit, or null when the applet does not draw it. */
+fun screenAt(path: String, query: (String) -> String? = { null }): Screen? {
+    val parts = path.trim('/').split('/').filter { it.isNotEmpty() }
+    fun at(index: Int) = parts.getOrNull(index).orEmpty()
+    val kind = at(0).lowercase()
+    return when {
+        parts.isEmpty() -> null
+        kind == "search" -> query("q")?.let { SearchScreen(it) }
+        kind == "comments" && parts.size > 1 -> ThreadScreen("t3_${at(1)}")
+        kind == "r" && parts.size == 2 && at(1).lowercase() !in setOf("popular", "all", "mod", "random") -> CommunityScreen(at(1))
+        kind == "r" && at(2) == "comments" && parts.size > 3 -> thread(at(1), at(3), at(4), at(5))
+        kind == "r" && at(2) == "search" -> query("q")?.let { SearchScreen(it, at(1)) }
+        kind == "u" || kind == "user" -> when {
+            parts.size == 2 || at(2) in Part.entries.map { it.path } -> ProfileScreen(at(1), Part.entries.find { it.path == at(2) } ?: Part.ALL)
+            at(2) == "comments" && parts.size > 3 -> thread("u_${at(1)}", at(3), at(4), at(5))
+            at(2) == "m" && parts.size == 4 -> CustomScreen("/user/${at(1)}/m/${at(3)}/", at(3))
+            else -> null
+        }
+        else -> null
+    }
+}
+
+// The slug of a title comes before the comment. New links say "comment" in its place.
+private fun thread(sub: String, id: String, slug: String, comment: String) = ThreadScreen("t3_$id", sub, comment.takeIf { slug.isNotEmpty() && Regex("[a-z0-9]+").matches(it) }.orEmpty())
+
+/** Opens any link: here when the applet draws it, on Reddit when only Reddit does, and in a browser otherwise. */
+fun App.follow(link: String) {
+    val uri = Uri.parse(if (link.startsWith("/")) Site.ORIGIN + link else link)
+    val host = uri.host?.lowercase().orEmpty()
+    val path = uri.path.orEmpty()
+    when {
+        uri.scheme != "https" && uri.scheme != "http" -> tell("This link can’t be opened here")
+        host in HOSTS -> {
+            if (path == "/media") uri.getQueryParameter("url")?.let { follow(it); return }
+            val screen = screenAt(path, uri::getQueryParameter)
+            if (screen != null) open(screen) else reveal(path + (uri.encodedQuery?.let { "?$it" } ?: ""), "Reddit")
+        }
+        host == "redd.it" && path.length > 1 -> open(ThreadScreen("t3_${path.trim('/')}"))
+        (host == "i.redd.it" || host == "preview.redd.it") -> open(ViewerScreen(listOf(Still(uri.toString(), "", uri.toString(), 0, 0))))
+        else -> away(uri.toString())
+    }
+}
+
+/** Opens a page that is not Reddit's, over the applet. */
+fun App.away(address: String) {
+    val session = live?.session ?: return
+    playback.stop()
+    scope.launch {
+        val shown = try { session.openLink(MAIN, address, WebsiteSheet("", color = palette.page.argb(), accent = palette.accent.argb())) } catch (_: ClientFailure) { false }
+        if (!shown) tell("Couldn’t open the link")
+    }
+}

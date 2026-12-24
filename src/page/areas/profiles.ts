@@ -27,6 +27,11 @@ export const profiles: Area = {
   },
 
   reads: {
+    /** Who is signed in, asked from Reddit and not from the page, which still shows the last person after a change elsewhere. */
+    async me(_, signal): Promise<Result> {
+      const me = (await json("/api/me.json", signal)).data;
+      return { rows: [{ k: "me", id: me?.id ? `t2_${me.id}` : "nobody" }] };
+    },
     async person({ name }, signal): Promise<Result> {
       const base = `/user/${encodeURIComponent(String(name))}`;
       let about: any;

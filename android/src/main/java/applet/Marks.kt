@@ -1,0 +1,137 @@
+package applet
+
+import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+/** What can change about a post or a comment while it is on screen. Every place that shows it reads the same one. */
+@Stable
+class Held(val id: String) {
+    var vote by mutableIntStateOf(0)
+    var score by mutableLongStateOf(0)
+    var saved by mutableStateOf(false)
+    var followed by mutableStateOf(false)
+    var hidden by mutableStateOf(false)
+    var nsfw by mutableStateOf(false)
+    var spoiler by mutableStateOf(false)
+    /** The reader deleted it here. */
+    var gone by mutableStateOf(false)
+    /** New words the reader gave it here, until the thread is read again. */
+    var edited by mutableStateOf<String?>(null)
+    /** The reader changed the vote here, so its number rolls. */
+    var touched by mutableStateOf(false)
+    var waiting by mutableIntStateOf(0)
+    internal var at = 0L
+}
+
+/** What the reader has with a community or a person. */
+@Stable
+class Tie(val name: String) {
+    var joined by mutableStateOf(false)
+    var favorite by mutableStateOf(false)
+    var muted by mutableStateOf(false)
+    var level by mutableStateOf("")
+    var blocked by mutableStateOf(false)
+    var waiting by mutableIntStateOf(0)
+    internal var at = 0L
+}
+
+/** The state of everything shown, and every switch that changes it. */
+class Marks(private val app: App, private val live: Live) {
+    private val held = HashMap<String, Held>()
+    private val ties = HashMap<String, Tie>()
+
+    fun of(id: String) = held.getOrPut(id) { Held(id) }
+    fun community(name: String) = ties.getOrPut("r/${name.lowercase()}") { Tie(name) }
+    fun person(name: String) = ties.getOrPut("u/${name.lowercase()}") { Tie(name) }
+    fun clear() { held.clear(); ties.clear() }
+
+    /** Takes over what Reddit says now, but not over what the reader changed a moment ago. */
+    fun take(rows: List<applet.Row>) {
+        val now = System.currentTimeMillis()
+        fun fresh(one: Held) = one.waiting == 0 && now - one.at > 30_000
+        fun fresh(one: Tie) = one.waiting == 0 && now - one.at > 30_000
+        for (row in rows) when (row) {
+            is Post -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.nsfw = row.nsfw; it.spoiler = row.spoiler; it.touched = false } }
+            is Remark -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.touched = false; it.edited = null } }
+            is Said -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score } }
+            is About -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite; it.muted = row.muted; it.level = row.level } }
+            is Community -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite } }
+            is Profile -> person(row.name).let { if (fresh(it)) { it.joined = row.followed; it.blocked = row.blocked } }
+            else -> Unit
+        }
+    }
+
+    private fun ask(kind: String, id: String, value: Any, vararg more: Pair<String, Any>) =
+        JSONObject().put("kind", kind).put("id", id).put("value", value).apply { more.forEach { (name, one) -> put(name, one) } }
+
+    private fun <T : Any> post(one: Held, kind: String, from: T, to: T, word: String, sub: String = "", done: (Outcome) -> Unit = {}, show: (T) -> Unit) = app.member(word) {
+        live.actions.wish("$kind ${one.id}", from, to, { one.waiting += if (it) 1 else -1; one.at = System.currentTimeMillis() }, show,
+            { live.actions.turn(ask(kind, one.id, it, "sub" to sub)) }, done) { ended, last -> settle(ended, word) { show(last) } }
+    }
+
+    private fun settle(ended: Ended, word: String, back: () -> Unit) {
+        if (ended.outcome == Outcome.FAILED) { back(); app.tell(ended.message.ifEmpty { "Couldn’t $word. Nothing was changed." }) }
+        else app.tell("Not confirmed by Reddit")
+    }
+
+    /** [way] is 1 for up and -1 for down. The same arrow again takes the vote back. */
+    fun vote(id: String, sub: String, way: Int) {
+        val one = of(id)
+        val to = if (one.vote == way) 0 else way
+        post(one, if (id.startsWith("t3_")) "votePost" else "voteComment", one.vote, to, "vote", sub) { one.touched = true; one.score += it - one.vote; one.vote = it }
+    }
+
+    fun save(id: String, sub: String) {
+        val one = of(id)
+        val to = !one.saved
+        post(one, if (id.startsWith("t3_")) "savePost" else "saveComment", one.saved, to, if (to) "save this" else "remove this", sub, { if (it == Outcome.DONE) app.tell(if (to) "Saved" else "Removed from saved") }) { one.saved = it }
+    }
+
+    fun follow(id: String, sub: String) {
+        val one = of(id)
+        val to = !one.followed
+        post(one, if (id.startsWith("t3_")) "followPost" else "followComment", one.followed, to, "follow this", sub, { if (it == Outcome.DONE) app.tell(if (to) "You’ll hear about new replies" else "No longer followed") }) { one.followed = it }
+    }
+
+    fun hide(id: String, to: Boolean) { val one = of(id); post(one, "hidePost", one.hidden, to, "hide this post") { one.hidden = it } }
+    fun adult(id: String) { val one = of(id); post(one, "adultPost", one.nsfw, !one.nsfw, "change this post") { one.nsfw = it } }
+    fun spoiler(id: String) { val one = of(id); post(one, "spoilerPost", one.spoiler, !one.spoiler, "change this post") { one.spoiler = it } }
+
+    /** Reddit does not say how reply notifications stand, so both ways are offered. */
+    fun replies(id: String, sub: String, on: Boolean) = app.member("change this") {
+        live.actions.wish("replies $id", !on, on, {}, {}, { live.actions.turn(ask(if (id.startsWith("t3_")) "repliesPost" else "repliesComment", id, it, "sub" to sub)) },
+                { if (it == Outcome.DONE) app.tell(if (on) "Reply notifications are on" else "Reply notifications are off") }) { ended, _ -> settle(ended, "change this") {} }
+    }
+
+    private fun <T : Any> tie(tie: Tie, kind: String, id: String, from: T, to: T, word: String, done: (Outcome) -> Unit = {}, show: (T) -> Unit) = app.member(word) {
+        live.actions.wish("$kind ${tie.name}", from, to, { tie.waiting += if (it) 1 else -1; tie.at = System.currentTimeMillis() }, show,
+            { live.actions.turn(ask(kind, id, it, "name" to tie.name)) }, done) { ended, last -> settle(ended, word) { show(last) } }
+    }
+
+    fun join(name: String, id: String) {
+        val tie = community(name)
+        tie(tie, "join", id, tie.joined, !tie.joined, if (tie.joined) "leave r/$name" else "join r/$name", { if (it == Outcome.DONE) live.mine.stale() }) { tie.joined = it; if (!it) tie.favorite = false }
+    }
+    fun favorite(name: String, id: String) { val tie = community(name); tie(tie, "favorite", id, tie.favorite, !tie.favorite, "change favorites", { if (it == Outcome.DONE) live.mine.stale() }) { tie.favorite = it } }
+    fun mute(name: String, id: String) { val tie = community(name); tie(tie, "mute", id, tie.muted, !tie.muted, "mute r/$name", { if (it == Outcome.DONE) app.tell(if (tie.muted) "r/$name is muted" else "r/$name is no longer muted") }) { tie.muted = it } }
+    fun level(name: String, id: String, to: String) { val tie = community(name); tie(tie, "level", id, tie.level, to, "change notifications") { tie.level = it } }
+    fun friend(name: String, id: String) { val tie = person(name); tie(tie, "follow", id, tie.joined, !tie.joined, "follow u/$name") { tie.joined = it } }
+    fun block(name: String, id: String) {
+        val tie = person(name)
+        val to = !tie.blocked
+        fun go() = tie(tie, "block", id, tie.blocked, to, if (to) "block u/$name" else "unblock u/$name", { if (it == Outcome.DONE) app.tell(if (to) "u/$name is blocked" else "u/$name is no longer blocked") }) { tie.blocked = it }
+        if (to) app.ask("Block u/$name?", "They won’t be able to see your posts or comments, and you won’t see theirs.", "Block") { go() } else go()
+    }
+
+    fun delete(id: String, sub: String) = app.member("delete this") {
+        val one = of(id)
+        app.scope.launch {
+            one.waiting++
+            val ended = live.actions.press("send", JSONObject().put("kind", if (id.startsWith("t3_")) "deletePost" else "deleteComment").put("id", id).put("sub", sub))
+            one.waiting--
+            if (ended.outcome == Outcome.DONE) { one.gone = true; app.tell("Deleted"); (app.visits.top as? ThreadScreen)?.let { if (it.id == id) app.leave() } }
+            else settle(ended, "delete this") {}
+        }
+    }
+}

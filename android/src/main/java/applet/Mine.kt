@@ -1,0 +1,142 @@
+package applet
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.dp
+import computer.nirvana.moksha.client.ClientFailure
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** The communities and custom feeds of the person who is signed in. The menus and the composer read them from here. */
+@Stable
+class Mine(private val live: Live) {
+    var communities by mutableStateOf<List<Community>>(emptyList())
+        private set
+    var custom by mutableStateOf<List<Custom>>(emptyList())
+        private set
+    var loaded by mutableStateOf(false)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+    private var job: Job? = null
+
+    fun start() { if (!loaded) stale() }
+    /** Something changed, so the list is read again. */
+    fun stale() { job?.cancel(); job = live.scope.launch { refresh() } }
+
+    suspend fun refresh(): Boolean {
+        val answer = live.reader.read("mine")
+        failed = !answer.good
+        if (failed) return false
+        live.marks.take(answer.rows)
+        communities = answer.rows.filterIsInstance<Community>().sortedBy { it.name.lowercase() }
+        custom = answer.rows.filterIsInstance<Custom>()
+        loaded = true
+        return true
+    }
+
+    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); loaded = false; failed = false }
+}
+
+/** How many messages wait. Reddit is asked at most once a minute, and only when the reader comes by. */
+@Stable
+class Unread(private val live: Live) {
+    var count by mutableIntStateOf(0)
+        private set
+    private var at = 0L
+
+    fun look() {
+        val now = System.currentTimeMillis()
+        if (live.account.phase != Phase.READY || now - at < 60_000) return
+        at = now
+        live.scope.launch { live.reader.read("messages", "at" to "/message/unread.json").let { if (it.good) count = it.rows.size else at = 0 } }
+    }
+
+    fun clear() { at = 0; count = 0 }
+}
+
+/** The last searches of one account, kept on this phone. */
+@Stable
+class Recents(private val live: Live) {
+    var words by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    fun start() {
+        val owner = live.account.self?.id ?: return
+        live.scope.launch {
+            val kept = try { live.session.get(COLLECTION, ownerKey(owner), Json)?.value } catch (_: ClientFailure) { null }
+            if (words.isEmpty() && live.account.self?.id == owner) words = kept?.optJSONArray("words").words()
+        }
+    }
+
+    fun add(text: String) = keep((listOf(text) + words.filter { !it.equals(text, true) }).take(20))
+    fun drop(text: String) = keep(words - text)
+    fun wipe() = keep(emptyList())
+    fun clear() { words = emptyList() }
+
+    private fun keep(next: List<String>) {
+        words = next
+        val owner = live.account.self?.id ?: return
+        live.scope.launch {
+            try { live.session.put(COLLECTION, ownerKey(owner), JSONObject().put("words", JSONArray(next)), live.session.get(COLLECTION, ownerKey(owner), Json)?.revision, Json) } catch (_: ClientFailure) { }
+        }
+    }
+
+    private companion object { const val COLLECTION = "recents" }
+}
+
+/** All communities the reader has joined, with the starred ones first. */
+class MineScreen : Screen {
+    override val key = "mine"
+    override val address = "/best/communities/1/"
+    private var filter by mutableStateOf("")
+    private val state = LazyListState()
+
+    @Composable
+    override fun Draw(app: App, live: Live) {
+        val mine = live.mine
+        LaunchedEffect(Unit) { mine.start() }
+        val scope = rememberCoroutineScope()
+        val pull = remember { Pull(scope) { if (!mine.refresh()) app.tell("Couldn’t refresh. Check the connection.") } }
+        val found = mine.communities.filter { it.name.contains(filter.trim(), true) }
+        val (starred, others) = found.partition { live.marks.community(it.name).favorite }
+        Column(Modifier.fillMaxSize().imePadding()) {
+            TopBar(app, "Your communities")
+            Box(Modifier.background(colors.card).padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) { Field(filter, { filter = it }, "Find a community", one = true, glyph = Icons.Search, capitals = false) }
+            Divider()
+            Box(Modifier.weight(1f).nestedScroll(pull)) {
+                LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(bottom = BarHeight + 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), horizontalAlignment = Alignment.CenterHorizontally) {
+                    @Composable fun wide(content: @Composable () -> Unit) = Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { content() }
+                    if (starred.isNotEmpty()) item("head:star") { wide { Head("Favorites") } }
+                    items(starred, { it.id }) { wide { CommunityRow(app, live, it, star = true) } }
+                    if (mine.custom.isNotEmpty() && filter.isBlank()) {
+                        item("head:custom") { wide { Head("Custom feeds") } }
+                        items(mine.custom, { it.id }) { wide { RowView(app, live, it) } }
+                    }
+                    if (others.isNotEmpty()) item("head:all") { wide { Head("Communities") } }
+                    items(others, { it.id }) { wide { CommunityRow(app, live, it, star = true) } }
+                    item("foot") {
+                        when {
+                            mine.failed && !mine.loaded -> Blank("Couldn’t load your communities", "Check the connection, then try again.", action = "Try again") { mine.stale() }
+                            !mine.loaded -> Bones(pictures = false)
+                            mine.communities.isEmpty() -> Blank("No communities yet", "Join one and it shows up here.", action = "Discover communities") { app.choose(Tab.DISCOVER) }
+                            found.isEmpty() -> Blank("No community matches", "")
+                        }
+                    }
+                }
+                PullRing(pull, 0.dp)
+            }
+        }
+    }
+
+    override suspend fun top(app: App) = state.toTop()
+}

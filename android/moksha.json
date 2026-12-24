@@ -3,35 +3,29 @@
   "revision": "1",
   "target": "kotlin",
   "entry": "MainActivity",
-  "origins": [
-    "https://www.reddit.com"
-  ],
+  "origins": ["https://www.reddit.com"],
   "contexts": [
-    {
-      "id": "main",
-      "startUrl": "https://www.reddit.com/",
-      "lazy": false
-    }
+    { "id": "main", "startUrl": "https://www.reddit.com/", "lazy": false },
+    { "id": "action", "startUrl": "https://www.reddit.com/", "lazy": true }
   ],
-  "routes": [
-    "home"
-  ],
+  "routes": ["home"],
   "pageModule": "reader.js",
-  "capabilities": [
-    "diagnostics"
-  ],
+  "capabilities": ["storage", "files", "media", "diagnostics"],
   "feeds": {
-    "page": {
-      "context": "main",
-      "fields": {
-        "title": "string",
-        "body": "string",
-        "link": "string",
-        "linkLabel": "string"
-      }
-    }
+    "session": { "context": "main" },
+    "visit": { "context": "action" },
+    "self": { "context": "main", "cache": "private", "accountReader": "account" },
+    "list": { "context": "main", "cache": "private", "accountReader": "account" },
+    "guest": { "context": "main" },
+    "stage": { "context": "main", "cache": "private", "accountReader": "account" },
+    "desk": { "context": "action", "cache": "private", "accountReader": "account" }
   },
-  "commands": {},
+  "commands": {
+    "turn": { "context": "main", "actionClass": "toggle", "accountReader": "account", "evidenceReader": "writeEvidence" },
+    "send": { "context": "main", "actionClass": "once", "accountReader": "account", "evidenceReader": "writeEvidence" },
+    "post": { "context": "action", "actionClass": "once", "accountReader": "account", "evidenceReader": "writeEvidence" },
+    "attach": { "context": "action", "actionClass": "once", "accountReader": "account", "evidenceReader": "writeEvidence" }
+  },
   "services": [],
   "classification": "memory"
 }

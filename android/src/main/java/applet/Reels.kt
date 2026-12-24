@@ -1,0 +1,66 @@
+package applet
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+
+val LocalReels = staticCompositionLocalOf<Reels?> { null }
+/** The page is the one on top, so its videos may play. */
+val LocalFront = staticCompositionLocalOf { true }
+
+/** Which video of a list is in view. One plays at a time: the one that shows most, once the list has rested on it. */
+class Reels {
+    private val boxes = HashMap<String, LayoutCoordinates>()
+    private var count by mutableIntStateOf(0)
+
+    fun place(id: String, at: LayoutCoordinates) { if (boxes.put(id, at) == null) count++ }
+    fun gone(id: String) { if (boxes.remove(id) != null) count-- }
+
+    private fun share(id: String): Float = boxes[id]?.takeIf { it.isAttached && it.size.height > 0 }?.let { it.boundsInWindow().height / it.size.height } ?: 0f
+
+    @Composable
+    fun Watch(app: App, state: LazyListState) {
+        val front = LocalFront.current
+        LaunchedEffect(front, state, app.appearance.autoplay) {
+            if (!front || !app.appearance.autoplay) return@LaunchedEffect
+            snapshotFlow { listOf(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, count, app.playback.held, app.away, app.sheet != null) }.collectLatest {
+                val playback = app.playback
+                if (playback.held || app.away) return@collectLatest
+                if (playback.current in boxes && share(playback.current) < .4f) playback.stop()
+                delay(250)
+                if (app.sheet != null) return@collectLatest
+                val best = boxes.keys.maxByOrNull(::share) ?: return@collectLatest
+                if (share(best) >= .65f && best != playback.current && share(playback.current) < .65f) playback.want(best)
+            }
+        }
+    }
+}
+
+/** Tells the list where a video is. */
+@Composable
+fun Modifier.reel(id: String): Modifier {
+    val reels = LocalReels.current ?: return this
+    DisposableEffect(id) { onDispose { reels.gone(id) } }
+    return onGloballyPositioned { reels.place(id, it) }
+}
+
+@Composable
+fun PlayMark(modifier: Modifier = Modifier) =
+    Box(modifier.size(56.dp).background(Color.Black.copy(alpha = .6f), CircleShape), Alignment.Center) { Icon(Icons.Play, Color.White, size = 26.dp) }
+
+fun clock(seconds: Int): String = if (seconds >= 3600) String.format(java.util.Locale.US, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    else String.format(java.util.Locale.US, "%d:%02d", seconds / 60, seconds % 60)
+
+/** The file that plays: the largest one the phone's screen can use, or the stream when there is no file. */
+val Video.file: String get() = (cuts.filter { minOf(it.width, it.height) <= 720 }.maxByOrNull { it.width.toLong() * it.height } ?: cuts.minByOrNull { it.width })?.url ?: source

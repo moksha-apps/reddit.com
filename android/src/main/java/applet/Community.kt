@@ -1,0 +1,167 @@
+package applet
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+/** The part of time a list of the best posts covers. */
+enum class Span(val label: String) { HOUR("Past hour"), DAY("Today"), WEEK("This week"), MONTH("This month"), YEAR("This year"), ALL("All time") }
+
+/** One community: what it is, and its posts. */
+class CommunityScreen(val name: String) : Screen {
+    override val key = "r/${name.lowercase()}"
+    override val address = "/r/$name/"
+    private var about by mutableStateOf<About?>(null)
+    /** Why Reddit does not open it: 403 for a private one and 404 for one that is not there. */
+    private var gate by mutableIntStateOf(0)
+    private var sort by mutableStateOf(Sort.BEST)
+    private var span by mutableStateOf(Span.DAY)
+    private val lists = HashMap<String, Pair<Listing, LazyListState>>()
+
+    private fun held(live: Live): Pair<Listing, LazyListState> {
+        val at = Site.community(name, sort.name.lowercase(), if (sort == Sort.TOP) span.name else "")
+        return lists.getOrPut(at) { Listing(live, "posts", at) to LazyListState() }
+    }
+
+    private suspend fun read(live: Live) {
+        val answer = live.reader.read("community", "name" to name)
+        (answer.rows.firstOrNull() as? About)?.let { live.marks.take(listOf(it)); about = it; gate = 0 }
+        if (answer.status == "gate") gate = answer.code
+    }
+
+    @Composable
+    override fun Draw(app: App, live: Live) {
+        LaunchedEffect(Unit) { if (about == null) live.scope.launch { read(live) } }
+        val (listing, state) = held(live)
+        Framed(app, {
+            Crown(app, "r/${about?.name ?: name}") {
+                Tap(Icons.Search, "Search in r/$name", tint = colors.quiet) { app.open(SearchScreen("", name)) }
+                about?.let { found -> Tap(Icons.Dots, "More options", tint = colors.quiet) { app.show { Menu(app, live, found) } } }
+            }
+        }) {
+            if (gate != 0) Blank(if (gate == 404) "There is no r/$name" else "r/$name is private", if (gate == 404) "It may have been banned or renamed." else "Only approved members can see it, or Reddit asks you to confirm something first.",
+                Modifier.padding(top = topInset()), "Open on Reddit") { app.reveal(address, "r/$name") }
+            else Rows(app, live, listing, state, topInset(), empty = "No posts here" to "Nobody has posted in this community yet.", inside = name, refresh = { live.scope.launch { read(live) } }, header = {
+                item("about", "about") { Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { Top(app, live) } }
+                item("sort", "sort") { Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { Order(app) } }
+            })
+        }
+    }
+
+    @Composable
+    private fun Top(app: App, live: Live) {
+        val about = about
+        val tie = live.marks.community(name)
+        Column(Modifier.fillMaxWidth().background(colors.card)) {
+            if (about != null && about.banner.isNotEmpty()) Picture(about.banner, with(LocalDensity.current) { 720.dp.roundToPx() }, Modifier.fillMaxWidth().height(96.dp))
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(about?.icon.orEmpty(), 52.dp, Modifier.padding(end = 12.dp), name)
+                Column(Modifier.weight(1f)) {
+                    Label(about?.name?.let { "r/$it" } ?: "r/$name", Modifier.semantics { heading() }, 20, colors.strong, FontWeight.Bold, 1)
+                    if (about != null) Label("${short(about.members)} members" + (if (about.nsfw) " · NSFW" else "") + if (about.type != "public") " · ${about.type}" else "", size = 13, color = colors.quiet, lines = 1)
+                }
+                if (about != null) {
+                    if (tie.joined) Tap(if (tie.level == "OFF" || tie.level.isEmpty()) Icons.Bell else Icons.BellFill, "Notifications", tint = colors.quiet) { app.show { Levels(app, live, about) } }
+                    Pill(if (tie.joined) "Joined" else "Join", quiet = tie.joined) {
+                        if (tie.joined && about.type != "public") app.ask("Leave r/$name?", "You may need to be approved again to come back.", "Leave") { live.marks.join(name, about.id) } else live.marks.join(name, about.id)
+                    }
+                }
+            }
+            if (about != null && about.text.isNotEmpty()) Label(about.text, Modifier.clickable(role = Role.Button, onClickLabel = "About this community") { app.open(AboutScreen(name)) }.padding(horizontal = 16.dp, vertical = 10.dp), 14, colors.text, lines = 3, height = 20f)
+            else Spacer(Modifier.height(12.dp))
+            if (about?.banned == true) Label("You are banned from this community", Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), 14, colors.danger)
+            if (about?.quarantine == true) Label("Reddit has quarantined this community", Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), 14, colors.danger)
+        }
+    }
+
+    @Composable
+    private fun Order(app: App) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Chip(sort.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Sort.entries) SheetChoice(one.label, one == sort) { sort = one; app.hide() } } }
+        if (sort == Sort.TOP) Chip(span.label, glyph = Icons.Clock, more = true) { app.show { SheetTitle("Top posts from"); for (one in Span.entries) SheetChoice(one.label, one == span) { span = one; app.hide() } } }
+        Spacer(Modifier.weight(1f))
+        Chip("About", glyph = Icons.Info) { app.open(AboutScreen(name)) }
+    }
+
+    @Composable
+    private fun Levels(app: App, live: Live, about: About) {
+        SheetTitle("Notifications from r/$name")
+        val now = live.marks.community(name).level
+        for ((level, label) in listOf("FREQUENT" to "All new posts", "LOW" to "Popular posts", "OFF" to "Off")) SheetChoice(label, now == level) { app.hide(); live.marks.level(name, about.id, level) }
+    }
+
+    @Composable
+    private fun Menu(app: App, live: Live, about: About) {
+        val tie = live.marks.community(name)
+        fun act(run: () -> Unit) { app.hide(); run() }
+        SheetRow("Create a post", Icons.Plus) { act { app.member("post") { app.open(ComposeScreen(name)) } } }
+        if (tie.joined) SheetRow(if (tie.favorite) "Remove from favorites" else "Add to favorites", if (tie.favorite) Icons.StarFill else Icons.Star) { act { live.marks.favorite(name, about.id) } }
+        SheetRow("About this community", Icons.Info) { app.open(AboutScreen(name)) }
+        SheetRow("Share", Icons.Share) { act { app.share(address) } }
+        SheetRow("Copy link", Icons.Copy) { act { app.copy(Site.ORIGIN + address, "Link") } }
+        SheetRow("Add to a custom feed on Reddit", Icons.Folder) { app.reveal(address, "r/$name") }
+        SheetRow("Message the moderators", Icons.Mail) { app.reveal("/message/compose/?to=r/$name", "Message the moderators") }
+        if (about.moderator) SheetRow("Moderate on Reddit", Icons.Lock) { app.reveal("/mod/$name/queue/", "Moderate r/$name") }
+        SheetRow("Open on Reddit", Icons.Globe) { app.reveal(address, "r/$name") }
+        SheetRow(if (tie.muted) "Unmute r/$name" else "Mute r/$name", Icons.EyeOff, colors.danger) {
+            if (tie.muted) act { live.marks.mute(name, about.id) }
+            else app.ask("Mute r/$name?", "Its posts will no longer show up in your feeds.", "Mute") { live.marks.mute(name, about.id) }
+        }
+    }
+
+    override suspend fun top(app: App) { app.live?.let { held(it).second.toTop() } }
+}
+
+/** What a community is about, its rules and who looks after it. */
+class AboutScreen(private val name: String) : Screen {
+    override val key = "about:${name.lowercase()}"
+    override val address = "/r/$name/about/"
+    private var listing: Listing? = null
+    private val state = LazyListState()
+
+    @Composable
+    override fun Draw(app: App, live: Live) {
+        val listing = remember {
+            listing ?: Listing(live, "about", "", "name" to name, arrange = { rows ->
+                val rules = rows.filterIsInstance<Rule>()
+                val people = rows.filterIsInstance<Person>()
+                rows.filterIsInstance<Body>() + (if (rules.isEmpty()) emptyList() else listOf(Heading("heading:rules", "Rules")) + rules) + if (people.isEmpty()) emptyList() else listOf(Heading("heading:team", "Moderators")) + people
+            }).also { this.listing = it }
+        }
+        Framed(app, { Crown(app, "About r/$name") { Tap(Icons.Globe, "Open on Reddit", tint = colors.quiet) { app.reveal("/r/$name/", "r/$name") } } }) {
+            Rows(app, live, listing, state, topInset(), empty = "Nothing to read here" to "This community has not described itself.")
+        }
+    }
+
+    override suspend fun top(app: App) = state.toTop()
+}
+
+/** A person's own collection of communities, as one list. */
+class CustomScreen(private val path: String, private val name: String) : Screen {
+    override val key = "custom:$path"
+    override val address = path
+    private var sort by mutableStateOf(Sort.BEST)
+    private val lists = HashMap<Sort, Pair<Listing, LazyListState>>()
+    private fun held(live: Live) = lists.getOrPut(sort) { Listing(live, "posts", if (sort == Sort.BEST) path else "${path.trimEnd('/')}/${sort.name.lowercase()}/") to LazyListState() }
+
+    @Composable
+    override fun Draw(app: App, live: Live) {
+        val (listing, state) = held(live)
+        Framed(app, {
+            Crown(app, name) {
+                Chip(sort.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Sort.entries) SheetChoice(one.label, one == sort) { sort = one; app.hide() } } }
+                Tap(Icons.Globe, "Edit on Reddit", tint = colors.quiet) { app.reveal(path, name) }
+            }
+        }) { Rows(app, live, listing, state, topInset(), empty = "No posts here" to "Add communities to this feed on Reddit.") }
+    }
+
+    override suspend fun top(app: App) { app.live?.let { held(it).second.toTop() } }
+}

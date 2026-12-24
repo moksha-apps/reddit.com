@@ -1,0 +1,94 @@
+package applet
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+/** Everything on screen: the open pages, the bars and what floats over them. */
+@Composable
+fun Shell(app: App, reconnect: () -> Unit) {
+    app.bars.travel = with(LocalDensity.current) { (BarHeight + TabsHeight).toPx() }
+    val live = app.live
+    Box(Modifier.fillMaxSize().background(colors.page)) {
+        when {
+            app.ended -> Blank("Reddit was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", reconnect)
+            live == null || live.account.phase == Phase.STARTING -> Opening()
+            live.account.phase == Phase.SIGN_IN -> { SignIn(app, live); AskHost(app) }
+            live.account.phase == Phase.STUCK -> Column(Modifier.align(Alignment.Center)) {
+                Blank("Couldn’t reach Reddit", "Check the connection, then try again.", action = "Try again") { live.account.retry() }
+                Pill("Open Reddit", Modifier.padding(start = 32.dp), quiet = true, height = 44.dp) { app.signIn() }
+            }
+            else -> Pages(app, live)
+        }
+        ToastHost(app)
+    }
+}
+
+@Composable
+private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth >= 720.dp
+    key(live.account.self?.id) {
+        val visits = app.visits
+        val leaving = visits.leaving
+        val bare = visits.top.bare
+        // The page below stays composed, so Back shows it at once.
+        val pages = visits.stack.takeLast(if (leaving == null) 2 else 1) + listOfNotNull(leaving)
+        Row(Modifier.fillMaxSize()) {
+            if (wide && !bare) BottomBar(app, live, Modifier, rail = true)
+            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().nestedScroll(app.bars)) {
+                pages.forEachIndexed { index, page ->
+                    key(page) {
+                        val upper = index == pages.lastIndex && pages.size > 1
+                        val under = index < pages.lastIndex
+                        // Covered, it cannot be reached. It is still drawn when the page above lets it through.
+                        val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
+                        Box(Modifier.fillMaxSize().graphicsLayer {
+                            if (upper && page.clear) alpha = visits.cover.value
+                            else if (upper && page.rises) translationY = (1f - visits.cover.value) * size.height
+                            else if (upper) translationX = (1f - visits.cover.value) * size.width
+                            else if (under && !pages.last().rises && !pages.last().clear) translationX = -visits.cover.value * size.width * .2f
+                        }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier).then(if (page.clear) Modifier else Modifier.background(colors.page))
+                            .pointerInput(Unit) { detectTapGestures { } }) { CompositionLocalProvider(LocalFront provides (page === visits.top)) { page.Draw(app, live) } }
+                    }
+                }
+            }
+        }
+        if (!bare && !wide) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+            BottomBar(app, live, Modifier.graphicsLayer { translationY = app.bars.level * size.height })
+        }
+        SheetHost(app)
+        AskHost(app)
+        if (app.opening) Box(Modifier.fillMaxSize().background(colors.page.copy(alpha = .7f)).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
+        if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.page).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
+    }
+}
+
+/** The first moment, before the session answers. It already looks like Home. */
+@Composable
+private fun Opening() = Column(Modifier.statusBarsPadding()) {
+    Box(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 16.dp), Alignment.CenterStart) { Label("Home", size = 20, color = colors.strong, weight = FontWeight.Bold) }
+    Bones()
+}
+
+@Composable
+private fun SignIn(app: App, live: Live) = Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp), Arrangement.Center) {
+    Label("Reddit", Modifier.semantics { heading() }, 40, colors.strong, FontWeight.ExtraBold, height = 48f)
+    Label("Your communities, their posts and the conversations under them.", Modifier.padding(top = 8.dp, bottom = 40.dp), 18, colors.text, height = 26f)
+    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(50)).background(colors.strong).clickable(role = Role.Button) { app.signIn() }, Alignment.Center) {
+        Label("Sign in", size = 17, color = colors.onStrong, weight = FontWeight.Bold)
+    }
+    Pill("Browse without an account", Modifier.padding(top = 4.dp).fillMaxWidth(), quiet = true, height = 52.dp, wide = true) { live.account.browse() }
+    Label("You sign in on Reddit’s own website. This app never sees your password.", Modifier.padding(top = 16.dp), 14, colors.quiet)
+}

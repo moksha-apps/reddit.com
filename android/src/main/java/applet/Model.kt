@@ -1,0 +1,150 @@
+package applet
+
+import androidx.compose.runtime.Immutable
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** One thing a list can show, as the page module describes it. */
+sealed interface Row { val id: String }
+
+/** A picture in the sizes Reddit offers. Its addresses are signed, so no other size can be asked for. */
+@Immutable
+data class Still(val url: String, val small: String, val full: String, val width: Int, val height: Int, val text: String = "", val link: String = "") {
+    val ratio get() = if (width > 0 && height > 0) width.toFloat() / height else 0f
+}
+
+@Immutable
+data class Cut(val url: String, val width: Int, val height: Int)
+
+sealed interface Media
+@Immutable data class Video(val poster: String, val cuts: List<Cut>, val source: String, val captions: String, val ratio: Float, val seconds: Int, val silent: Boolean) : Media
+@Immutable data class Stills(val items: List<Still>) : Media
+@Immutable data class Preview(val items: List<Still>, val from: String) : Media
+
+@Immutable data class Option(val id: String, val text: String, val votes: Long, val chosen: Boolean)
+@Immutable data class Poll(val open: Boolean, val options: List<Option>, val total: Long, val ends: Long)
+@Immutable data class Cross(val path: String, val sub: String, val title: String, val still: Still?, val text: String)
+
+@Immutable
+data class Post(
+    override val id: String, val type: String, val title: String, val path: String, val url: String,
+    val author: String, val authorId: String, val gone: Boolean, val sub: String, val subName: String, val subId: String, val icon: String,
+    val score: Long, val hidden: Boolean, val comments: Long, val awards: Int, val ratio: Float, val at: Long, val domain: String, val flair: String,
+    val nsfw: Boolean, val spoiler: Boolean, val locked: Boolean, val pinned: Boolean, val archived: Boolean, val removed: String,
+    val vote: Int, val saved: Boolean, val followed: Boolean, val crosspostable: Boolean,
+    val text: String, val body: List<Block>?, val cut: Boolean, val media: Media?, val poll: Poll?, val cross: Cross?,
+) : Row {
+    /** The post is on someone's own page and not in a community. */
+    val personal get() = subName.startsWith("u/")
+}
+
+/** A comment on its own, with the thread it belongs to. */
+@Immutable
+data class Said(override val id: String, val path: String, val title: String, val post: String, val sub: String, val icon: String,
+                val author: String, val at: Long, val score: Long, val vote: Int, val text: String) : Row
+
+/** A post as search shows it. */
+@Immutable
+data class Found(override val id: String, val path: String, val title: String, val sub: String, val subName: String, val icon: String, val at: Long,
+                 val score: Long, val comments: Long, val image: String, val ratio: Float, val nsfw: Boolean, val spoiler: Boolean) : Row
+
+/** A row of a thread. Rows come in reading order, and [depth] says what belongs under what. */
+sealed interface Branch : Row { val parent: String; val depth: Int }
+
+@Immutable
+data class Remark(override val id: String, override val parent: String, val post: String, val author: String, val avatar: String, val at: Long,
+                  val edited: Boolean, val score: Long, val hidden: Boolean, override val depth: Int, val vote: Int, val op: Boolean, val mod: Boolean,
+                  val admin: Boolean, val pinned: Boolean, val locked: Boolean, val flair: String, val path: String, val saved: Boolean, val folded: Boolean,
+                  val gone: Boolean, val body: List<Block>, val cut: Boolean) : Branch
+
+/** More replies wait here. The page takes them with the form it gave. */
+@Immutable data class More(override val id: String, override val parent: String, override val depth: Int, val at: String, val form: String, val count: Int) : Branch
+/** The thread goes on at its own address. */
+@Immutable data class Deeper(override val id: String, override val parent: String, override val depth: Int, val path: String) : Branch
+
+@Immutable
+data class About(override val id: String, val name: String, val title: String, val text: String, val members: Long, val at: Long, val icon: String, val banner: String,
+                 val type: String, val nsfw: Boolean, val quarantine: Boolean, val joined: Boolean, val favorite: Boolean, val muted: Boolean, val level: String,
+                 val banned: Boolean, val moderator: Boolean, val closed: Boolean, val note: String, val wiki: Boolean) : Row
+@Immutable data class Body(override val id: String, val body: List<Block>) : Row
+@Immutable data class Rule(override val id: String, val title: String, val body: List<Block>) : Row
+@Immutable data class Person(override val id: String, val name: String, val icon: String, val karma: Long) : Row
+@Immutable data class Community(override val id: String, val name: String, val icon: String, val text: String, val weekly: Long, val joined: Boolean, val favorite: Boolean, val muted: Boolean) : Row
+@Immutable data class Custom(override val id: String, val name: String, val path: String, val icon: String) : Row
+@Immutable data class Topic(override val id: String, val name: String, val path: String) : Row
+@Immutable data class Heading(override val id: String, val title: String) : Row
+@Immutable
+data class Profile(override val id: String, val name: String, val title: String, val text: String, val at: Long, val icon: String, val banner: String, val karma: Long,
+                   val posts: Long, val comments: Long, val followers: Long, val followed: Boolean, val blocked: Boolean, val chats: Boolean, val follows: Boolean,
+                   val admin: Boolean, val nsfw: Boolean) : Row
+@Immutable data class Trophy(override val id: String, val name: String, val icon: String, val text: String) : Row
+@Immutable data class Notice(override val id: String, val path: String, val icon: String, val title: String, val text: String, val at: Long, val fresh: Boolean) : Row
+@Immutable data class Message(override val id: String, val title: String, val author: String, val sub: String, val at: Long, val fresh: Boolean, val path: String, val body: List<Block>, val reply: Boolean) : Row
+@Immutable data class Flair(override val id: String, val text: String, val color: String, val light: Boolean) : Row
+@Immutable data class Me(override val id: String) : Row
+/** One page of settings. Reddit decides the [fixed] ones itself. */
+class Values(override val id: String, val values: JSONObject, val fixed: Set<String>) : Row
+@Immutable data class Choice(override val id: String, val title: String, val options: List<String>, val chosen: String) : Row
+
+fun JSONObject.text(name: String): String = if (isNull(name)) "" else optString(name)
+fun <T> JSONArray?.each(read: (JSONObject) -> T?): List<T> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it)?.let(read) }
+fun JSONArray?.words(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }
+
+private fun still(from: JSONObject) = Still(from.text("u"), from.text("s"), from.text("full").ifEmpty { from.text("u") }, from.optInt("w"), from.optInt("h"), from.text("text"), from.text("link"))
+
+private fun media(from: JSONObject): Media? {
+    val items = from.optJSONArray("items").each(::still).filter { it.url.isNotEmpty() }
+    return when (from.text("t")) {
+        "video" -> {
+            val (width, height) = from.optDouble("w", .0) to from.optDouble("h", .0)
+            val ratio = from.optDouble("ratio", .0).takeIf { it > 0 } ?: if (width > 0 && height > 0) width / height else 16 / 9.0
+            Video(from.text("poster"), from.optJSONArray("films").each { Cut(it.text("u"), it.optInt("w"), it.optInt("h")) }, from.text("src"), from.text("captions"), ratio.toFloat(), from.optInt("seconds"), from.optBoolean("silent"))
+        }
+        "gallery", "image" -> Stills(items).takeIf { items.isNotEmpty() }
+        "link" -> Preview(items, from.text("from"))
+        else -> null
+    }
+}
+
+/** Turns what the page sent into a row. Run it away from the main thread. A row this version does not know is left out. */
+fun row(json: String): Row? {
+    val o = JSONObject(json)
+    val id = o.text("id")
+    fun s(name: String) = o.text(name)
+    fun n(name: String) = o.optLong(name)
+    fun b(name: String) = o.optBoolean(name)
+    return when (s("k")) {
+        "post" -> Post(id, s("type"), s("title"), s("path"), s("url"), s("author"), s("authorId"), b("gone"), s("sub"), s("subName"), s("subId"), s("icon"),
+            n("score"), b("hidden"), n("comments"), o.optInt("awards"), o.optDouble("ratio", .0).toFloat(), n("at"), s("domain"), s("flair"),
+            b("nsfw"), b("spoiler"), b("locked"), b("pinned"), b("archived"), s("removed"), o.optInt("vote"), b("saved"), b("followed"), b("crosspostable"),
+            s("text"), o.optJSONArray("body")?.let(::blocks), b("cut"), o.optJSONObject("media")?.let(::media),
+            o.optJSONObject("poll")?.let { poll -> Poll(poll.optBoolean("open"), poll.optJSONArray("options").each { Option(it.text("id"), it.text("text"), it.optLong("votes"), it.optBoolean("chosen")) }, poll.optLong("total"), poll.optLong("ends")) },
+            o.optJSONObject("cross")?.let { Cross(it.text("path"), it.text("sub"), it.text("title"), it.optJSONObject("media")?.let(::still), it.text("text")) })
+        "said" -> Said(id, s("path"), s("title"), s("post"), s("sub"), s("icon"), s("author"), n("at"), n("score"), o.optInt("vote"), s("text"))
+        "found" -> Found(id, s("path"), s("title"), s("sub"), s("subName"), s("icon"), n("at"), n("score"), n("comments"), s("image"),
+            if (n("w") > 0 && n("h") > 0) n("w").toFloat() / n("h") else 1f, b("nsfw"), b("spoiler"))
+        "comment" -> Remark(id, s("parent"), s("post"), s("author"), s("avatar"), n("at"), b("edited"), n("score"), b("hidden"), o.optInt("depth"), o.optInt("vote"), b("op"), b("mod"),
+            b("admin"), b("pinned"), b("locked"), s("flair"), s("path"), b("saved"), b("folded"), b("gone"), blocks(o.optJSONArray("body")), b("cut"))
+        "more" -> More(id, s("parent"), o.optInt("depth"), s("at"), o.optJSONObject("form")?.toString() ?: "{}", o.optInt("count"))
+        "deeper" -> Deeper(id, s("parent"), o.optInt("depth"), s("path"))
+        "about" -> About(id, s("name"), s("title"), s("text"), n("members"), n("at"), s("icon"), s("banner"), s("type"), b("nsfw"), b("quarantine"), b("joined"), b("favorite"),
+            b("muted"), s("level"), b("banned"), b("moderator"), b("closed"), s("note"), b("wiki"))
+        "text" -> Body(id, blocks(o.optJSONArray("body")))
+        "rule" -> Rule(id, s("title"), blocks(o.optJSONArray("body")))
+        "person" -> Person(id, s("name"), s("icon"), n("karma"))
+        "community" -> Community(id, s("name"), s("icon"), s("text"), n("weekly"), b("joined"), b("favorite"), b("muted"))
+        "custom" -> Custom(id, s("name"), s("path"), s("icon"))
+        "topic" -> Topic(id, s("name"), s("path"))
+        "heading" -> Heading(id, s("title"))
+        "profile" -> Profile(id, s("name"), s("title"), s("text"), n("at"), s("icon"), s("banner"), n("karma"), n("posts"), n("comments"), n("followers"), b("followed"), b("blocked"),
+            b("chats"), b("follows"), b("admin"), b("nsfw"))
+        "trophy" -> Trophy(id, s("name"), s("icon"), s("text"))
+        "notice" -> Notice(id, s("path"), s("icon"), s("title"), s("text"), n("at"), b("fresh"))
+        "message" -> Message(id, s("title"), s("author"), s("sub"), n("at"), b("fresh"), s("path"), blocks(o.optJSONArray("body")), b("reply"))
+        "flair" -> Flair(id, s("text"), s("color"), b("light"))
+        "me" -> Me(id)
+        "values" -> Values(id, o.optJSONObject("values") ?: JSONObject(), o.optJSONArray("fixed").words().toSet())
+        "choice" -> Choice(id, s("title"), o.optJSONArray("options").words(), s("chosen"))
+        else -> null
+    }
+}

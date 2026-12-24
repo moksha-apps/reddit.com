@@ -6,6 +6,8 @@ import { areas } from "./areas/index.ts";
 const reads = new Map<string, Read>();
 /** One publish may hold 200,000 bytes. Rows past this wait for a second ask. */
 const PUBLISH_MAX = 170_000;
+/** The applet watches 256 rows at a time, and the first says how it went. */
+const ROWS_MAX = 250;
 const HELD_MAX = 6;
 const held = new Map<string, Row[]>();
 let count = 0;
@@ -18,7 +20,7 @@ function publish(feed: FeedHandle, result: Result, done: boolean) {
   let next = result.next ?? "";
   let size = 0;
   let end = 0;
-  while (end < rows.length && (size += JSON.stringify(rows[end]).length * 1.05) < PUBLISH_MAX) end++;
+  while (end < rows.length && end < ROWS_MAX && (size += JSON.stringify(rows[end]).length * 1.05) < PUBLISH_MAX) end++;
   if (end < rows.length && done) {
     const name = `rest:${++count}`;
     held.set(name, [...rows.slice(end), ...(next ? [{ k: "next", id: "next", at: next }] : [])]);
