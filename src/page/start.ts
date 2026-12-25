@@ -64,10 +64,9 @@ export function start(page: PageRuntime) {
     if (person && person.name !== name) page.feed("self").set({ id: person.id, name: name = person.name });
   };
   const batch = readBatch(look, 120, 400);
-  // A new post needs a moment before its parts are there.
-  const rest = readBatch(() => quiet(page.document), 1_000, 3_000);
+  const rest = readBatch(quiet(page.document), 1_000, 3_000);
   const observer = new MutationObserver(() => { batch.schedule(); rest.schedule(); });
   // Reddit's first element already says who is signed in, long before the rest of the page is there.
   observer.observe(page.document, { childList: true, subtree: true, attributes: true, attributeFilter: ["user-logged-in", "logged-in-user-id"] });
-  page.onDocument(look);
+  page.onDocument(() => { look(); rest.schedule(); });
 }
