@@ -43,8 +43,8 @@ function follow(post: Element) {
         else void customElements.whenDefined(at.localName).then(() => check(SOON));
         return;
       }
-      if (!next) break;
       building.observe(inside, { childList: true, subtree: true });
+      if (!next) break;
       const found = inside.querySelector(next);
       if (!found) return;
       at = found;
