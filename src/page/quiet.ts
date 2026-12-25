@@ -1,4 +1,7 @@
 const POSTS = "shreddit-post, shreddit-ad-post";
+const RING = "faceplate-progress";
+const BUTTON = "shreddit-post-share-button";
+const SOON = 200;
 const WAIT = 1_500;
 const TRIES = 4;
 
@@ -18,41 +21,54 @@ function rest(ring: Element) {
   }
 }
 
-/** The ring of a post once it turns, or nothing while the post is still being put together. */
-function ringOf(post: Element) {
-  const button = post.shadowRoot?.querySelector("shreddit-post-share-button");
-  const ring = button?.shadowRoot?.querySelector("faceplate-progress");
-  return ring?.shadowRoot?.getAnimations().length ? ring : null;
+/**
+ * Waits until the post has built its ring, and then keeps the ring at rest while it is hidden. A post builds its button
+ * inside itself, and the button builds its ring the same way, so each of them is watched until the next one is there.
+ */
+function follow(post: Element) {
+  let tries = TRIES;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const building = new MutationObserver(() => check(SOON));
+  const check = (after: number) => { timer ??= setTimeout(step, after); };
+  /** For what no observer reports. */
+  const retry = () => { if (tries-- > 0) check(WAIT); };
+
+  function step() {
+    timer = undefined;
+    let at = post;
+    for (const next of [BUTTON, RING, ""]) {
+      const inside = at.shadowRoot;
+      if (!inside) {
+        if (customElements.get(at.localName)) retry();
+        else void customElements.whenDefined(at.localName).then(() => check(SOON));
+        return;
+      }
+      if (!next) break;
+      building.observe(inside, { childList: true, subtree: true });
+      const found = inside.querySelector(next);
+      if (!found) return;
+      at = found;
+    }
+    if (!at.shadowRoot!.getAnimations().length) return retry();
+    building.disconnect();
+    watch.observe(at, { attributes: true, attributeFilter: ["class"] });
+    rest(at);
+  }
+  step();
 }
 
 /**
  * Reddit starts the loading ring in every post's share button as soon as the post is there, although the ring stays
  * hidden until the button is used. A list of posts then keeps the page drawing for nothing. This pauses each ring
  * while it is hidden. The animation is started by a script, so no style rule can stop it.
- *
- * A post builds its button inside itself, which no observer of the document sees. So a post that is not ready is
- * looked at again a few times.
  */
 export function quiet(document: Document) {
-  const tries = new WeakMap<Element, number>();
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const known = new WeakSet<Element>();
   return function look() {
-    clearTimeout(timer);
-    timer = undefined;
-    let again = false;
     for (const post of document.querySelectorAll(POSTS)) {
-      const tried = tries.get(post) ?? 0;
-      if (tried >= TRIES) continue;
-      const ring = ringOf(post);
-      if (ring) {
-        tries.set(post, TRIES);
-        watch.observe(ring, { attributes: true, attributeFilter: ["class"] });
-        rest(ring);
-      } else {
-        tries.set(post, tried + 1);
-        again = true;
-      }
+      if (known.has(post)) continue;
+      known.add(post);
+      follow(post);
     }
-    if (again) timer = setTimeout(look, WAIT);
   };
 }
