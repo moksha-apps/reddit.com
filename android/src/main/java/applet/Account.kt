@@ -39,11 +39,16 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     private var count = 0L
     private val proving = Mutex()
 
-    /** The page that holds the proof is in front, where nothing can be proven until the reader comes back. */
+    /** Reddit itself is in front, where nothing can be proven until the reader comes back. */
     var visiting = false
     /** Reddit's page says that someone is signed in. */
     private var here = false
     private var slow: Job? = null
+    private var late: Job? = null
+    /** The reader was on Reddit itself, and may have changed the account there. The page would still show the last one. */
+    private var doubt = false
+    private var asks = 0L
+    private var said: Deferred<String?>? = null
 
     fun start() {
         // This watch says nothing about the person. While it is open the host also reports moves the website makes.
@@ -76,9 +81,24 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         current.value = 0
     }
 
+    /** Reddit itself is opened. Nothing private comes back before Reddit has said who is signed in. */
+    fun doubt() {
+        doubt = true
+        cover()
+    }
+
+    /** The reader closed Reddit. Asking who is signed in needs no proof, so both can happen at once. */
+    fun returned() {
+        if (doubt) said = scope.async { asked() }
+    }
+
     fun lost() {
         current.value = 0
-        if (!visiting && phase == Phase.READY) scope.launch { hold() }
+        if (visiting || phase != Phase.READY) return
+        scope.launch { hold() }
+        // A page that moves is proven again at once. When that takes longer, private rows do not stay in sight.
+        late?.cancel()
+        late = scope.launch { delay(4_000); if (current.value == 0L && phase == Phase.READY && !visiting) covered = true }
     }
 
     /** Proves the account, and tries again for as long as a slow connection gets in the way. */
@@ -102,6 +122,25 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
             if (phase == Phase.READY && !visiting) phase = Phase.STUCK
             return false
         }
+        if (doubt) {
+            val now = said?.await() ?: asked()
+            said = null
+            if (now == null) {
+                if (phase == Phase.READY && !visiting) phase = Phase.STUCK
+                return false
+            }
+            if (now != found.id) {
+                // The page is loaded again and then tells who it is. Until then nobody is.
+                forget()
+                here = false
+                phase = Phase.STARTING
+                covered = false
+                limit()
+                try { session.loadPath(MAIN, "/") } catch (_: ClientFailure) { phase = Phase.STUCK }
+                return false
+            }
+            doubt = false
+        }
         val before = self
         if (before != null && before.id != found.id) forget()
         self = found
@@ -109,6 +148,26 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         covered = false
         current.value = ++count
         before == null || before.id == found.id
+    }
+
+    /** Who Reddit itself says is signed in, or "nobody". Null when it does not answer. */
+    private suspend fun asked(): String? = withTimeoutOrNull(10_000) {
+        val key = JSONObject().put("kind", "me").put("nonce", "doubt ${++asks}").toString()
+        try {
+            session.observe(Query(MAIN, "guest", mapOf("feedKey" to key), "memory", emptyList(), "memory"), Bounds(0, 4)) { JSONObject(it) }.use { watch ->
+                watch.states.mapNotNull { state ->
+                    when (state) {
+                        is FeedState.Rows -> {
+                            val rows = state.items.mapNotNull { it.value.optJSONObject("value") ?: it.value }
+                            // A reply can arrive in pieces, and only the last one is marked complete.
+                            if (state.complete && rows.firstOrNull()?.optBoolean("done") == true) rows.firstOrNull { it.optString("k") == "me" }?.optString("id").orEmpty() else null
+                        }
+                        is FeedState.Failed, FeedState.Closed -> ""
+                        FeedState.Loading -> null
+                    }
+                }.first().ifEmpty { null }
+            }
+        } catch (_: ClientFailure) { null }
     }
 
     private suspend fun read(): Self? = withTimeoutOrNull(2_000) {

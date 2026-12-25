@@ -124,15 +124,18 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         var at by remember { mutableStateOf(0 to 0) }
         DisposableEffect(Unit) {
             playback.held = true
-            playback.want(id)
+            playback.want(id, rests = true)
             if (playback.muted && !video.silent) playback.sound()
             onDispose { playback.held = false; if (!playback.muted) playback.sound() }
         }
+        // Leaving the applet or looking at Reddit itself lets go of the video.
+        val here = app.front && !app.away && app.live?.account?.covered != true
+        LaunchedEffect(here) { if (here && playback.failed != id) playback.want(id, rests = true) }
         LaunchedEffect(video) { words = captions(app.images.bytes(video.captions)) }
         LaunchedEffect(Unit) { while (true) { at = playback.at(); delay(200) } }
         LaunchedEffect(chrome, playback.paused) { if (chrome && !playback.paused) { delay(3_500); chrome = false } }
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { chrome = !chrome }) }, Alignment.Center) {
-            if (playback.current == id) Reel(playback, id, video.file, Modifier.fillMaxSize(), fit = true)
+            if (playback.current == id) Reel(playback, id, video.file, Modifier.fillMaxSize(), fit = true, spare = video.source)
             if (!playback.drawn) { Picture(video.poster, 1080, Modifier.fillMaxSize(), back = Color.Transparent, fit = true); if (playback.failed != id) Ring() }
             if (playback.failed == id) Column(horizontalAlignment = Alignment.CenterHorizontally) { Label("This video can’t be played", size = 16, color = Color.White); Spacer(Modifier.height(12.dp)); Pill("Try again") { playback.want(id) } }
             if (reading) words.find { at.first in it.from..it.to }?.let { Label(it.text, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp, start = 24.dp, end = 24.dp).background(Color.Black.copy(alpha = .7f)).padding(6.dp), 16, Color.White) }

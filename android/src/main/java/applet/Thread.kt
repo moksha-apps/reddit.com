@@ -40,6 +40,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private var missing by mutableStateOf(false)
     private var closed by mutableStateOf(false)
     private var job: Job? = null
+    private val branches = mutableSetOf<Job>()
     private val state = LazyListState()
 
     private class Shown(val row: Branch, val under: Int)
@@ -64,6 +65,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
 
     private fun load(live: Live, again: Boolean = false): Job {
         job?.cancel()
+        drop()
         return live.scope.launch {
             loading = true
             failed = false
@@ -99,13 +101,14 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private fun take(app: App, live: Live, more: More) {
         if (taking[more.id] == true) return
         taking[more.id] = true
-        live.scope.launch {
+        val branch = live.scope.launch {
             val answer = live.reader.read("more", "at" to more.at, "form" to JSONObject(more.form))
             taking.remove(more.id)
             if (!answer.good) { app.tell("Couldn’t load more replies"); return@launch }
             Snapshot.withMutableSnapshot {
                 val at = rows.indexOfFirst { it.id == more.id }
-                if (at < 0) return@withMutableSnapshot
+                // Another load may have put a newer row with the same id here.
+                if ((rows.getOrNull(at) as? More)?.at != more.at) return@withMutableSnapshot
                 rows.removeAt(at)
                 val known = rows.mapTo(HashSet()) { it.id }
                 val fresh = answer.rows.filterIsInstance<Branch>().distinctBy { it.id }.map { if (it is More && it.id in known || it is More && it.id == more.id) it.copy(id = "${it.id}:${more.id}") else it }.filter { known.add(it.id) }
@@ -113,7 +116,17 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                 rows.addAll(at, fresh)
             }
         }
+        branches += branch
+        branch.invokeOnCompletion { branches -= branch }
     }
+
+    /** Replies on their way belong to the rows that were there when they were asked for. */
+    private fun drop() {
+        branches.toList().forEach { it.cancel() }
+        taking.clear()
+    }
+
+    override fun close(app: App) { job?.cancel(); drop() }
 
     /** Puts what the reader just wrote under what it answers. */
     fun added(remark: Remark) {
@@ -121,6 +134,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         val depth = if (at < 0) 0 else rows[at].depth + 1
         if (rows.any { it.id == remark.id }) return
         rows.add(at + 1, remark.copy(depth = depth))
+        post = post?.let { it.copy(comments = it.comments + 1) }
         folded.remove(remark.parent)
     }
 
@@ -255,7 +269,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         val gone = row.gone || held.gone
         val menu = { app.show { RemarkSheet(app, live, row, sub) } }
         val fold = { if (shut) folded[row.id] = false else folded[row.id] = true }
-        val reply = { app.member("reply") { app.open(ReplyScreen(row.id, id, row.path, sub, plain(row.body), row.author)) } }
+        val reply = { app.member("reply") { app.open(ReplyScreen(row.id, id, row.path, sub, glance(row.body), row.author)) } }
         Column(Modifier.fillMaxWidth()) {
             if (row.depth == 0) Spacer(Modifier.height(8.dp))
             Swipes(app, { live.marks.vote(row.id, sub, 1) }, reply) {
@@ -271,7 +285,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                         if (row.locked) Icon(Icons.Lock, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Locked")
                         Label(" · ${ago(row.at)}" + (if (row.edited || held.edited != null) " · edited" else "") + if (shut && under > 0) " · $under hidden" else "", size = 13, color = colors.quiet, lines = 1)
                         // A folded comment keeps its first words, so one that Reddit folds itself is not a mystery.
-                        if (shut && !gone) Label(" · " + plain(row.body).take(120).replace('\n', ' '), Modifier.weight(1f), 13, colors.quiet, lines = 1)
+                        if (shut && !gone) Label(" · " + glance(row.body).take(120).replace('\n', ' '), Modifier.weight(1f), 13, colors.quiet, lines = 1)
                     }
                     if (!shut) {
                         if (row.flair.isNotEmpty()) Label(row.flair, Modifier.padding(bottom = 4.dp, end = 16.dp), 12, colors.quiet, lines = 1)
@@ -321,7 +335,7 @@ fun RemarkSheet(app: App, live: Live, row: Remark, sub: String) {
     val own = row.author == live.account.self?.name
     SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { act { live.marks.save(row.id, sub) } }
     if (own) {
-        SheetRow("Edit", Icons.Edit) { act { app.open(EditScreen(row.id, sub, row.body, held.edited)) } }
+        SheetRow("Edit", Icons.Edit) { act { app.open(EditScreen(row.id, sub, row.path, row.body, row.cut, held.edited)) } }
         SheetRow(if (held.replies) "Turn reply notifications off" else "Turn reply notifications on", Icons.Bell) { act { live.marks.replies(row.id, sub) } }
     } else SheetRow(if (held.followed) "Stop following comment" else "Follow comment", Icons.Bell) { act { live.marks.follow(row.id, sub) } }
     SheetRow("Share", Icons.Share) { act { app.share(row.path) } }

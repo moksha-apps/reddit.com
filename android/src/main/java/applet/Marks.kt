@@ -151,31 +151,34 @@ class Marks(private val app: App, private val live: Live) {
         live.actions.wish("folder $key", filed(one, id), to, {}, { filed[key] = it }, { live.actions.turn(ask("folder", id, it, "at" to one.path)) }) { ended, last -> settle(ended, "change ${one.name}") { filed[key] = last } }
     }
 
-    suspend fun makeFolder(name: String, secret: Boolean, with: String): Ended =
-        live.actions.press("send", ask("makeFolder", "new", secret, "with" to with), name).also {
+    suspend fun makeFolder(name: String, secret: Boolean, with: String, sure: Boolean = false): Ended =
+        live.actions.press("send", ask("makeFolder", "new", secret, "with" to with), name, sure = sure).also {
             if (it.outcome == Outcome.DONE && it.result.isNotEmpty()) live.mine.add(Custom(it.result, name, it.result, "", 0, false))
             if (it.outcome != Outcome.FAILED) live.mine.stale()
         }
 
     fun deleteFolder(path: String) = app.member("delete this") {
-        app.scope.launch {
+        live.actions.go {
             val ended = live.actions.press("send", JSONObject().put("kind", "deleteFolder").put("id", path))
             if (ended.outcome == Outcome.DONE) { app.tell("Deleted"); live.mine.remove(path); live.mine.stale(); if (app.visits.top.key == "custom:$path") app.leave() }
             else settle(ended, "delete this") {}
         }
     }
 
-    /** Votes in a poll. Reddit takes one vote per person and never changes it, so this shows nothing until it is in. */
+    /** Votes in a poll. Reddit takes one vote per person and never changes it, so what stands there is always read again. */
     fun ballot(post: Post, poll: Poll, option: Option) = app.member("vote") {
         val one = of(post.id)
         if (one.voting) return@member
         one.voting = true
-        app.scope.launch {
+        live.actions.go {
             try {
                 val ended = live.actions.turn(ask("votePoll", post.id, option.id))
-                if (ended.outcome != Outcome.DONE) return@launch settle(ended, "vote") {}
                 val now = (live.reader.read("post", "id" to post.id).rows.firstOrNull() as? Post)?.poll?.takeIf { it.options.none { left -> left.id.isNotEmpty() } }
-                one.poll = now ?: poll.copy(options = poll.options.map { it.copy(id = "", chosen = it.id == option.id) }, total = poll.total + 1)
+                if (now != null) one.poll = now
+                // The counts stay unknown until Reddit tells them.
+                else if (ended.outcome == Outcome.DONE) one.poll = poll.copy(options = poll.options.map { it.copy(id = "", chosen = it.id == option.id, votes = -1) })
+                if (ended.outcome == Outcome.DONE) return@go
+                if (now != null) app.tell("You already voted here, or the poll is over") else settle(ended, "vote") {}
             } finally { one.voting = false }
         }
     }
@@ -187,7 +190,7 @@ class Marks(private val app: App, private val live: Live) {
         val next = flair?.text.orEmpty()
         if (one.waiting > 0 || next == (before ?: post.flair)) return@member
         one.flair = next
-        app.scope.launch {
+        live.actions.go {
             one.waiting++
             val ended = if (live.desk.open(post.path)) live.actions.press("post", JSONObject().put("kind", "flair").put("id", post.id).put("value", flair?.id.orEmpty())) else Ended(Outcome.FAILED)
             live.desk.left()
@@ -199,7 +202,7 @@ class Marks(private val app: App, private val live: Live) {
 
     fun delete(id: String, sub: String) = app.member("delete this") {
         val one = of(id)
-        app.scope.launch {
+        live.actions.go {
             one.waiting++
             val ended = live.actions.press("send", JSONObject().put("kind", if (id.startsWith("t3_")) "deletePost" else "deleteComment").put("id", id).put("sub", sub))
             one.waiting--

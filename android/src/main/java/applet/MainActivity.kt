@@ -93,13 +93,8 @@ class MainActivity : ComponentActivity() {
             is SessionSignal.Website -> {
                 app.away = signal.visible
                 if (signal.visible) app.playback.stop()
-                if (signal.context == ACTION) { if (!signal.visible) app.returned(); return }
                 live.account.visiting = signal.visible
-                when (live.account.phase) {
-                    Phase.READY -> { live.account.cover(); if (!signal.visible) scope.launch { live.account.prove() } }
-                    Phase.STUCK -> if (!signal.visible) live.account.retry()
-                    else -> Unit
-                }
+                if (signal.visible) { if (live.account.phase == Phase.READY) live.account.doubt() } else app.returned()
             }
             else -> Unit
         }
@@ -114,6 +109,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        app.front = true
         val account = app.live?.account ?: return
         if (account.phase != Phase.READY || account.visiting) return
         scope.launch { account.prove(); app.returns++ }
@@ -122,6 +118,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        app.front = false
         app.playback.stop()
         app.live?.account?.let { if (it.phase == Phase.READY) it.cover() }
         super.onStop()

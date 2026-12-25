@@ -22,11 +22,21 @@ class Journal(private val session: Session) {
 
     suspend fun close(owner: String, identity: Submission) { change(owner) { it.remove(identity.submissionId) } }
 
-    suspend fun left(owner: String): List<Submission> = lock.withLock {
+    /** Remembers that the reader heard about it. */
+    suspend fun told(owner: String, identity: Submission) { change(owner) { it.optJSONObject(identity.submissionId)?.put("told", true) } }
+
+    /** Remembers that Reddit's answer arrived, so that only the host still has to clear it. */
+    suspend fun know(owner: String, identity: Submission) { change(owner) { it.optJSONObject(identity.submissionId)?.put("known", true) } }
+
+    /** [told]: the reader heard about it. [known]: Reddit answered it. */
+    data class Left(val identity: Submission, val told: Boolean, val known: Boolean)
+
+    /** What is still here. */
+    suspend fun left(owner: String): List<Left> = lock.withLock {
         val stored = try { session.get(COLLECTION, ownerKey(owner), Json)?.value } catch (_: ClientFailure) { null } ?: return emptyList()
         stored.keys().asSequence().map { id ->
             val entry = stored.getJSONObject(id)
-            Submission(entry.getString("context"), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision"))
+            Left(Submission(entry.getString("context"), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision")), entry.optBoolean("told"), entry.optBoolean("known"))
         }.toList()
     }
 

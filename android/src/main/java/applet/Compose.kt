@@ -45,7 +45,17 @@ private fun App.leaving(draft: String, text: String, changed: Boolean): Boolean 
 }
 
 /** What Reddit said, or did not say, about something the reader wrote. */
-private fun word(ended: Ended) = if (ended.outcome == Outcome.UNSURE) "Reddit did not confirm this. Look for it before you send it again." else ended.message.ifEmpty { "Reddit didn’t take this. Your words are still here." }
+private fun word(ended: Ended) = if (ended.outcome == Outcome.UNSURE) ended.message.ifEmpty { "Reddit did not confirm this. Look for it before you send it again." } else ended.message.ifEmpty { "Reddit didn’t take this. Your words are still here." }
+
+/** What went wrong. When nobody knows whether it was sent, only the reader can say that it is fine to send it [again]. */
+@Composable
+private fun Trouble(text: String, unsure: Boolean, modifier: Modifier = Modifier, again: () -> Unit) {
+    if (text.isEmpty()) return
+    Column(modifier.padding(bottom = 8.dp)) {
+        Label(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.danger)
+        if (unsure) Pill("I looked. Send it", Modifier.padding(top = 4.dp), quiet = true, action = again)
+    }
+}
 
 /** An answer to a post or to a comment. */
 class ReplyScreen(private val id: String, private val post: String, private val path: String, private val sub: String, private val title: String, private val author: String? = null) : Screen {
@@ -55,6 +65,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
     private var text by mutableStateOf("")
     private var busy by mutableStateOf(false)
     private var trouble by mutableStateOf("")
+    private var unsure by mutableStateOf(false)
 
     @Composable
     override fun Draw(app: App, live: Live) {
@@ -72,26 +83,27 @@ class ReplyScreen(private val id: String, private val post: String, private val 
                 author?.let { Label("u/$it", Modifier.padding(bottom = 4.dp), 13, colors.quiet, FontWeight.SemiBold) }
                 Label(title, size = 15, color = colors.quiet, weight = if (author == null) FontWeight.SemiBold else FontWeight.Normal, lines = 8, height = 21f)
                 Divider(Modifier.padding(vertical = 12.dp))
-                if (trouble.isNotEmpty()) Label(trouble, Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.danger)
+                Trouble(trouble, unsure) { send(app, live, true) }
                 Field(text, { text = it }, if (author == null) "What do you think?" else "Your reply", Modifier.heightIn(min = 160.dp).focusRequester(field), size = 17, plain = true, enabled = !busy)
             }
         }
     }
 
-    private fun send(app: App, live: Live) {
+    private fun send(app: App, live: Live, sure: Boolean = false) {
         if (busy) return
         busy = true
         trouble = ""
-        live.scope.launch {
+        live.actions.go {
             val words = text.trim()
             try {
-                val ended = if (live.desk.open(path)) live.actions.press("post", JSONObject().put("kind", "comment").put("id", id), words) else Ended(Outcome.FAILED)
-                if (ended.outcome != Outcome.DONE) { trouble = word(ended); live.desk.left(); return@launch }
+                val ended = if (live.desk.open(path)) live.actions.press("post", JSONObject().put("kind", "comment").put("id", id), words, sure = sure) else Ended(Outcome.FAILED)
+                unsure = ended.outcome == Outcome.UNSURE
+                if (ended.outcome != Outcome.DONE) { trouble = word(ended); live.desk.left(); return@go }
                 live.drafts.remove(key)
                 val self = live.account.self
-                val new = ended.result.ifEmpty { "t1_new${System.nanoTime()}" }
-                live.marks.of(new).let { it.vote = 1; it.score = 1; it.at = System.currentTimeMillis() }
-                app.visits.stack.filterIsInstance<ThreadScreen>().filter { it.id == post }.forEach {
+                val new = ended.result
+                if (new.isNotEmpty()) live.marks.of(new).let { it.vote = 1; it.score = 1; it.replies = true; it.at = System.currentTimeMillis() }
+                if (new.isNotEmpty()) app.visits.stack.filterIsInstance<ThreadScreen>().filter { it.id == post }.forEach {
                     it.added(Remark(new, id, post, self?.name.orEmpty(), "", System.currentTimeMillis(), false, 1, false, 0, 1, false, false, false, false, false, "", path, false, false, true, false, false, paragraphs(words), false))
                 }
                 if (app.visits.top === this@ReplyScreen) app.leave()
@@ -105,11 +117,23 @@ class ReplyScreen(private val id: String, private val post: String, private val 
     override fun back(app: App) = busy || app.leaving(key, text, text.isNotBlank())
 }
 
-/** Plain words as the rows of a body. */
-internal fun paragraphs(text: String) = text.split(Regex("\n\\s*\n")).filter { it.isNotBlank() }.map { Block("p", 0, 0, false, Words(it, emptyList()), "", "", 0f, emptyList()) }
+private val COVERED = Regex(">!(.+?)!<")
 
-/** New words for something the reader wrote before. */
-class EditScreen(private val id: String, private val sub: String, body: List<Block>?, private val edited: String? = null) : Screen {
+/** Words the reader wrote, as the rows of a body until Reddit's own copy is read. Only spoilers are worth marking here. */
+internal fun paragraphs(text: String) = text.split(Regex("\n\\s*\n")).filter { it.isNotBlank() }.map { part ->
+    val marks = mutableListOf<Mark>()
+    var cut = 0
+    val shown = COVERED.replace(part) { found ->
+        val start = found.range.first - cut
+        cut += 4
+        marks += Mark(start, start + found.groupValues[1].length, SPOILER, "")
+        found.groupValues[1]
+    }
+    Block("p", 0, 0, false, Words(shown, marks), "", "", 0f, emptyList())
+}
+
+/** New words for something the reader wrote before. [link] is its own address, and [cut] says that [body] is not all of it. */
+class EditScreen(private val id: String, private val sub: String, private val link: String, body: List<Block>?, cut: Boolean, private val edited: String? = null) : Screen {
     override val key = "edit:$id"
     /** A post is edited on its own page, and a comment is not. */
     private val whole = id.startsWith("t3_")
@@ -117,6 +141,8 @@ class EditScreen(private val id: String, private val sub: String, body: List<Blo
     override val bare = true
     override val rises = true
     private var body by mutableStateOf(body)
+    /** Saving here would throw away the end that never arrived. */
+    private var cut by mutableStateOf(cut)
     private var before = edited ?: plain(body.orEmpty())
     private var text by mutableStateOf(before)
     /** A list shows only the start of a post, or nothing of a covered one. Its words are read before they can be changed. */
@@ -126,18 +152,21 @@ class EditScreen(private val id: String, private val sub: String, body: List<Blo
     /** Pictures, lists and bold words would be lost here, because this page only knows plain text. */
     private val rich get() = edited == null && body.orEmpty().any { it.type != "p" || it.words.marks.isNotEmpty() || it.quoted }
 
+    private val short get() = cut && edited == null
+
     @Composable
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
         val field = remember { FocusRequester() }
         LaunchedEffect(Unit) { if (waiting) fill(live); live.drafts[key]?.let { text = it }; if (whole) live.scope.launch { live.desk.open(path) }; delay(280); runCatching { field.requestFocus() } }
-        WriteBar(app, if (whole) "Edit post" else "Edit comment", "Save", !waiting && text.isNotBlank() && text != before, busy) { send(app, live) }
+        WriteBar(app, if (whole) "Edit post" else "Edit comment", "Save", !waiting && !short && text.isNotBlank() && text != before, busy) { send(app, live) }
         if (waiting) Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (trouble.isEmpty()) Label("Loading your post", size = 15, color = colors.quiet)
             else { Label(trouble, size = 15, color = colors.quiet); Pill("Try again") { live.scope.launch { fill(live) } } }
-        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
+        } else if (short) Blank("This is too long to edit here", "Reddit has all of it.", action = "Edit on Reddit") { app.leave(); app.reveal(link, "Edit") }
+        else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
             if (rich) Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).background(colors.unread, RoundedCornerShape(12.dp)).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label("Links, lists and bold words are lost when you save here.", Modifier.weight(1f), 14)
-                Pill("Edit on Reddit", quiet = true) { app.leave(); app.reveal(path, "Edit") }
+                Pill("Edit on Reddit", quiet = true) { app.leave(); app.reveal(link, "Edit") }
             }
             if (trouble.isNotEmpty()) Label(trouble, Modifier.padding(bottom = 8.dp), 14, colors.danger)
             Field(text, { text = it }, "Your words", Modifier.heightIn(min = 200.dp).focusRequester(field), size = 17, plain = true, enabled = !busy)
@@ -149,6 +178,7 @@ class EditScreen(private val id: String, private val sub: String, body: List<Blo
         val post = live.reader.read("post", "id" to id).rows.firstOrNull() as? Post
         if (post == null) { trouble = "Your post didn’t load."; return }
         body = post.body.orEmpty()
+        cut = post.cut
         before = plain(body.orEmpty())
         text = before
         waiting = false
@@ -158,13 +188,13 @@ class EditScreen(private val id: String, private val sub: String, body: List<Blo
         if (busy) return
         busy = true
         trouble = ""
-        live.scope.launch {
+        live.actions.go {
             try {
                 val words = text.trim()
                 val ended = if (!whole) live.actions.press("send", JSONObject().put("kind", "editComment").put("id", id).put("sub", sub), words)
                     else if (live.desk.open(path)) live.actions.press("post", JSONObject().put("kind", "editPost").put("id", id), words) else Ended(Outcome.FAILED)
                 if (whole) live.desk.left()
-                if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@launch }
+                if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@go }
                 live.drafts.remove(key)
                 live.marks.of(id).let { it.edited = words; it.at = System.currentTimeMillis() }
                 if (app.visits.top === this@EditScreen) app.leave()
@@ -192,7 +222,7 @@ class WriteScreen(private val title: String, private val detail: String, private
         LaunchedEffect(Unit) { delay(280); runCatching { field.requestFocus() } }
         WriteBar(app, title, "Save", text != before && text.length <= most, busy) {
             busy = true
-            live.scope.launch { try { if (save(text.trim()) && app.visits.top === this@WriteScreen) app.leave() } finally { busy = false } }
+            live.actions.go { try { if (save(text.trim()) && app.visits.top === this@WriteScreen) app.leave() } finally { busy = false } }
         }
         Column(Modifier.padding(16.dp)) {
             Field(text, { text = it }, title, Modifier.focusRequester(field), one = most <= 40, enabled = !busy)
@@ -224,6 +254,7 @@ class MessageScreen(private val to: String = "", title: String = "") : Screen {
     private var text by mutableStateOf("")
     private var busy by mutableStateOf(false)
     private var trouble by mutableStateOf("")
+    private var unsure by mutableStateOf(false)
     private val known = Regex("[ur]/[\\w-]{2,}")
 
     @Composable
@@ -235,7 +266,7 @@ class MessageScreen(private val to: String = "", title: String = "") : Screen {
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
             WriteBar(app, if (to.startsWith("r/")) "Message mods" else "New message", "Send", known.matches(whom()) && title.isNotBlank() && text.isNotBlank() && text.length <= 10_000, busy) { send(app, live) }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
-                if (trouble.isNotEmpty()) Label(trouble, Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.danger)
+                Trouble(trouble, unsure) { send(app, live, true) }
                 if (to.isEmpty()) Field(name, { name = it.trim() }, "To: u/name or r/community", Modifier.padding(bottom = 12.dp), one = true, enabled = !busy, capitals = false)
                 else Label("To $to", Modifier.padding(bottom = 12.dp), 15, colors.quiet, FontWeight.SemiBold)
                 Field(title, { title = it.replace('\n', ' ').take(100) }, "Subject", size = 19, weight = FontWeight.SemiBold, plain = true, enabled = !busy)
@@ -249,16 +280,17 @@ class MessageScreen(private val to: String = "", title: String = "") : Screen {
     private fun whom() = name.trim('/', ' ').let { if (it.startsWith("u/") || it.startsWith("r/")) it else "u/$it" }
     private fun address(whom: String) = "/message/compose/?to=$whom"
 
-    private fun send(app: App, live: Live) {
+    private fun send(app: App, live: Live, sure: Boolean = false) {
         if (busy) return
         busy = true
         trouble = ""
-        live.scope.launch {
+        live.actions.go {
             try {
                 val whom = whom()
-                val ended = if (live.desk.open(address(whom))) live.actions.press("post", JSONObject().put("kind", "message").put("id", whom).put("title", title.trim()), text.trim()) else Ended(Outcome.FAILED)
+                val ended = if (live.desk.open(address(whom))) live.actions.press("post", JSONObject().put("kind", "message").put("id", whom).put("title", title.trim()), text.trim(), sure = sure) else Ended(Outcome.FAILED)
                 live.desk.left()
-                if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@launch }
+                unsure = ended.outcome == Outcome.UNSURE
+                if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@go }
                 live.drafts.remove(key)
                 if (app.visits.top === this@MessageScreen) app.leave()
                 app.tell("Your message is sent")
@@ -300,6 +332,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
     private var others by mutableStateOf<List<Community>>(emptyList())
     private var busy by mutableStateOf("")
     private var trouble by mutableStateOf("")
+    private var unsure by mutableStateOf(false)
     /** What this community lets people post, and its flairs. */
     private var rules by mutableStateOf<Answer?>(null)
     /** Reddit's form already has the pictures, so they are not given to it twice. */
@@ -339,7 +372,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
                     for (one in Kind.entries) if (allowed(one)) Chip(one.label, glyph = one.glyph, on = one == kind) { if (idle && one != kind) turn(live, one) }
                 }
                 if (busy.isNotEmpty()) Label(busy, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.quiet)
-                if (trouble.isNotEmpty()) Label(trouble, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.danger)
+                Trouble(trouble, unsure, Modifier.padding(top = 8.dp)) { send(app, live, true) }
                 Field(title, { title = it.replace('\n', ' ') }, "Title", Modifier.padding(top = 12.dp), size = 21, weight = FontWeight.SemiBold, plain = true, enabled = idle)
                 if (title.length > 250) Label("${title.length} of 300", size = 13, color = if (title.length > 300) colors.danger else colors.quiet)
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
@@ -406,22 +439,22 @@ class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
         }
     }
 
-    private fun send(app: App, live: Live) {
+    private fun send(app: App, live: Live, sure: Boolean = false) {
         if (busy.isNotEmpty()) return
         busy = "Opening Reddit’s form…"
         trouble = ""
-        live.scope.launch {
+        live.actions.go {
             try {
                 val name = title.trim()
                 val words = body.trim()
                 val open = if (cross != null) "$form?source_id=${cross.id}&composer_entry=crosspost_post_action_bar" else if (files) "$form?type=IMAGE" else "$form?type=${kind.word}" + if (kind == Kind.LINK) "&url=${encoded(link.trim())}" else ""
-                if (!live.desk.open(open, again = !files)) { trouble = "Couldn’t open Reddit’s form. Nothing was posted."; return@launch }
+                if (!live.desk.open(open, again = !files)) { trouble = "Couldn’t open Reddit’s form. Nothing was posted."; unsure = false; return@go }
                 val ask = JSONObject().put("kind", "post").put("title", name).put("body", words.isNotEmpty())
                 if (files) {
                     busy = "Uploading…"
                     if (!given) {
                         val done = live.actions.attach(shots.map { it.file.handle }, kind == Kind.VIDEO)
-                        if (done != Outcome.DONE) { clear(live); live.desk.left(); trouble = if (kind == Kind.VIDEO) "Reddit didn’t take the video. Pick it again." else "Reddit didn’t take the pictures. Pick them again."; return@launch }
+                        if (done != Outcome.DONE) { clear(live); live.desk.left(); trouble = if (kind == Kind.VIDEO) "Reddit didn’t take the video. Pick it again." else "Reddit didn’t take the pictures. Pick them again."; unsure = false; return@go }
                         given = true
                     }
                     ask.put("files", shots.size)
@@ -430,8 +463,9 @@ class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
                 if (adult) ask.put("adult", true)
                 if (spoiler) ask.put("spoiler", true)
                 if (!files) busy = "Posting…"
-                val ended = live.actions.press("post", ask, words.ifEmpty { null }, if (files) 200_000 else 30_000)
-                if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@launch }
+                val ended = live.actions.press("post", ask, words.ifEmpty { null }, if (files) 200_000 else 30_000, sure)
+                unsure = ended.outcome == Outcome.UNSURE
+                if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@go }
                 live.desk.left()
                 live.drafts.remove(key)
                 clear(live)

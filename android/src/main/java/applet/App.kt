@@ -106,6 +106,8 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
         private set
     /** The website layer is over the applet. */
     var away by mutableStateOf(false)
+    /** The applet itself is in front. */
+    var front by mutableStateOf(true)
     /** Until the first list has answered. Its loading shapes carry on from the opening screen. */
     var fresh = true
     /** Reddit itself is being opened. */
@@ -212,11 +214,15 @@ class App(val context: Context, val appearance: Appearance, val scope: Coroutine
     /** The reader closed Reddit. They may have changed the account there, which only Reddit can say. */
     fun returned() {
         val live = live ?: return
-        scope.launch {
-            if (live.account.phase != Phase.READY) return@launch
-            val now = live.reader.read("me").rows.firstOrNull()?.id ?: return@launch
-            if (now != live.account.self?.id) runCatching { live.session.loadPath(MAIN, "/") }
-            else { live.mine.stale(); live.inbox.look() }
+        live.account.returned()
+        when (live.account.phase) {
+            Phase.READY -> scope.launch { if (live.account.prove()) { live.mine.stale(); live.inbox.look() } }
+            Phase.STUCK -> live.account.retry()
+            Phase.GUEST -> scope.launch {
+                val now = live.reader.read("me").rows.firstOrNull()?.id
+                if (now != null && now != "nobody") runCatching { live.session.loadPath(MAIN, "/") }
+            }
+            else -> Unit
         }
     }
 

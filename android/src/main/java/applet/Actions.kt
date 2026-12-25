@@ -22,6 +22,9 @@ object Json : Codec<JSONObject> {
     override fun decode(json: String) = JSONObject(json)
 }
 
+/** The host takes 32,768 bytes for one command. This leaves room for what it is sent along with. */
+private const val SENT_MAX = 31_500
+
 /** [CHANGED] is a wish the reader took back before Reddit answered. */
 enum class Outcome { DONE, FAILED, UNSURE, CHANGED }
 
@@ -32,13 +35,22 @@ class Ended(val outcome: Outcome, val message: String = "", val result: String =
  * Everything that makes Reddit do something.
  *
  * The page first prepares one of Reddit's own controls and says whether it already stands as wanted, so nothing is
- * written twice. Only then is it pressed. A write whose answer was lost is never sent again: the page is asked how
- * the control stands now, and when that says nothing either, the reader is told.
+ * written twice. Only then is it pressed. A write whose answer was lost is never sent again by itself. For a switch
+ * the page is asked how the control stands now. Something new, such as a comment, stays unsure until the reader says
+ * that they looked, also after a restart.
  */
 class Actions(private val session: Session, private val account: Account, private val journal: Journal, private val scope: CoroutineScope,
               private val tell: (String) -> Unit) {
     private class Wish(var to: Any, var job: Job?) { val done = mutableListOf<Pair<Any, (Outcome) -> Unit>>() }
     private val wishes = HashMap<String, Wish>()
+    /** Writes that are not wishes. They belong to one account and end with it. */
+    private val writes = mutableSetOf<Job>()
+    /** Writes on their way now, by their id. */
+    private val flying = mutableSetOf<String>()
+    /** Something new that may or may not exist on Reddit, by what it was for. */
+    private val unsure = HashMap<String, Submission>()
+    /** Answered writes that the host still has to clear, by what they were for. */
+    private val closing = HashMap<String, Job>()
     private val lanes = mapOf(MAIN to Mutex(), ACTION to Mutex())
     private val count = AtomicLong(System.nanoTime())
 
@@ -73,13 +85,34 @@ class Actions(private val session: Session, private val account: Account, privat
         }
     }
 
-    /** Prepares the control [ask] names and presses it once. [command] is `turn` for a switch, `send` for a write that must not repeat, and `post` for one on the other page. */
-    suspend fun press(command: String, ask: JSONObject, text: String? = null, patience: Long = 25_000): Ended {
+    /** Runs a write that outlives its page, but not the account. */
+    fun go(body: suspend CoroutineScope.() -> Unit) {
+        val job = scope.launch(start = CoroutineStart.LAZY, block = body)
+        writes += job
+        job.invokeOnCompletion { writes -= job }
+        job.start()
+    }
+
+    /**
+     * Prepares the control [ask] names and presses it once. [command] is `turn` for a switch, `send` for a write that
+     * must not repeat, and `post` for one on the other page.
+     *
+     * Something new whose answer was lost keeps the next one of its kind from going out, until the reader looked and
+     * asks for it with [sure].
+     */
+    suspend fun press(command: String, ask: JSONObject, text: String? = null, patience: Long = 25_000, sure: Boolean = false): Ended {
         val context = if (command == "post") ACTION else MAIN
+        val owner = account.self?.id ?: return Ended(Outcome.FAILED)
+        if (JSONObject().put("key", ask.toString()).put("text", text ?: "").toString().toByteArray().size > SENT_MAX)
+            return Ended(Outcome.FAILED, "This is too long to send from here. Shorten it, or send it on Reddit’s website.")
+        val kind = ask.optString("kind")
+        val target = "$kind ${ask.optString("id")}".trim()
         return lanes.getValue(context).withLock {
+            if (!still(owner)) return@withLock Ended(Outcome.FAILED)
+            if (!sure && target in unsure) return@withLock Ended(Outcome.UNSURE, EARLIER)
+            var ended: Ended? = null
             repeat(2) { attempt ->
-                val owner = account.self?.id ?: return@withLock Ended(Outcome.FAILED)
-                if (context == MAIN && withTimeoutOrNull(20_000) { account.proof.first { it > 0 } } == null) return@withLock Ended(Outcome.FAILED)
+                if (!still(owner)) return@withLock Ended(Outcome.FAILED)
                 val key = JSONObject(ask.toString()).put("nonce", count.incrementAndGet()).toString()
                 val watch = Watch()
                 try {
@@ -92,14 +125,27 @@ class Actions(private val session: Session, private val account: Account, privat
                                 "ready" -> {
                                     val args = JSONObject().put("key", key)
                                     if (text != null) args.put("text", text)
-                                    val outcome = submit(context, command, "${ask.optString("kind")} ${ask.optString("id")}".trim(), args)
+                                    if (!still(owner) || !recall(owner, context, target)) return@withLock Ended(Outcome.FAILED)
+                                    unsure[target]?.let {
+                                        if (!sure) return@withLock Ended(Outcome.UNSURE, EARLIER)
+                                        if (!reviewed(it)) return@withLock Ended(Outcome.FAILED)
+                                        journal.close(owner, it)
+                                        unsure.remove(target)
+                                    }
+                                    val sent = submit(owner, context, command, target, args) ?: return@withLock Ended(Outcome.FAILED)
+                                    val outcome = sent.outcome
+                                    ended = Ended(outcome)
                                     // Reddit's own reply counts, even when its page moved before the host could confirm.
                                     val said = if (outcome == Outcome.FAILED && !watch.answer.isCompleted) null else withTimeoutOrNull(if (outcome == Outcome.DONE) 1_500 else 6_000) { watch.answer.await() }
-                                    return@withLock when {
+                                    val result = when {
                                         said != null -> Ended(if (said.optBoolean("accepted")) Outcome.DONE else Outcome.FAILED, said.optString("message"), said.optString("result"))
-                                        outcome == Outcome.UNSURE && ask.optString("kind") == "post" -> made()?.let { Ended(Outcome.DONE, result = it) } ?: Ended(outcome)
+                                        outcome == Outcome.UNSURE && kind == "post" -> made()?.let { Ended(Outcome.DONE, result = it) } ?: Ended(outcome)
                                         else -> Ended(outcome)
                                     }
+                                    ended = result
+                                    if (result.outcome == Outcome.UNSURE && kind in ONCE) { unsure[target] = sent.identity; flying.remove(sent.identity.submissionId) }
+                                    else finish(owner, sent.identity)
+                                    return@withLock result
                                 }
                                 "answered" -> return@withLock Ended(Outcome.FAILED, ready.optString("message"))
                                 // Nothing was pressed, so preparing it again is safe.
@@ -108,11 +154,18 @@ class Actions(private val session: Session, private val account: Account, privat
                             }
                         } finally { lost.cancel() }
                     }
-                } catch (_: ClientFailure) { if (attempt > 0) return@withLock Ended(Outcome.FAILED) }
+                } catch (_: ClientFailure) {
+                    // Once it was pressed, it is not pressed again.
+                    ended?.let { return@withLock it }
+                    if (attempt > 0) return@withLock Ended(Outcome.FAILED)
+                }
             }
             Ended(Outcome.FAILED)
         }
     }
+
+    /** Whether [owner] is signed in right now, as soon as that is proven. */
+    private suspend fun still(owner: String) = account.self?.id == owner && withTimeoutOrNull(20_000) { account.proof.first { it > 0 } } != null && account.self?.id == owner
 
     /** The new post that Reddit's form moved on to. A slow connection can lose the reply, but not this. */
     private suspend fun made(): String? = visit(session, "made", 8_000) { it.startsWith("t3_") }
@@ -150,52 +203,104 @@ class Actions(private val session: Session, private val account: Account, privat
     }
 
     /** Gives files the reader picked to the form that is open on the other page. */
-    suspend fun attach(files: List<String>, video: Boolean): Outcome = submit(ACTION, "attach", "attach", JSONObject().put("files", JSONArray(files)).put("video", video))
-
-    /** Sends one write once. Its identity is stored first, so a restart can still learn how it ended. */
-    private suspend fun submit(context: String, command: String, target: String, args: JSONObject): Outcome {
+    suspend fun attach(files: List<String>, video: Boolean): Outcome {
         val owner = account.self?.id ?: return Outcome.FAILED
-        val before = try { session.actionRevision(context, command, target) } catch (_: ClientFailure) { return Outcome.FAILED }
+        if (!still(owner) || !recall(owner, ACTION, "attach")) return Outcome.FAILED
+        val sent = submit(owner, ACTION, "attach", "attach", JSONObject().put("files", JSONArray(files)).put("video", video)) ?: return Outcome.FAILED
+        finish(owner, sent.identity)
+        return sent.outcome
+    }
+
+    private class Sent(val identity: Submission, val outcome: Outcome)
+
+    /** Sends one write once. Its identity is stored first, so a restart can still learn how it ended. Null when nothing was sent. */
+    private suspend fun submit(owner: String, context: String, command: String, target: String, args: JSONObject): Sent? {
+        // The host refuses a second write for a target until the first is cleared.
+        withTimeoutOrNull(5_000) { closing[target]?.join() }
+        val before = try { session.actionRevision(context, command, target) } catch (_: ClientFailure) { return null }
         val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
-        if (!journal.open(owner, identity)) return Outcome.FAILED
-        val status = try { session.perform(identity, args.put("owner", owner), Json).await().status } catch (_: ClientFailure) { "uncertain" }
+        flying += identity.submissionId
+        if (!journal.open(owner, identity) || account.self?.id != owner) {
+            flying.remove(identity.submissionId)
+            return null
+        }
+        val status = try { session.perform(identity, args.put("owner", owner), Json).await().status } catch (_: ClientFailure) {
+            if (taken(identity)) "uncertain" else "rejected"
+        }
         val outcome = when (status) {
             "confirmed" -> Outcome.DONE
             "cancelled", "rejected" -> Outcome.FAILED
             else -> Outcome.UNSURE
         }
-        // Clearing it may have to wait for the account to be proven again, which nobody should have to watch.
-        scope.launch { if (reviewed(identity)) journal.close(owner, identity) }
-        return outcome
+        return Sent(identity, outcome)
     }
+
+    /** Clears an answered write. That may have to wait for the account to be proven again, which nobody should have to watch. */
+    private fun finish(owner: String, identity: Submission) {
+        val job = scope.launch { try { journal.know(owner, identity); if (reviewed(identity)) journal.close(owner, identity) } finally { flying.remove(identity.submissionId) } }
+        closing[identity.target] = job
+        job.invokeOnCompletion { if (closing[identity.target] === job) closing.remove(identity.target) }
+    }
+
+    /** Whether the host ever took this write. One it refused was not sent, and it keeps nothing of it. */
+    private suspend fun taken(identity: Submission): Boolean = try { session.lookup(identity) != null } catch (_: ClientFailure) { true }
 
     /** Clears a finished write, which would otherwise hold back the next one for its target. */
     private suspend fun reviewed(identity: Submission): Boolean {
-        repeat(20) {
-            if (runCatching { session.markReviewed(identity) }.isSuccess) return true
-            delay(150)
+        repeat(40) {
+            if (runCatching { session.markReviewed(identity) }.isSuccess || !taken(identity)) return true
+            delay(300)
         }
         return false
     }
 
-    /** After a restart: writes that never got an answer here are looked up once, and only an unknown one is mentioned. */
+    /**
+     * Settles what an earlier run left for [target], because the host refuses another write until then. It happens
+     * here and not at the start, because the page has to be signed in for it and the second page may not be open yet.
+     */
+    private suspend fun recall(owner: String, context: String, target: String): Boolean {
+        for ((identity, told, known) in journal.left(owner)) {
+            if (identity.context != context || identity.target != target || identity.submissionId in flying) continue
+            val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) { return false }
+            if (status == "uncertain" && !known && target.substringBefore(' ') in ONCE) {
+                unsure[target] = identity
+                if (!told) journal.told(owner, identity)
+            } else if (status == null || reviewed(identity)) journal.close(owner, identity) else return false
+        }
+        return true
+    }
+
+    /** After a restart: writes that never got an answer here are looked up, and an unknown one is mentioned once. */
     fun recover() {
         val owner = account.self?.id ?: return
         scope.launch {
             var unknown = 0
-            for (identity in journal.left(owner)) {
+            for ((identity, told, known) in journal.left(owner)) {
+                if (identity.submissionId in flying) continue
                 val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) { continue }
-                if (status == "uncertain") unknown++
-                runCatching { session.markReviewed(identity) }
-                journal.close(owner, identity)
+                if (account.self?.id != owner) return@launch
+                if (status == "uncertain" && !known && !told) unknown++
+                if (status == "uncertain" && !known && identity.target.substringBefore(' ') in ONCE) {
+                    unsure[identity.target] = identity
+                    if (!told) journal.told(owner, identity)
+                } else if (status == null || reviewed(identity)) journal.close(owner, identity)
             }
             if (unknown > 0) tell("Your last action was not confirmed by Reddit")
         }
     }
 
     fun stop() {
-        wishes.values.forEach { it.job?.cancel() }
+        wishes.values.toList().forEach { it.job?.cancel() }
         wishes.clear()
+        writes.toList().forEach { it.cancel() }
+        unsure.clear()
+        flying.clear()
+    }
+
+    /** What would exist twice when it is sent twice. Everything else ends the same however often it is sent. */
+    private companion object {
+        val ONCE = setOf("comment", "post", "message", "makeFolder")
+        const val EARLIER = "Reddit did not confirm the last one you sent here. Look for it before you send this."
     }
 }
 

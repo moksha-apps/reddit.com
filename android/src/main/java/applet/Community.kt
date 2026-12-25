@@ -240,21 +240,30 @@ class FolderScreen(private val with: String = "") : Screen {
     private var name by mutableStateOf("")
     private var secret by mutableStateOf(true)
     private var busy by mutableStateOf(false)
+    private var unsure by mutableStateOf(false)
 
     @Composable
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.page).imePadding()) {
         TopBar(app, "New custom feed", close = true) {
-            Pill(if (busy) "Creating…" else "Create", enabled = name.isNotBlank() && !busy) {
-                busy = true
-                app.scope.launch {
-                    val ended = live.marks.makeFolder(name.trim(), secret, with)
-                    busy = false
-                    if (ended.outcome == Outcome.DONE) { app.leave(); app.tell("${name.trim()} is ready") }
-                    else app.tell(if (ended.outcome == Outcome.UNSURE) "Not confirmed by Reddit. Look at your custom feeds before you try again." else ended.message.ifEmpty { "Couldn’t create this feed" })
-                }
-            }
+            Pill(if (busy) "Creating…" else "Create", enabled = name.isNotBlank() && !busy) { make(app, live) }
+        }
+        if (unsure) Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+            Label("Reddit did not confirm this feed. Look at your custom feeds before you make it again.", size = 14, color = colors.danger)
+            Pill("I looked. Make it again", Modifier.padding(top = 4.dp), quiet = true, enabled = name.isNotBlank() && !busy) { make(app, live, true) }
         }
         Column(Modifier.padding(16.dp)) { Field(name, { name = it.take(50) }, "Name", one = true, enabled = !busy) }
         Toggle("Private", "Only you can see this feed", secret, !busy) { secret = it }
+    }
+
+    private fun make(app: App, live: Live, sure: Boolean = false) {
+        busy = true
+        live.actions.go {
+            try {
+                val ended = live.marks.makeFolder(name.trim(), secret, with, sure)
+                unsure = ended.outcome == Outcome.UNSURE
+                if (ended.outcome == Outcome.DONE) { if (app.visits.top === this@FolderScreen) app.leave(); app.tell("${name.trim()} is ready") }
+                else if (!unsure) app.tell(ended.message.ifEmpty { "Couldn’t create this feed" })
+            } finally { busy = false }
+        }
     }
 }

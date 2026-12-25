@@ -34,9 +34,9 @@ class Reels {
         val front = LocalFront.current
         LaunchedEffect(front, state, app.appearance.autoplay) {
             if (!front || !app.appearance.autoplay) return@LaunchedEffect
-            snapshotFlow { listOf(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, count, app.playback.held, app.away, app.sheet != null) }.collectLatest {
+            snapshotFlow { listOf(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, count, app.playback.held, app.away || !app.front, app.sheet != null) }.collectLatest {
                 val playback = app.playback
-                if (playback.held || app.away) return@collectLatest
+                if (playback.held || app.away || !app.front) return@collectLatest
                 if (playback.current in boxes && share(playback.current) < .4f) playback.stop()
                 delay(250)
                 if (app.sheet != null) return@collectLatest

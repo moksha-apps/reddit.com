@@ -41,7 +41,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         private set
     /** The viewer is open, so no list picks another video. */
     var held by mutableStateOf(false)
-    private class Place(val id: String, val view: TextureView, val texture: SurfaceTexture, val surface: Surface, val fit: Boolean)
+    private class Place(val id: String, val view: TextureView, val texture: SurfaceTexture, val surface: Surface, val fit: Boolean, val loop: Boolean, val url: String, val spare: String)
     private val places = ArrayList<Place>()
     private var left: Place? = null
     private var player: MediaPlayer? = null
@@ -55,20 +55,28 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         private set
     private val closing = Executors.newSingleThreadExecutor()
     private val positions = HashMap<String, Int>()
+    /** Videos whose file failed. The playlist takes over for them. */
+    private val refused = HashSet<String>()
     private var size = 0 to 0
     private val audio = context.getSystemService(AudioManager::class.java)
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
         .setOnAudioFocusChangeListener { if (it <= AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) quiet() }.build()
 
-    fun want(id: String) {
+    /** Plays [id] next. With [rests] it stays paused when the reader had paused it. */
+    fun want(id: String, rests: Boolean = false) {
         if (id == current) return
+        if (!rests) rest = ""
         stop()
         current = id
         failed = ""
     }
 
+    /** A video that was paused when it stopped. */
+    private var rest = ""
+
     fun stop() {
+        if (current.isNotEmpty()) rest = if (paused) current else ""
         loading?.cancel()
         loading = null
         hush()
@@ -137,9 +145,9 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     }
 
     /** Where the video is and how long it is, in milliseconds. */
-    fun at(): Pair<Int, Int> = player?.takeIf { prepared }?.let { runCatching { it.currentPosition to it.duration }.getOrNull() } ?: (0 to 0)
+    fun at(): Pair<Int, Int> = player?.takeIf { prepared }?.let { runCatching { it.currentPosition to it.duration }.getOrNull() }?.also { if (it.first > 0) positions[current] = it.first } ?: (0 to 0)
 
-    fun seek(to: Int) { player?.takeIf { prepared }?.let { runCatching { it.seekTo(to.toLong(), MediaPlayer.SEEK_CLOSEST) } } }
+    fun seek(to: Int) { player?.takeIf { prepared }?.let { positions[current] = to; runCatching { it.seekTo(to.toLong(), MediaPlayer.SEEK_CLOSEST) } } }
 
     /** The file for the picture and the file for the sound that a playlist names. */
     private suspend fun files(url: String): Pair<String, String>? {
@@ -155,12 +163,18 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         return file(name) to if (voice.isEmpty()) "" else file(voice)
     }
 
-    internal fun attach(id: String, url: String, view: TextureView, texture: SurfaceTexture, fit: Boolean, loop: Boolean) {
-        val place = Place(id, view, texture, Surface(texture), fit)
+    internal fun attach(id: String, url: String, view: TextureView, texture: SurfaceTexture, fit: Boolean, loop: Boolean, spare: String) {
+        val place = Place(id, view, texture, Surface(texture), fit, loop, url, spare)
         places += place
         if (id != current) return
         player?.let { runCatching { it.setSurface(place.surface) }; free(); fill(view); return }
-        if (!playable(url) || loading?.isActive == true) return
+        if (loading?.isActive != true) open(place)
+    }
+
+    private fun open(place: Place) {
+        val (id, loop) = place.id to place.loop
+        val url = if (id in refused) place.spare else place.url
+        if (!playable(url)) return
         if (".m3u8" !in url) return load(id, url, loop)
         loading = scope.launch {
             val found = files(url)
@@ -169,6 +183,24 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             silent = found != null && sounds.isEmpty()
             load(id, found?.first ?: url, loop)
         }
+    }
+
+    /**
+     * Some of Reddit's servers give a file only from its start, so a jump to a later place in it fails. The playlist
+     * then plays from the same place. If that fails too, the video starts over, and only after that does it count as failed.
+     */
+    private fun broke(id: String) {
+        val place = places.lastOrNull { it.id == id }
+        val spare = place != null && place.spare != place.url && playable(place.spare) && refused.add(id)
+        val at = positions[id] ?: 0
+        val rests = paused || rest == id
+        stop()
+        if (place == null || !spare && at == 0) { failed = id; return }
+        if (spare) positions[id] = at else positions.remove(id)
+        rest = if (rests) id else ""
+        current = id
+        if (!muted) audio.requestAudioFocus(focus)
+        open(place)
     }
 
     private fun load(id: String, url: String, loop: Boolean) {
@@ -184,13 +216,20 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             next.setVolume(if (muted) 0f else 1f, if (muted) 0f else 1f)
             next.setOnVideoSizeChangedListener { _, width, height -> size = width to height; places.forEach { if (it.id == id) fill(it.view) } }
             next.setOnInfoListener { _, what, _ -> if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && player === next) drawn = true; false }
-            next.setOnErrorListener { _, _, _ -> if (player === next) { stop(); failed = id }; true }
-            next.setOnSeekCompleteListener { if (player === next) match() }
+            next.setOnErrorListener { _, _, _ -> if (player === next) broke(id); true }
+            next.setOnSeekCompleteListener { if (player === next) { if (paused) drawn = true else match() } }
             next.setOnPreparedListener {
-                if (player === next) { prepared = true; positions[id]?.let { next.seekTo(it.toLong(), MediaPlayer.SEEK_CLOSEST) }; next.start(); speak() }
+                if (player === next) {
+                    prepared = true
+                    if (rest == id) { rest = ""; paused = true }
+                    // A seek also draws the picture of a video that stays paused.
+                    (positions[id] ?: 0.takeIf { paused })?.let { next.seekTo(it.toLong(), MediaPlayer.SEEK_CLOSEST) }
+                    if (!paused) next.start()
+                    speak()
+                }
             }
             next.prepareAsync()
-        }.onFailure { if (player === next) { stop(); failed = id } }
+        }.onFailure { if (player === next) broke(id) }
     }
 
     internal fun detach(texture: SurfaceTexture) {
@@ -228,11 +267,11 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
 }
 
 @Composable
-fun Reel(playback: Playback, id: String, url: String, modifier: Modifier, fit: Boolean = false, loop: Boolean = true) = AndroidView({ context ->
+fun Reel(playback: Playback, id: String, url: String, modifier: Modifier, fit: Boolean = false, loop: Boolean = true, spare: String = "") = AndroidView({ context ->
     TextureView(context).apply {
         isOpaque = false
         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) = playback.attach(id, url, this@apply, surface, fit, loop)
+            override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) = playback.attach(id, url, this@apply, surface, fit, loop, spare)
             override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = playback.fill(this@apply)
             override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean { playback.detach(surface); return false }
             override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}

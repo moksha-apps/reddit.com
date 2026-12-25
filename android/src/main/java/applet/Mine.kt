@@ -92,23 +92,38 @@ class Unread(private val live: Live) {
 class Recents(private val live: Live) {
     var words by mutableStateOf<List<String>>(emptyList())
         private set
+    private var owner = ""
+    private var known = false
 
     fun start() {
         val owner = live.account.self?.id ?: return
+        if (owner == this.owner) return
+        // What somebody searched for before they signed in is not part of this account.
+        clear()
+        this.owner = owner
         live.scope.launch {
-            val kept = try { live.session.get(COLLECTION, ownerKey(owner), Json)?.value } catch (_: ClientFailure) { null }
-            if (words.isEmpty() && live.account.self?.id == owner) words = kept?.optJSONArray("words").words()
+            val kept = try { live.session.get(COLLECTION, ownerKey(owner), Json)?.value } catch (_: ClientFailure) {
+                if (this@Recents.owner == owner) this@Recents.owner = ""
+                return@launch
+            }
+            if (this@Recents.owner != owner) return@launch
+            val early = words
+            words = (early + kept?.optJSONArray("words").words().filter { old -> early.none { it.equals(old, true) } }).take(20)
+            known = true
+            if (early.isNotEmpty()) keep(words)
         }
     }
 
     fun add(text: String) = keep((listOf(text) + words.filter { !it.equals(text, true) }).take(20))
     fun drop(text: String) = keep(words - text)
     fun wipe() = keep(emptyList())
-    fun clear() { words = emptyList() }
+    fun clear() { words = emptyList(); owner = ""; known = false }
 
     private fun keep(next: List<String>) {
         words = next
-        val owner = live.account.self?.id ?: return
+        // Before the stored words arrived, writing would throw them away.
+        if (!known) return
+        val owner = owner
         live.scope.launch {
             try { live.session.put(COLLECTION, ownerKey(owner), JSONObject().put("words", JSONArray(next)), live.session.get(COLLECTION, ownerKey(owner), Json)?.revision, Json) } catch (_: ClientFailure) { }
         }

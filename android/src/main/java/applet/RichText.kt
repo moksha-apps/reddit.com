@@ -30,7 +30,7 @@ private const val BOLD = 1
 private const val ITALIC = 2
 private const val CODE = 4
 private const val STRIKE = 8
-private const val SPOILER = 16
+internal const val SPOILER = 16
 private const val RAISED = 32
 
 @Immutable data class Mark(val start: Int, val end: Int, val marks: Int, val link: String)
@@ -96,6 +96,11 @@ fun plain(body: List<Block>): String = body.joinToString("\n\n") { block ->
         else -> block.words.text
     }
 }.replace(Regex("\n\n( *(?:•|\\d+\\.) )"), "\n$1").trim()
+
+/** [plain] for a glance, with every spoiler covered. */
+fun glance(body: List<Block>): String = plain(body.map { block -> block.copy(words = block.words.covered(), cells = block.cells.map { row -> row.map(Words::covered) }) })
+
+private fun Words.covered() = if (!hides) this else Words(marks.filter { it.marks and SPOILER != 0 }.sortedByDescending { it.start }.fold(text) { whole, one -> whole.replaceRange(one.start, one.end, "▇▇▇") }, emptyList())
 
 /** Text whose links react. A touch anywhere else belongs to whatever holds the text. A tap uncovers a spoiler. */
 @Composable

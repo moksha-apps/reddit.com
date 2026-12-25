@@ -22,8 +22,8 @@ fun screenAt(path: String, query: (String) -> String? = { null }): Screen? {
         kind == "message" && at(1) == "compose" -> query("to")?.let { MessageScreen(if (it.contains('/')) it.trim('/') else "u/$it", query("subject").orEmpty()) }
         kind == "r" && at(2) == "search" -> query("q")?.let { SearchScreen(it, at(1)) }
         kind == "u" || kind == "user" -> when {
-            parts.size == 2 || at(2) in Part.entries.map { it.path } -> ProfileScreen(at(1), Part.entries.find { it.path == at(2) } ?: Part.ALL)
             at(2) == "comments" && parts.size > 3 -> thread("u_${at(1)}", at(3), at(4), at(5))
+            parts.size == 2 || parts.size == 3 && at(2) in Part.entries.map { it.path } -> ProfileScreen(at(1), Part.entries.find { it.path == at(2) } ?: Part.ALL)
             at(2) == "m" && parts.size == 4 -> CustomScreen("/user/${at(1)}/m/${at(3)}/", at(3))
             else -> null
         }

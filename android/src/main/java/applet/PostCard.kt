@@ -112,7 +112,7 @@ fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier =
         VoteTap(if (up) Icons.VoteUpFill else Icons.VoteUp, "Upvote", up, if (up) colors.accent else colors.quiet) { vote(1) }
         val ink = if (up) colors.accent else if (down) colors.link else colors.text
         Box(Modifier.clearAndSetSemantics { contentDescription = if (hidden) "Score hidden" else counted(held.score, "point") }) {
-            if (hidden && !held.touched) Label("Vote", size = 14, color = ink, weight = FontWeight.SemiBold) else Count(held.score, ink, held.touched)
+            if (hidden) Label("Vote", size = 14, color = ink, weight = FontWeight.SemiBold) else Count(held.score, ink, held.touched)
         }
         VoteTap(if (down) Icons.VoteDownFill else Icons.VoteDown, "Downvote", down, if (down) colors.link else colors.quiet) { vote(-1) }
     }
@@ -196,7 +196,7 @@ private fun VideoBox(app: App, post: Post, video: Video, wide: Int) {
     val playing = playback.current == post.id
     Box(Modifier.fillMaxWidth().aspectRatio(video.shape).clip(Corner).background(Color.Black).reel(post.id)
         .clickable(role = Role.Button, onClickLabel = "Open video") { app.open(ViewerScreen(video = video, post = post)) }.semantics { contentDescription = "Video: ${post.title}" }, Alignment.Center) {
-        if (playing && LocalFront.current) Reel(playback, post.id, video.file, Modifier.fillMaxSize())
+        if (playing && LocalFront.current) Reel(playback, post.id, video.file, Modifier.fillMaxSize(), spare = video.source)
         // The still picture stays until the first frame is really there.
         if (!playing || !playback.drawn) Picture(video.poster, wide, Modifier.fillMaxSize(), back = Color.Black)
         if (!playing) PlayMark()
@@ -313,7 +313,7 @@ fun PostSheet(app: App, live: Live, post: Post) {
     val own = post.author == live.account.self?.name
     SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { act { live.marks.save(post.id, post.sub) } }
     if (own) {
-        if (post.type == "text" || post.body != null) SheetRow("Edit post", Icons.Edit) { act { app.open(EditScreen(post.id, post.sub, post.body, held.edited)) } }
+        if (post.type == "text" || post.body != null) SheetRow("Edit post", Icons.Edit) { act { app.open(EditScreen(post.id, post.sub, post.path, post.body, post.cut, held.edited)) } }
         SheetRow(if (held.replies) "Turn reply notifications off" else "Turn reply notifications on", Icons.Bell) { act { live.marks.replies(post.id, post.sub) } }
         SheetRow(if (held.nsfw) "Remove NSFW mark" else "Mark as NSFW", Icons.Eye) { act { live.marks.adult(post.id) } }
         SheetRow(if (held.spoiler) "Remove spoiler mark" else "Mark as spoiler", Icons.EyeOff) { act { live.marks.spoiler(post.id) } }

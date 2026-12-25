@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -32,13 +33,15 @@ fun Shell(app: App, reconnect: () -> Unit) {
             }
             else -> Pages(app, live)
         }
-        ToastHost(app)
+        if (live?.account?.let { it.covered && it.phase == Phase.READY } != true) ToastHost(app)
     }
 }
 
 @Composable
 private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = maxWidth >= 720.dp
+    val focus = LocalFocusManager.current
+    LaunchedEffect(app.away) { if (app.away) focus.clearFocus() }
     key(live.account.self?.id) {
         val visits = app.visits
         val leaving = visits.leaving
@@ -68,17 +71,19 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
         if (!bare && !wide) Beneath(app) {
             BottomBar(app, live, Modifier.align(Alignment.Bottom).graphicsLayer { translationY = app.bars.level * size.height })
         }
-        SheetHost(app)
-        AskHost(app)
+        Box(if (live.account.covered) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) {
+            SheetHost(app)
+            AskHost(app)
+        }
         if (app.opening) Box(Modifier.fillMaxSize().background(colors.page.copy(alpha = .7f)).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
         if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.page).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
     }
 }
 
-/** What a sheet or a question covers. A screen reader cannot reach it until that is closed. */
+/** What a sheet, a question or an account that is not proven covers. A screen reader cannot reach it until then. */
 @Composable
 private fun Beneath(app: App, content: @Composable RowScope.() -> Unit) =
-    Row(Modifier.fillMaxSize().then(if (app.sheet != null || app.question != null) Modifier.clearAndSetSemantics { } else Modifier), content = content)
+    Row(Modifier.fillMaxSize().then(if (app.sheet != null || app.question != null || app.live?.account?.covered == true) Modifier.clearAndSetSemantics { } else Modifier), content = content)
 
 /** The first moment, before the session answers. It already looks like Home. */
 @Composable
