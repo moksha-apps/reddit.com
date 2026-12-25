@@ -29,6 +29,23 @@ Checked on 24 and 25 December 2026 in Moksha (Dev), Standalone, on an Android 17
 | Account | Sign in with Google, sign out, reading without an account, sign in again |
 | App | Rotation, the wide layout, offline start and recovery, interruption, text at a larger display size, screen-reader order, the Back preview |
 
+## After the code review
+
+All 17 findings in [the review](code-review.md) were fixed. These were tried again on the emulator:
+
+| Finding | What was seen |
+| --- | --- |
+| H1 | The applet covers its content while the website is open. It stays covered with the connection off, and offers Retry. Coming back took 2.3 to 5.4 s on a busy computer |
+| H3 | A comment, a reply, an edit and a deletion each showed the result that Reddit had |
+| H4 | After a post without an answer, a second tap on Post was refused. "I looked. Send it" then posted it. Two posts in a row went out without that question |
+| H5 | A post too long to read in full offers "Edit on Reddit" and no editor |
+| M1 | Recent searches after signing in were the account's own |
+| M8 | A full-screen video played again after leaving the applet and returning |
+| M9 | A custom feed was created, opened and deleted |
+| M10 | Spoilers stayed hidden in the thread, in a folded comment, in the comment list and on the post's card |
+
+The other findings need timing or replies that could not be produced on purpose. Their fixes were read and built, and not seen failing first: H2, M2, M3, M4, M5, M7, L1 and L2. M6 is in the page SDK, whose own tests pass.
+
 ## On Reddit's own page
 
 Chat, reports, Answers, saved drafts, achievements, Premium, awards, moderation, creating a community, avatar, banner, social links, blocked and muted lists, email settings and account security. The applet opened Reddit pages for posts, settings and sign-out in the checks. The chat, Premium, moderation and awards pages were not each used.

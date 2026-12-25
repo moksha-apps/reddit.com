@@ -404,6 +404,12 @@ Checked on 24 and 25 December 2026 inside the applet, signed in, on an Android 1
 
 `packaged-media-json` lists MP4 files. About one video in six has only the HLS playlist. Captions are WebVTT at `https://v.redd.it/<id>/wh_ben_en.vtt`. A new video is a link post with the domain `v.redd.it` for 10 to 30 seconds, until Reddit has processed it.
 
+One `packaged-media.redd.it` file answered Android's media client with status 200 for a byte range, which `MediaPlayer` refuses. The web page got 206 for the same file. The playlist of that video played.
+
+### Moving between pages
+
+Reddit can change its address with the browser's Navigation API and not with `history`. It does this after a custom feed is created. The page SDK follows both.
+
 ### Polls
 
 The poll arrives in `shreddit-async-loader[bundlename="shreddit_post_poll"] > shreddit-post-poll[post-id]`. Its script can take more than 8 seconds the first time. Click `faceplate-radio-input[name="poll"][value=<option id>]` and then Vote. The site sends `UpdatePostPollVoteState {input:{postId, optionId}}`. A vote cannot be changed. After it, each option shows its number, and the chosen one is bold. The phone form cannot create a poll.
