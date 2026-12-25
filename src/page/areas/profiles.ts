@@ -18,7 +18,12 @@ export const profiles: Area = {
     async block({ name, id, value }, signal) {
       const answer = { answers: ["UpdateRedditorBlockState"], names: String(id) };
       // The page of a blocked account has no such button, so the way back is the list in the settings.
-      if (!value) return { ...answer, target: await unblock(String(name), signal) };
+      if (!value) {
+        const target = await unblock(String(name), signal);
+        // The list can miss someone, so only Reddit's own word on this person counts as "not blocked".
+        if (!target && (await json(`/user/${encodeURIComponent(String(name))}/about.json`, signal)).data?.is_blocked !== false) throw new Unready("slow");
+        return { ...answer, target };
+      }
       const host = await bring(`/user/${encodeURIComponent(String(name))}/`, signal, 'shreddit-async-loader[bundlename="user_blocking"]');
       const control = await need(() => host.querySelector<HTMLElement>("user-blocking"), signal, 3000).catch(() => { throw new Unready("missing"); });
       const target = await need(() => { const found = deep<HTMLElement>(control, "li div"); return found && customElements.get("user-blocking") ? found : null; }, signal);

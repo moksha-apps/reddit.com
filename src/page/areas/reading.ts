@@ -123,7 +123,14 @@ async function deletion(ask: Ask, signal: AbortSignal, kind: "post" | "comment")
   return { target, answers: [kind === "post" ? "DeletePost" : "DeleteComment"], names: id };
 }
 
-const created = (reply: string): string => /thingid="(t1_[a-z0-9]+)"/i.exec(reply)?.[1] ?? "";
+/** The new comment in Reddit's reply, when it stands under what was answered. */
+function created(reply: string, under: string): string {
+  const above = POST.test(under) ? "postid" : "parentid";
+  for (const node of new DOMParser().parseFromString(reply, "text/html").querySelectorAll("shreddit-comment[thingid]")) {
+    if (COMMENT.test(attr(node, "thingid")) && attr(node, above) === under) return attr(node, "thingid");
+  }
+  return "";
+}
 
 export const reading: Area = {
   stages: {
@@ -139,7 +146,8 @@ export const reading: Area = {
     async votePoll(ask, signal) {
       const { id, host } = await card(ask, signal);
       const box = await need(() => host.querySelector<HTMLElement>("shreddit-post-poll"), signal);
-      if (!box.querySelector('faceplate-radio-input[name="poll"]')) return { target: null, answers: [], names: id };
+      // Without options the poll is over or was answered elsewhere, and which option was taken cannot be told from here.
+      if (!box.querySelector('faceplate-radio-input[name="poll"]')) throw new Unready("missing");
       const option = [...box.querySelectorAll<HTMLElement>('faceplate-radio-input[name="poll"]')].find(one => attr(one, "value") === String(ask.value));
       if (!option) throw new Unready("missing");
       // The code for polls loads when a poll first appears, which can take a while.
@@ -188,7 +196,7 @@ export const reading: Area = {
         host = await need(() => [...document.querySelectorAll("comment-composer-host")].find(one => one.getAttribute("post-id") === id && !one.closest("shreddit-comment")), signal, 12_000);
       }
       if (!host) throw new Unready("missing");
-      return { ...await editor(host, signal), answers: ["/create-comment"], names: "", result: created };
+      return { ...await editor(host, signal), answers: ["/create-comment"], names: "", result: reply => created(reply, id), proves: true };
     },
     async editComment(ask, signal) {
       const { id, host } = await said(ask, signal);

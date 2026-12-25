@@ -72,6 +72,8 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
       await wait(1000);
       ready = await find(ask.kind)(ask, signal);
     }
+    // The page still shows the state from before the last press, so "already so" would be a guess.
+    if (!ready.target && outdated(ask)) throw new Unready("slow");
     if (signal.aborted) return;
     if (ready.field?.isContentEditable) await empty(ready.field);
     if (signal.aborted) return;
@@ -170,6 +172,8 @@ export function settle(response: NetResponse) {
       message = accepted ? "" : refusal(reply);
     } catch { return; }
   }
+  const result = accepted ? ready.result?.(response.body) ?? "" : "";
+  if (accepted && ready.proves && !result) return;
   active = null;
   if (accepted) {
     const ask = JSON.parse(attempt.prepared.key) as Ask;
@@ -177,5 +181,5 @@ export function settle(response: NetResponse) {
     recent.set(same(ask), { value: ask.value, at: Date.now() });
   }
   note(attempt, accepted);
-  feed.set({ phase: "answered", accepted, message, result: accepted ? ready.result?.(response.body) ?? "" : "" });
+  feed.set({ phase: "answered", accepted, message, result });
 }

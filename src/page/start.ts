@@ -19,7 +19,8 @@ export const feeds = {
   list: feed({ shape: "list", keyed: true, max: ROWS_MAX, load: run }),
   /** The same without an account. */
   guest: feed({ shape: "list", keyed: true, max: ROWS_MAX, load: (key, signal, handle) => {
-    if (viewer(document)) throw new Error("Someone is signed in");
+    // Who is signed in may be asked at any time. The applet compares it with the account it knows.
+    if (JSON.parse(key).kind !== "me" && viewer(document)) throw new Error("Someone is signed in");
     return run(key, signal, handle);
   } }),
   /** One of Reddit's controls, made ready for one press. */

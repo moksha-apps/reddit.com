@@ -8,8 +8,11 @@ export interface Block { t: string; d?: number; n?: number; x?: Span[]; s?: stri
 export const Mark = { BOLD: 1, ITALIC: 2, CODE: 4, STRIKE: 8, SPOILER: 16, RAISED: 32 } as const;
 const MARKS: Record<string, number> = { strong: 1, b: 1, em: 2, i: 2, code: 4, del: 8, s: 8, strike: 8, "shreddit-spoiler": 16, sup: 32 };
 const BLOCKS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "pre", "table", "hr", "figure", "div", "img", "shreddit-player", "article", "section"]);
-/** Together a body stays under what one record may hold. */
+/** Together a body stays under what one record may hold, in bytes. */
 const BODY_MAX = 36_000;
+const encoder = new TextEncoder();
+/** The size of a value as it travels, which is in UTF-8. */
+export const bytes = (value: unknown): number => encoder.encode(JSON.stringify(value)).length;
 
 function add(spans: Span[], text: string, marks: number, to: string) {
   if (!text) return;
@@ -94,6 +97,13 @@ function table(root: Element): Block {
   return { t: "table", n: root.querySelector("thead") ? 1 : 0, r: rows };
 }
 
+/** The start of a block that alone is more than a body may hold. A character takes at most three bytes. */
+function start(block: Block | undefined): Block[] {
+  if (!block?.x) return [];
+  let left = Math.floor(BODY_MAX / 3) - 1_000;
+  return [{ ...block, x: block.x.slice(0, 200).map(([text, ...rest]): Span => { const kept = text.slice(0, left); left -= kept.length; return [kept, ...rest]; }).filter(span => span[0]) }];
+}
+
 /** A body as blocks. The second value says that some of it did not fit. */
 export function rich(root: Element | null | undefined): { body: Block[]; cut: boolean } {
   if (!root) return { body: [], cut: false };
@@ -101,10 +111,18 @@ export function rich(root: Element | null | undefined): { body: Block[]; cut: bo
   walk(root, out, 0, 0);
   let size = 0;
   for (let index = 0; index < out.length; index++) {
-    size += JSON.stringify(out[index]).length;
-    if (size > BODY_MAX) return { body: out.slice(0, index), cut: true };
+    size += bytes(out[index]) + 1;
+    if (size > BODY_MAX) return { body: index ? out.slice(0, index) : start(out[0]), cut: true };
   }
   return { body: out, cut: false };
+}
+
+/** The words of an element with every hidden part covered, because a card has nothing to tap. */
+function shown(node: Element): string {
+  if (!node.querySelector("shreddit-spoiler")) return words(node);
+  const copy = node.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll("shreddit-spoiler")) hidden.replaceWith("▇▇▇");
+  return words(copy);
 }
 
 /** The first words of a body, for a card. */
@@ -113,10 +131,9 @@ export const excerpt = (root: Element | null | undefined, length = 420): string 
   const parts: string[] = [];
   for (const node of root.querySelectorAll("p, li, h1, h2, h3, pre")) {
     if (node.parentElement?.closest("li, pre") && root.contains(node.parentElement)) continue;
-    // Hidden words stay hidden in a card too.
-    parts.push([...node.querySelectorAll("shreddit-spoiler")].length ? words(node).replace(words(node.querySelector("shreddit-spoiler")), "▇▇▇") : words(node));
+    parts.push(shown(node));
     if (parts.join("\n").length > length) break;
   }
-  const text = parts.filter(Boolean).join("\n") || words(root);
+  const text = parts.filter(Boolean).join("\n") || shown(root);
   return text.length > length ? text.slice(0, length).trimEnd() + "…" : text;
 };

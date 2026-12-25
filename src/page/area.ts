@@ -33,6 +33,8 @@ export interface Ready {
   refuses?: () => string;
   /** Reads what the applet wants back from the reply, such as the id of a new comment. */
   result?: (reply: string) => string;
+  /** Whether an accepted reply without a `result` proves nothing. The press then stays without an answer. */
+  proves?: boolean;
 }
 
 export type Stage = (ask: Ask, signal: AbortSignal) => Promise<Ready>;
