@@ -66,6 +66,13 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, back)
         // From Android 12 the system itself moves the applet aside, and it can show the home screen while the finger moves.
         if (Build.VERSION.SDK_INT >= 31) scope.launch { snapshotFlow { app.bottom }.collect { back.isEnabled = !it } }
+        // A session that ends takes this view out of the window, so the screen that offers to start again needs it back.
+        fun ended() {
+            filled = false
+            app.end()
+            if (screen.parent == null) root.addView(screen)
+            root.bringToFront()
+        }
         scope.launch {
             try {
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE)
@@ -84,13 +91,9 @@ class MainActivity : ComponentActivity() {
                 opened.mount(MAIN, root, screen, app.palette.page.argb()) { }
                 opened.mount(ACTION, behind, View(this@MainActivity), app.palette.page.argb()) { }
                 filled = true
-                opened.failure.collect { if (it != null) { filled = false; app.end() } }
+                opened.failure.collect { if (it != null) ended() }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) {
-                filled = false
-                app.end()
-                if (screen.parent == null) root.addView(screen)
-            }
+            catch (_: Exception) { ended() }
         }
     }
 
