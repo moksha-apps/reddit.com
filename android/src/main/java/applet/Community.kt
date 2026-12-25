@@ -243,7 +243,7 @@ class FolderScreen(private val with: String = "") : Screen {
     private var unsure by mutableStateOf(false)
 
     @Composable
-    override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.page).imePadding()) {
+    override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(app, "New custom feed", close = true) {
             Pill(if (busy) "Creating…" else "Create", enabled = name.isNotBlank() && !busy) { make(app, live) }
         }

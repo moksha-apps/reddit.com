@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 fun Shell(app: App, reconnect: () -> Unit) {
     app.bars.travel = with(LocalDensity.current) { (BarHeight + TabsHeight).toPx() }
     val live = app.live
-    Box(Modifier.fillMaxSize().background(colors.page)) {
+    Box(Modifier.fillMaxSize()) {
         when {
             app.ended -> Blank("Reddit was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", reconnect)
             live == null || live.account.phase == Phase.STARTING -> Opening(app)
@@ -55,6 +55,8 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                     key(page) {
                         val upper = index == pages.lastIndex && pages.size > 1
                         val under = index < pages.lastIndex
+                        // The view behind all pages has this colour already. Only a page that moves over another one paints its own.
+                        val paper = colors.page
                         // Covered, it cannot be reached. It is still drawn when the page above lets it through.
                         val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
                         Box(Modifier.fillMaxSize().graphicsLayer {
@@ -62,7 +64,7 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                             else if (upper && page.rises) translationY = (1f - visits.cover.value) * size.height
                             else if (upper) translationX = (1f - visits.cover.value) * size.width
                             else if (under && !pages.last().rises && !pages.last().clear) translationX = -visits.cover.value * size.width * .2f
-                        }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier).then(if (page.clear) Modifier else Modifier.background(colors.page))
+                        }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier).drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f)) drawRect(paper) }
                             .pointerInput(Unit) { detectTapGestures { } }) { CompositionLocalProvider(LocalFront provides (page === visits.top)) { page.Draw(app, live) } }
                     }
                 }
