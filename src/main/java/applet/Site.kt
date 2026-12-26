@@ -70,12 +70,12 @@ class Reader(private val session: Session, private val account: Account) {
         else Query(MAIN, feed, mapOf("feedKey" to key), "account", emptyList(), "private")
         return try {
             withTimeoutOrNull(35_000) {
-                session.observe(query, Bounds(0, 256)) { it }.use { watch ->
+                session.observeObjects(query, Bounds(0, 256)).use { watch ->
                     var told = false
                     watch.states.map { state ->
                         when (state) {
                             is FeedState.Rows -> state.items.firstOrNull()?.takeIf { state.items.size.toLong() >= state.total.toLong() }?.let { top ->
-                                val head = JSONObject(top.value)
+                                val head = top.value
                                 val done = head.optBoolean("done")
                                 // A long answer comes in pieces, and only the last one is marked complete.
                                 if (done && !state.complete) return@map null

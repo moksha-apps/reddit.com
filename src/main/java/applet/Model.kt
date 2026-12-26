@@ -123,8 +123,7 @@ private fun media(from: JSONObject): Media? {
 }
 
 /** Turns what the page sent into a row. Run it away from the main thread. A row this version does not know is left out. */
-fun row(json: String): Row? {
-    val o = JSONObject(json)
+fun row(o: JSONObject): Row? {
     val id = o.text("id")
     fun s(name: String) = o.text(name)
     fun n(name: String) = o.optLong(name)
