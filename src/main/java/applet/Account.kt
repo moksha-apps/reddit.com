@@ -56,7 +56,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
             // It ends when the session does, which can be while it is still being opened. Only a session that lives on is watched again.
             while (session.failure.value == null) {
                 try {
-                    session.observe(Query(MAIN, "session", emptyMap(), "memory", emptyList(), "memory"), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+                    session.observeObjects(Query(MAIN, "session", emptyMap(), "memory", emptyList(), "memory"), Bounds(0, 1)).use { watch ->
                         watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collectLatest { state ->
                             if (state !is FeedState.Rows) return@collectLatest
                             when (state.items.singleOrNull()?.value?.optJSONObject("value")?.optString("phase")) {
@@ -160,7 +160,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     private suspend fun asked(): String? = withTimeoutOrNull(10_000) {
         val key = JSONObject().put("kind", "me").put("nonce", "doubt ${++asks}").toString()
         try {
-            session.observe(Query(MAIN, "guest", mapOf("feedKey" to key), "memory", emptyList(), "memory"), Bounds(0, 4)) { JSONObject(it) }.use { watch ->
+            session.observeObjects(Query(MAIN, "guest", mapOf("feedKey" to key), "memory", emptyList(), "memory"), Bounds(0, 4)).use { watch ->
                 watch.states.mapNotNull { state ->
                     when (state) {
                         is FeedState.Rows -> {
@@ -178,7 +178,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     private suspend fun read(): Self? = withTimeoutOrNull(2_000) {
         try {
-            session.observe(Query(MAIN, "self", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+            session.observeObjects(Query(MAIN, "self", emptyMap(), "account", emptyList(), "private"), Bounds(0, 1)).use { watch ->
                 watch.states.mapNotNull { state ->
                     when (state) {
                         is FeedState.Rows -> state.items.singleOrNull()?.value?.optJSONObject("value")?.let { Self(it.optString("id"), it.optString("name")) }?.takeIf { it.id.isNotEmpty() }
