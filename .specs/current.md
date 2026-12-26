@@ -79,13 +79,13 @@ The phone website has no control for these, so the applet has none either: creat
 
 | Path | Contents |
 | --- | --- |
-| `android/moksha.json` | The feeds, fields and commands |
+| `moksha.json` | The feeds, fields and commands |
 | `src/page/areas/` | Reads and actions for each part of Reddit |
 | `src/page/stage.ts`, `controls.ts`, `rich.ts` | Preparing and pressing Reddit's controls |
 | `src/page/read.ts`, `transport.ts` | Fetching and publishing lists |
-| `android/src/main/java/applet/App.kt`, `Routes.kt`, `Chrome.kt` | Pages, tabs, addresses and bars |
-| `android/src/main/java/applet/Actions.kt`, `Journal.kt`, `Marks.kt` | Actions, attempts and the state that every copy of a post shares |
-| `android/src/main/java/applet/Theme.kt`, `Kit.kt` | The three themes and the shared controls |
+| `src/main/java/applet/App.kt`, `Routes.kt`, `Chrome.kt` | Pages, tabs, addresses and bars |
+| `src/main/java/applet/Actions.kt`, `Journal.kt`, `Marks.kt` | Actions, attempts and the state that every copy of a post shares |
+| `src/main/java/applet/Theme.kt`, `Kit.kt` | The three themes and the shared controls |
 
 ## Measuring speed
 

@@ -25,7 +25,7 @@ Run `../../../node_modules/.bin/tsc -p .` in the repository root to check the ty
 
 ## Find your way
 
-The page module is in `../src/page/` and the screens are in `src/main/java/applet/`. [How the applet works](../.specs/current.md) explains both and lists the decisions. The [website map](../.specs/website-map.md) lists Reddit's addresses, elements and requests. The [acceptance record](../.specs/acceptance.md) lists what was checked.
+The page module is in `src/page/` and the screens are in `src/main/java/applet/`. [How the applet works](.specs/current.md) explains both and lists the decisions. The [website map](.specs/website-map.md) lists Reddit's addresses, elements and requests. The [acceptance record](.specs/acceptance.md) lists what was checked.
 
 ## Themes
 
