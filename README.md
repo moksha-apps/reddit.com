@@ -8,12 +8,14 @@ You need JDK 17, Android SDK 37 with `ANDROID_HOME` set to its directory, and a 
 
 This applet uses the `load` callback for keyed feeds in `@moksha/page`, added in Moksha commit `b02d2397`. Run `npm run build:local` in the Moksha checkout after that commit.
 
-Name the emulator or phone, then build, install and open the app:
+From the applet root, check the source before building the default Dev APK.
 
 ```sh
-export ANDROID_SERIAL=<serial>
-npm start
+npm run check
+npm run build
 ```
+
+To install and open it, set `ANDROID_SERIAL` to your assigned emulator and run `npm start` in the same shell. This also rebuilds the app.
 
 | Command | What it does |
 | --- | --- |
@@ -21,7 +23,7 @@ npm start
 | `npm run build` | Builds Standalone, which needs nothing else installed |
 | `npm run build:lite` | Builds Lite, which uses the Moksha app on the same phone. Set `MOKSHA_RUNTIME_APK` first |
 
-Run `../../../node_modules/.bin/tsc -p .` in the repository root to check the types in `src/`.
+In the standard Moksha workspace, run `../../../node_modules/.bin/tsc -p .` in the repository root to check the types in `src/`.
 
 ## Find your way
 
@@ -30,3 +32,7 @@ The page module is in `src/page/` and the screens are in `src/main/java/applet/`
 ## Themes
 
 Settings offers Follow system, `light`, `dark` and `moksha-light-theme`.
+
+## Contributing
+
+Start with [the contribution guide](CONTRIBUTING.md). See [project instructions](AGENTS.md) for local conventions and [open follow-ups](TODO.md) for work that still needs verification.
