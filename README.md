@@ -6,7 +6,7 @@ An Android app for Reddit with native screens, built with [Moksha](https://githu
 
 You need JDK 17, Android SDK 37 with `ANDROID_HOME` set to its directory, and a Moksha checkout with `MOKSHA_HOME` set to its directory.
 
-This applet uses the `load` callback for keyed feeds in `@moksha/page`, added in Moksha commit `b02d2397`. Run `npm run build:local` in the Moksha checkout after that commit.
+Use a Moksha checkout that includes `Session.observeObjects` from commit `3d0645c3`. Run `npm run build:local` in that checkout before building the applet.
 
 From the applet root, check the source before building the default Dev APK.
 
