@@ -66,7 +66,7 @@ Reddit's own composer makes the reCAPTCHA token for posts and comments. The appl
 | Phone turns | The activity handles configuration changes itself, so open pages stay open |
 | Back at Home | The app moves to the background and keeps its pages. On Android 12 and later the system draws its own preview of the launcher |
 | Back elsewhere | The page follows the finger and shows the previous one. An open sheet leans. A form stays still, because it may ask to keep a draft |
-| Top right corner | The Debug button of the SDK covers 48 dp in every build. Every top bar leaves 60 dp free |
+| Diagnostics | Settings opens Accessibility. The top bar uses its full width |
 | Icons | Drawn for this applet. The Reddit logo is not used |
 
 ## What opens Reddit

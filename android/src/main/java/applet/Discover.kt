@@ -31,7 +31,7 @@ class DiscoverScreen : Screen {
     override fun Draw(app: App, live: Live) {
         val listing = remember { listing ?: Listing(live, "explore", address, arrange = { rows -> topics = rows.filterIsInstance<Topic>(); placed(rows) }).also { this.listing = it } }
         Framed(app, {
-            Row(Modifier.padding(start = 16.dp, top = 4.dp, end = WheelRoom, bottom = 4.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(colors.field)
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(colors.field)
                 .clickable(role = Role.Button) { app.open(SearchScreen("")) }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Search, colors.quiet, Modifier.padding(end = 10.dp), 20.dp)
                 Label("Search Reddit", size = 16, color = colors.quiet)
@@ -120,7 +120,7 @@ class SearchScreen(text: String, private val inside: String = "") : Screen {
             live.reader.read("search", "at" to Site.search(text.trim(), "communities", "", "", "")).let { if (it.good) { live.marks.take(it.rows); ideas = it.rows.filterIsInstance<Community>().take(8) } }
         }
         Framed(app, {
-            Row(Modifier.fillMaxWidth().height(BarHeight).padding(end = WheelRoom, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Back, "Back") { focus.clearFocus(); app.back() }
                 Field(text, { text = it; writing = true }, if (inside.isEmpty()) "Search Reddit" else "Search r/$inside", Modifier.weight(1f).focusRequester(field), one = true, act = ImeAction.Search, capitals = false, done = { focus.clearFocus(); go(live, text) }) {
                     if (text.isNotEmpty()) Tap(Icons.Close, "Clear", tint = colors.quiet, size = 18.dp) { text = ""; writing = true; runCatching { field.requestFocus() } }

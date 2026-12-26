@@ -38,7 +38,7 @@ class InboxScreen : Screen {
         val (listing, state) = held(live)
         LaunchedEffect(live.inbox.count) { live.inbox.opened() }
         Framed(app, {
-            Row(Modifier.fillMaxWidth().height(BarHeight).padding(start = 16.dp, end = WheelRoom), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(BarHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label("Inbox", Modifier.weight(1f).semantics { heading() }, 20, colors.strong, FontWeight.Bold)
                 Tap(Icons.Chat, "Chat", tint = colors.quiet) { app.reveal("/chat/", "Chat") }
                 Tap(Icons.Dots, "More options", tint = colors.quiet) {
