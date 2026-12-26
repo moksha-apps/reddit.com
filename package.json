@@ -1,6 +1,6 @@
 {
   "name": "android",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "scripts": {
     "start": "npm run build && adb install -r build/outputs/apk/standalone/developer/applet-standalone-developer.apk && adb shell am start -n app.moksha.a90ce957778d13b453b74.dev/applet.MainActivity",
