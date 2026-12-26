@@ -157,10 +157,16 @@ export function settle(response: NetResponse) {
   if (!attempt || response.method !== "POST") return;
   if (response.sentAt !== undefined && response.sentAt < attempt.startedAt - 50) return;
   const { ready, feed } = attempt.prepared;
+  const { origin, pathname: path } = new URL(response.url, location.origin);
+  if (origin !== location.origin) return;
   const sent = decode(response.requestBody ?? "");
-  const path = new URL(response.url, location.origin).pathname;
   const operation = /"operation"\s*:\s*"(\w+)"/.exec(sent)?.[1];
-  if (!ready.answers.some(answer => answer === operation || (answer.startsWith("/") && path.includes(answer)))) return;
+  const graphql = /^\/svc\/shreddit\/graphql\/?$/.test(path);
+  if (!ready.answers.some(answer => {
+    if (graphql) return answer === operation;
+    if (!answer.startsWith("/")) return false;
+    return path.endsWith(answer) || path.includes(answer + "/");
+  })) return;
   if (ready.names && !sent.includes(ready.names) && !path.includes(ready.names)) return;
   let accepted = response.status === 200;
   let message = "";
