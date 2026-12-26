@@ -133,7 +133,7 @@ class MeScreen : Screen {
             Line("Settings", glyph = Icons.Settings) { app.open(SettingsScreen()) }
             return@Column
         }
-        Row(Modifier.fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.open(ProfileScreen(self.name)) }.padding(start = 16.dp, top = 16.dp, end = WheelRoom, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.open(ProfileScreen(self.name)) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(live.mine.picture, 56.dp, Modifier.padding(end = 14.dp), self.name)
             Column(Modifier.weight(1f)) {
                 Label("u/${self.name}", Modifier.semantics { heading() }, 20, colors.strong, FontWeight.Bold, 1)

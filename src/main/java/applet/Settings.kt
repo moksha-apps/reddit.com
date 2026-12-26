@@ -1,5 +1,6 @@
 package applet
 
+import computer.nirvana.moksha.runtime.DebugControls
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +28,7 @@ class SettingsScreen : Screen {
             val look = app.appearance
             Head("This app")
             Line("Theme", look.look.label, glyph = Icons.Sun) { app.show { LookSheet(app) } }
+            Line("Accessibility", glyph = Icons.Settings) { DebugControls.showSettings(app.context) }
             Line("How posts look", look.density.label, glyph = Icons.Card) { app.show { DensitySheet(app) } }
             Toggle("Play videos by themselves", "Without sound, while they are in view", look.autoplay) { look.autoplay = it }
             Toggle("Swipe to vote and reply", "Swipe a post or a comment to the left to upvote it, or to the right to reply", look.swipes) { look.swipes = it }

@@ -66,7 +66,7 @@ Reddit's own composer makes the reCAPTCHA token for posts and comments. The appl
 | Phone turns | The activity handles configuration changes itself, so open pages stay open |
 | Back at Home | The app moves to the background and keeps its pages. On Android 12 and later the system draws its own preview of the launcher |
 | Back elsewhere | The page follows the finger and shows the previous one. An open sheet leans. A form stays still, because it may ask to keep a draft |
-| Top right corner | The Debug button of the SDK covers 48 dp in every build. Every top bar leaves 60 dp free |
+| Diagnostics | Settings opens Accessibility. The top bar uses its full width |
 | Icons | Drawn for this applet. The Reddit logo is not used |
 
 ## What opens Reddit
@@ -79,13 +79,13 @@ The phone website has no control for these, so the applet has none either: creat
 
 | Path | Contents |
 | --- | --- |
-| `android/moksha.json` | The feeds, fields and commands |
+| `moksha.json` | The feeds, fields and commands |
 | `src/page/areas/` | Reads and actions for each part of Reddit |
 | `src/page/stage.ts`, `controls.ts`, `rich.ts` | Preparing and pressing Reddit's controls |
 | `src/page/read.ts`, `transport.ts` | Fetching and publishing lists |
-| `android/src/main/java/applet/App.kt`, `Routes.kt`, `Chrome.kt` | Pages, tabs, addresses and bars |
-| `android/src/main/java/applet/Actions.kt`, `Journal.kt`, `Marks.kt` | Actions, attempts and the state that every copy of a post shares |
-| `android/src/main/java/applet/Theme.kt`, `Kit.kt` | The three themes and the shared controls |
+| `src/main/java/applet/App.kt`, `Routes.kt`, `Chrome.kt` | Pages, tabs, addresses and bars |
+| `src/main/java/applet/Actions.kt`, `Journal.kt`, `Marks.kt` | Actions, attempts and the state that every copy of a post shares |
+| `src/main/java/applet/Theme.kt`, `Kit.kt` | The three themes and the shared controls |
 
 ## Measuring speed
 
