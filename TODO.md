@@ -1,10 +1,167 @@
-# Remaining verification
+# Reddit tasks
+
+Use the matching sections of the [product specification](SPEC.md) for scope. An unmarked task can still need assessment.
+
+## 1. Accounts and onboarding
+
+- [ ] Sign in for the first time.
+- [ ] Look around without an account.
+- [ ] Pick interests and first communities.
+- [ ] Switch account.
+- [ ] Add another account.
+- [ ] Manage or remove an account.
+- [ ] Sign in again after Reddit signs you out.
+
+## 2. Feed controls and posts
+
+- [ ] Change how a feed is sorted.
+- [ ] See what's popular in one country.
+- [ ] Change the view.
+- [ ] Vote on a post.
+- [ ] Vote in a poll.
+- [ ] Save a post.
+- [ ] Follow a post.
+- [ ] Hide a post or see fewer like it.
+- [ ] Share a post.
+- [ ] Copy a link or text.
+- [ ] Open a covered post.
+- [ ] Deal with an ad.
+- [ ] Report something.
+- [ ] Get help for someone.
+- [ ] Mute a community from a post.
+
+## 3. Post detail and discussion
+
+- [ ] Read a thread.
+- [ ] Sort or follow comments live.
+- [ ] Search inside the comments.
+- [ ] Narrow or tidy a thread.
+- [ ] Vote on a comment.
+- [ ] Write a comment or reply.
+- [ ] Edit your comment.
+- [ ] Delete your comment.
+- [ ] Look at a picture and save it.
+- [ ] Look through a gallery.
+- [ ] Watch a video.
+- [ ] Read a linked page alongside its comments.
+
+## 4. Explore and search
+
+- [ ] Find and join a community.
+- [ ] Ask Answers a question.
+- [ ] Reopen or clear past questions.
+- [ ] Search Reddit.
+- [ ] Clear recent searches.
+- [ ] Search inside a community.
+
+## 5. Community membership
+
+- [ ] Browse a community.
+- [ ] Show only one flair.
+- [ ] Leave a community.
+- [ ] Choose how much a community notifies you.
+- [ ] Favourite a community.
+- [ ] Set your flair.
+- [ ] Message the moderators.
+- [ ] Make a custom feed.
+- [ ] Change, copy, share or delete a custom feed.
+- [ ] Add a community to a custom feed.
+- [ ] Ask to join a private community.
+- [ ] Open an adult or quarantined community.
+- [ ] Recover from a community that can't be opened.
+- [ ] Find one of your communities.
+- [ ] Create a community.
+
+## 6. Publishing and drafts
+
+- [ ] Write a text post.
+- [ ] Add a link inside the text.
+- [ ] Post pictures.
+- [ ] Post a video.
+- [ ] Post a link or a poll.
+- [ ] Set flair and tags.
+- [ ] Send a post.
+- [ ] Leave the composer.
+- [ ] Continue or delete a draft.
+- [ ] Crosspost.
+- [ ] Edit or mark your post.
+- [ ] Delete your post.
+- [ ] See how your post is doing.
+
+## 7. Inbox
+
+- [ ] Go through notifications.
+- [ ] Quiet one kind of notification.
+- [ ] Answer from the lock screen.
+- [ ] Send a private message.
+- [ ] Read and manage a message.
+- [ ] Start a chat.
+- [ ] Answer a chat request.
+- [ ] Send chat messages.
+- [ ] React to, copy or delete a message.
+- [ ] Mute, hide or block a chat.
+
+## 8. Profiles and history
+
+- [ ] Edit your profile.
+- [ ] Return to something saved or voted on.
+- [ ] Clear your history.
+- [ ] Unhide a post.
+- [ ] See your achievements.
+- [ ] Follow someone.
+- [ ] Block or unblock someone.
+- [ ] Open a profile that isn't available.
+
+## 9. Account and app settings
+
+- [ ] Change a setting.
+- [ ] Turn on phone notifications.
+- [ ] Set quiet hours.
+- [ ] Set the usual comment order.
+- [ ] Hide posts containing a word.
+- [ ] Manage blocked people and muted communities.
+- [ ] Free up space.
+- [ ] Sign out.
+
+## Interaction details
+
+- [ ] Preserve each feed's view choice and provide alternatives to swipe voting and saving.
+- [ ] Show the selected choice in sheets.
+- [ ] Offer Undo on reversible feed and membership changes.
+- [ ] Keep recent queries on this phone.
+- [ ] Show trending terms, removable community scope, flair shortcuts and parent posts on comment results.
+- [ ] Let authors drag pictures into order and add individual captions, links and descriptions.
+- [ ] Distinguish required flair, mature, spoiler and brand-affiliation labels.
+- [ ] Offer three days initially for a poll.
+- [ ] Show upload and Answers progress.
+- [ ] Handle missing, banned, restricted and quarantined communities separately.
+- [ ] Explain how to continue from empty feeds, drafts, chats and searches.
+
+## Preference coverage
+
+- [ ] Set gender, feed location, profile maturity, activity visibility by community, follower visibility, discoverability and ad personalization or topic exclusions.
+- [ ] Choose app and content languages, translation, mature content and blur, recommendations, hidden words, blocked people and muted communities.
+- [ ] Set comment defaults, automatic moderator folding, link handling and the attached post panel.
+- [ ] Control opening feed, view density, video and image data use, gestures, jump button and text size.
+- [ ] Set alert categories, per-community levels and quiet hours.
+- [ ] Control chat and message eligibility, online presence and Android notification permission.
+- [ ] Report media and offline feed space separately and allow downloaded media cleanup.
+
+## Recovery and decisions
+
+- [ ] Distinguish loading, empty collections, offline, failed requests, expired sessions, rate limits and changed pages.
+- [ ] Preserve rejected posts, replies and chat drafts. Revert refused votes and reconcile uncertain sends.
+- [ ] Validate site labels, limits, report choices, sort options and archival rules before relying on them. The original exploration could not verify Reddit live.
+- [ ] Resolve conflicts between feed and post swipes, archived voting, achievement totals, stale Join and deleted rows, signed-out badges and the destination after one account signs out.
+- [ ] Define draft selection actions and the ownership of reading preferences. Specify entry points for interests, crisis help, challenges, rules, quarantine, captions, Android permission and Top time ranges.
+
+## Remaining verification
 
 - [ ] Open Me, Settings, then Accessibility with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
 - [ ] With test data, start a diagnostic recording. Confirm the timer and Stop control stay visible across navigation, then stop and preview the report.
 - [ ] Delete the test report and reopen the menu. Confirm the report actions disappear.
 - [ ] Inspect the app icon in the Android launcher and confirm the artwork is centered and recognizable.
 
-## Distribution
+### Distribution
 
 - [ ] When verifying Lite for distribution, repeat the menu and recording checks with the shared renderer.
