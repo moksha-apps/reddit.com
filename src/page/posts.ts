@@ -73,6 +73,20 @@ function poll(post: Element): Record<string, unknown> | null {
   return { open: ends > 0, options: results, total: number(attr(box.querySelector("faceplate-number"), "number")), ends };
 }
 
+/** Only links to the same external article belong together. Keep query parameters that select content. */
+export function story(address: string): string {
+  let url: URL;
+  try { url = new URL(address); } catch { return ""; }
+  if (!["https:", "http:"].includes(url.protocol) || url.username || url.password ||
+      /(^|\.)(reddit\.com|redd\.it)$/i.test(url.hostname) || url.pathname === "/" && !url.search) return "";
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^(utm_|fbclid$|gclid$)/i.test(key)) url.searchParams.delete(key);
+  }
+  if (url.pathname === "/" && !url.search) return "";
+  url.hash = "";
+  return url.href;
+}
+
 /** A post from its `shreddit-post` element. A whole one also has its body, which a list leaves out. */
 export function post(node: Element, whole = false): Row | null {
   const id = attr(node, "id");
@@ -87,6 +101,9 @@ export function post(node: Element, whole = false): Row | null {
   const body = whole ? rich(content) : null;
   return {
     k: "post", id, type,
+    story: type === "link" ? story(link(attr(node, "content-href"))) : "",
+    affiliate: has(node, "is-brand-affiliate") || !!node.querySelector('[slot="brand-affiliate"], [data-testid="brand-affiliate"]'),
+    promoted: has(node, "promoted") || has(node, "is-promoted"),
     title: attr(node, "post-title"), path: attr(node, "permalink"), url: link(attr(node, "content-href")),
     author: attr(node, "author"), authorId: attr(node, "author-id"), gone: has(node, "is-author-deleted"),
     sub: attr(node, "subreddit-name"), subName: attr(node, "subreddit-prefixed-name").replace(/^u_/, "u/"), subId: attr(node, "subreddit-id"),

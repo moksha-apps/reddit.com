@@ -17,6 +17,24 @@ import androidx.compose.ui.unit.dp
 fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
     when (row) {
         is Post -> PostCard(app, live, row, inside)
+        is Story -> Column {
+            PostCard(app, live, row.discussions.first(), inside)
+            Line("More discussions of this story", counted(row.discussions.size.toLong(), "post"), glyph = Icons.Comment) {
+                app.show {
+                    SheetTitle("Discussions")
+                    for (post in row.discussions) {
+                        val title = when {
+                            post.spoiler -> "Spoiler"
+                            post.nsfw -> "Adult post"
+                            else -> post.title
+                        }
+                        Line(post.subName, title, glyph = Icons.Comment) {
+                            app.open(ThreadScreen(post.id, post.sub, start = post))
+                        }
+                    }
+                }
+            }
+        }
         is Said -> SaidCard(app, live, row)
         is Found -> FoundCard(app, row)
         is Community -> CommunityRow(app, live, row)

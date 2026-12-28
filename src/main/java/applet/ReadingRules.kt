@@ -1,0 +1,20 @@
+package applet
+
+import java.net.URI
+
+/** Equal endpoints pause alerts for the whole day. The end minute itself is outside quiet hours. */
+fun quietAt(start: Int, end: Int, minute: Int): Boolean =
+    if (start < end) minute in start until end else minute >= start || minute < end
+
+private val redditRoutes = Regex("/(?:(?:r|u|user)/[A-Za-z0-9_-]{1,50}(?:/comments/[a-z0-9]+(?:/[A-Za-z0-9_%-]+(?:/[a-z0-9]+)?)?)?|comments/[a-z0-9]+)/?")
+
+/** Accept named discussions, profiles and communities. Drop tracking fields and fragments. */
+fun readingPath(address: String): String? {
+    if (address.length > 4096) return null
+    val uri = runCatching { URI(address) }.getOrNull() ?: return null
+    if (uri.scheme != "https" || uri.userInfo != null || uri.port != -1 || uri.isOpaque) return null
+    val path = uri.rawPath ?: return null
+    if (uri.host == "redd.it" && path.matches(Regex("/[a-z0-9]+/?"))) return "/comments/" + path.trim('/')
+    if (uri.host !in setOf("reddit.com", "www.reddit.com") || !redditRoutes.matches(path)) return null
+    return path
+}

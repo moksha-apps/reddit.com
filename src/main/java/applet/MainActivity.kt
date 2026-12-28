@@ -49,6 +49,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) setIntent(intent)
+        app.incoming = incomingLink(intent)
         app.alert = intent.getStringExtra(Alerts.OPEN)
     }
 
@@ -63,6 +65,7 @@ class MainActivity : ComponentActivity() {
         DebugControls.install(this)
         val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
         app = App(this, appearance, scope)
+        app.incoming = incomingLink(intent)
         app.alert = intent.getStringExtra(Alerts.OPEN)
         intent.removeExtra(Alerts.OPEN)
         paint(appearance.palette())
@@ -86,7 +89,10 @@ class MainActivity : ComponentActivity() {
                 val size = androidx.compose.ui.unit.Density(system.density, system.fontScale * appearance.textSize.scale)
                 Themed(palette) {
                     CompositionLocalProvider(LocalImages provides app.images, LocalDensity provides size) { Shell(app, ::recreate) }
-                    app.live?.let { it.alerts.Observe() }
+                    app.live?.let {
+                        it.alerts.Observe()
+                        Incoming(app, it)
+                    }
                 }
             }
         }

@@ -68,6 +68,23 @@ class SettingsScreen : Screen {
             }
             Toggle("Fold moderator comments", "Applies when you open a discussion", live.data.read("foldMods") == "true") { live.data.write("foldMods", it.toString()) }
             Toggle("Jump to next comment", "Show a shortcut in discussions", live.data.read("jump") != "false") { live.data.write("jump", it.toString()) }
+            Toggle("Return to discussion", "When opening an article from a feed, show its discussion after you close the page.", live.data.read("articleThread") == "true") { live.data.write("articleThread", it.toString()) }
+            Toggle("Confirm outside links", "Ask before leaving Reddit for another website.", live.data.read("askLinks") == "true") { live.data.write("askLinks", it.toString()) }
+            Head("Storage")
+            var refresh by remember { mutableIntStateOf(0) }
+            val media by produceState<Long?>(null, refresh) { value = app.images.diskBytes() }
+            fun bytes(value: Long) = android.text.format.Formatter.formatFileSize(app.context, value)
+            val scope = rememberCoroutineScope()
+            Line("Clear picture cache", media?.let { bytes(it) + " on disk, " + bytes(app.images.memoryBytes()) + " in memory" } ?: "Checking size…", glyph = Icons.Photo) {
+                app.ask("Clear cached pictures?", "This clears previews for all profiles. Saved pictures and drafts stay on your phone.", "Clear") {
+                    scope.launch {
+                        val cleared = app.images.clearPictures()
+                        refresh++
+                        app.tell(if (cleared) "Picture cache cleared" else "Some cached pictures couldn’t be cleared")
+                    }
+                }
+            }
+            Line("Offline feeds", "Feed lists stay in memory. No offline copies.", open = null)
             Head("About")
             val version = remember { app.context.run { packageManager.getPackageInfo(packageName, 0).versionName } }
             Line("Reddit", "Version $version", glyph = Icons.Globe) { app.reveal("/", "Reddit") }

@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
-import android.net.http.HttpResponseCache
+import java.io.ByteArrayOutputStream
 import android.os.Build
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
@@ -35,8 +35,15 @@ class Images(context: Context, private val scope: CoroutineScope) {
     private val fetching = Semaphore(6)
     private val decoding = Semaphore(2)
 
-    init {
-        scope.launch(Dispatchers.IO) { runCatching { HttpResponseCache.install(File(context.cacheDir, "pictures"), 64L shl 20) } }
+    // Avoid a process-wide cache shared between profiles. Old downloads are cleared only on request.
+    private val legacy = File(context.cacheDir, "pictures")
+    suspend fun diskBytes() = withContext(Dispatchers.IO) {
+        legacy.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+    fun memoryBytes() = memory.size().toLong()
+    suspend fun clearPictures(): Boolean {
+        trim()
+        return withContext(Dispatchers.IO) { !legacy.exists() || legacy.deleteRecursively() }
     }
 
     fun ready(url: String): ImageBitmap? = memory.get(url)
@@ -71,10 +78,26 @@ class Images(context: Context, private val scope: CoroutineScope) {
         repeat(2) { attempt ->
             try {
                 val connection = URL(url).openConnection() as HttpURLConnection
+                connection.instanceFollowRedirects = false
+                connection.useCaches = false
                 connection.connectTimeout = 8_000
                 connection.readTimeout = 12_000
                 try {
-                    if (connection.responseCode == 200) return connection.inputStream.use { it.readBytes() }
+                    if (connection.responseCode == 200) {
+                        if (connection.contentLengthLong > LIMIT) return null
+                        return connection.inputStream.use { input ->
+                            val bytes = ByteArrayOutputStream()
+                            val block = ByteArray(16 * 1024)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val n = input.read(block)
+                                if (n < 0) break
+                                if (bytes.size() + n > LIMIT) return null
+                                bytes.write(block, 0, n)
+                            }
+                            bytes.toByteArray()
+                        }
+                    }
                     if (connection.responseCode < 500) return null
                 } finally { connection.disconnect() }
             } catch (_: java.io.IOException) { if (attempt == 0) delay(400) }
@@ -95,6 +118,7 @@ class Images(context: Context, private val scope: CoroutineScope) {
     }
 
     companion object {
+        private const val LIMIT = 20 shl 20
         private val HOSTS = listOf("redd.it", "redditmedia.com", "redditstatic.com")
         /** Pictures come from Reddit's own servers only. */
         fun ours(url: String): Boolean {

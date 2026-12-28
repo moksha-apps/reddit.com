@@ -108,6 +108,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         private set
     var question by mutableStateOf<Question?>(null)
         private set
+    var incoming by mutableStateOf<String?>(null)
     var alert by mutableStateOf<String?>(null)
     var toast by mutableStateOf<Toast?>(null)
         private set

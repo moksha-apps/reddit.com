@@ -19,6 +19,9 @@ import androidx.compose.ui.unit.*
 
 private val Corner = RoundedCornerShape(12.dp)
 
+fun App.covers(post: Post, held: Held) =
+    (held.nsfw && appearance.blur || held.spoiler) && !bare.containsKey(post.id)
+
 /** A post in a list, in the shape the reader chose. [inside] is the community whose own page this is. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -49,10 +52,12 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
             if (density == Density.CARD) {
                 Flags(post, held, Modifier.padding(horizontal = 16.dp))
                 Label(post.title, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), 18, if (app.seen.containsKey(post.id)) colors.quiet else colors.text, FontWeight.SemiBold, 6, height = 24f)
+                val covered = app.covers(post, held)
                 if (post.media != null) MediaBox(app, post, held, Modifier.padding(horizontal = 16.dp))
-                else if (post.text.isNotEmpty() && !held.spoiler) Label(post.text, Modifier.padding(horizontal = 16.dp), 15, colors.quiet, lines = 4, height = 21f)
-                post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
-                post.cross?.let { CrossBox(app, it, Modifier.padding(horizontal = 16.dp)) }
+                else if (covered) Pill("Show post", Modifier.padding(horizontal = 16.dp), quiet = true) { app.bare[post.id] = Unit }
+                else if (post.text.isNotEmpty()) Label(post.text, Modifier.padding(horizontal = 16.dp), 15, colors.quiet, lines = 4, height = 21f)
+                if (!covered) post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
+                if (!covered) post.cross?.let { CrossBox(app, it, Modifier.padding(horizontal = 16.dp)) }
             } else Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                 val side = if (density == Density.COMPACT) 72.dp else 64.dp
                 if (density == Density.CLASSIC) Thumb(app, post, held, side, Modifier.padding(end = 12.dp))
@@ -90,9 +95,11 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
 @Composable
 fun Flags(post: Post, held: Held, modifier: Modifier) {
     val flair = held.flair ?: post.flair
-    if (!post.pinned && !held.nsfw && !held.spoiler && !post.locked && !post.archived && flair.isEmpty() && post.removed.isEmpty()) return
+    if (!post.affiliate && !post.promoted && !post.pinned && !held.nsfw && !held.spoiler && !post.locked && !post.archived && flair.isEmpty() && post.removed.isEmpty()) return
     @OptIn(ExperimentalLayoutApi::class)
     FlowRow(modifier.padding(bottom = 6.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(4.dp)) {
+        if (post.promoted) Badge("Promoted")
+        if (post.affiliate) Badge("Brand affiliate")
         if (post.pinned) Badge("Pinned", Icons.Pin)
         if (held.nsfw) Badge("NSFW", ink = colors.danger)
         if (held.spoiler) Badge("Spoiler", Icons.EyeOff)
@@ -152,18 +159,18 @@ fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, rep
 @Composable
 fun MediaBox(app: App, post: Post, held: Held, modifier: Modifier = Modifier) {
     val media = post.media ?: return
-    val covered = (held.nsfw && app.appearance.blur || held.spoiler) && !app.bare.containsKey(post.id)
+    val covered = app.covers(post, held)
     var requested by remember(post.id) { mutableStateOf(false) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val wide = constraints.maxWidth.coerceIn(320, 1080)
         when {
-            covered && media !is Preview -> Cover(held, media.shape) { app.bare[post.id] = Unit }
+            covered -> Cover(held, media.shape) { app.bare[post.id] = Unit }
             app.appearance.tapMedia && !requested -> {
                 Pill(if (media is Video) "Load video preview" else "Load preview", Modifier.padding(vertical = 6.dp), quiet = true) { requested = true }
             }
             media is Video -> VideoBox(app, post, media, wide)
             media is Stills -> Gallery(app, post, media, wide)
-            media is Preview -> LinkBox(app, post, media, wide, covered)
+            media is Preview -> LinkBox(app, post, media, wide)
         }
     }
 }
@@ -188,7 +195,7 @@ private fun Gallery(app: App, post: Post, media: Stills, wide: Int) {
     if (media.items.size == 1) { One(app, post, media, 0, ratio, wide); return }
     val pager = rememberPagerState { media.items.size }
     Box(Modifier.fillMaxWidth().clip(Corner)) {
-        HorizontalPager(pager, Modifier.fillMaxWidth().aspectRatio(ratio), key = { media.items[it].url }) { One(app, post, media, it, ratio, wide, true) }
+        HorizontalPager(pager, Modifier.fillMaxWidth().aspectRatio(ratio), key = { it }) { One(app, post, media, it, ratio, wide, true) }
         Label("${pager.currentPage + 1} of ${media.items.size}", Modifier.align(Alignment.TopEnd).padding(8.dp).background(Color.Black.copy(alpha = .65f), CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), 12, Color.White, FontWeight.SemiBold)
     }
 }
@@ -218,17 +225,17 @@ private fun VideoBox(app: App, post: Post, video: Video, wide: Int) {
 }
 
 @Composable
-private fun LinkBox(app: App, post: Post, media: Preview, wide: Int, covered: Boolean) {
-    val still = media.items.firstOrNull()?.takeIf { !covered }
+private fun LinkBox(app: App, post: Post, media: Preview, wide: Int) {
+    val still = media.items.firstOrNull()
     // Reddit often has only a tiny picture of a page, which would blur when it fills the card.
     if (still != null && still.tiny) {
-        Row(Modifier.fillMaxWidth().clip(Corner).background(colors.field).clickable(role = Role.Button, onClickLabel = "Open link") { app.follow(post.url) }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clip(Corner).background(colors.field).clickable(role = Role.Button, onClickLabel = "Open link") { app.article(post) }, verticalAlignment = Alignment.CenterVertically) {
             Picture(still.url, 320, Modifier.size(96.dp, 64.dp))
             LinkName(media, post)
         }
         return
     }
-    Column(Modifier.fillMaxWidth().clip(Corner).background(colors.field).clickable(role = Role.Button, onClickLabel = "Open link") { app.follow(post.url) }) {
+    Column(Modifier.fillMaxWidth().clip(Corner).background(colors.field).clickable(role = Role.Button, onClickLabel = "Open link") { app.article(post) }) {
         still?.let { Picture(it.url, wide, Modifier.fillMaxWidth().aspectRatio(1.91f), before = it.small) }
         LinkName(media, post)
     }
@@ -245,9 +252,9 @@ private fun Thumb(app: App, post: Post, held: Held, side: Dp, modifier: Modifier
     val shape = RoundedCornerShape(8.dp)
     val still = when (val media = post.media) { is Video -> media.poster; is Stills -> media.items.first().small.ifEmpty { media.items.first().url }; is Preview -> media.items.firstOrNull()?.let { it.small.ifEmpty { it.url } }.orEmpty(); null -> "" }
     if (still.isEmpty()) { if ((LocalView.current ?: app.appearance.density) == Density.CLASSIC || post.media != null) Box(modifier.size(side).background(colors.field, shape), Alignment.Center) { Icon(if (post.media is Preview) Icons.Link else Icons.Text, colors.quiet) }; return }
-    if ((held.nsfw && app.appearance.blur || held.spoiler) && !app.bare.containsKey(post.id)) { Box(modifier.size(side).background(colors.field, shape), Alignment.Center) { Icon(Icons.EyeOff, colors.quiet) }; return }
+    if (app.covers(post, held)) { Box(modifier.size(side).background(colors.field, shape), Alignment.Center) { Icon(Icons.EyeOff, colors.quiet) }; return }
     Box(modifier.size(side).clip(shape).clickable(role = Role.Button, onClickLabel = "Open media") {
-        when (val media = post.media) { is Video -> app.open(ViewerScreen(video = media, post = post)); is Stills -> app.open(ViewerScreen(media.items, 0, post)); else -> app.follow(post.url) }
+        when (val media = post.media) { is Video -> app.open(ViewerScreen(video = media, post = post)); is Stills -> app.open(ViewerScreen(media.items, 0, post)); else -> app.article(post) }
     }, Alignment.Center) {
         if (app.appearance.tapMedia) Icon(Icons.Photo, colors.quiet)
         else Picture(still, 320, Modifier.fillMaxSize(), label = "Preview")

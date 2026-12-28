@@ -48,8 +48,16 @@ fun App.follow(link: String) {
         }
         host == "redd.it" && path.length > 1 -> open(ThreadScreen("t3_${path.trim('/')}"))
         (host == "i.redd.it" || host == "preview.redd.it") -> open(ViewerScreen(listOf(Still(uri.toString(), "", uri.toString(), 0, 0))))
+        host.isEmpty() || uri.userInfo != null -> tell("This web address is invalid")
+        live?.data?.read("askLinks") == "true" -> ask("Open an outside link?", "Continue to $host", "Open") { away(uri.toString()) }
         else -> away(uri.toString())
     }
+}
+
+fun App.article(post: Post) {
+    if (live?.data?.read("articleThread") == "true" && (visits.top as? ThreadScreen)?.id != post.id)
+        open(ThreadScreen(post.id, post.sub, start = post))
+    follow(post.url)
 }
 
 /** Opens a page that is not Reddit's, over the applet. */

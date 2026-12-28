@@ -37,6 +37,7 @@ data class Post(
     /** Why Reddit suggested it, or empty when it did not. */
     val suggested: String,
     val text: String, val body: List<Block>?, val cut: Boolean, val media: Media?, val poll: Poll?, val cross: Cross?,
+    val story: String, val affiliate: Boolean, val promoted: Boolean,
 ) : Row {
     /** The post is on someone's own page and not in a community. */
     val personal get() = subName.startsWith("u/")
@@ -134,7 +135,8 @@ fun row(o: JSONObject): Row? {
             b("nsfw"), b("spoiler"), b("locked"), b("pinned"), b("archived"), s("removed"), o.optInt("vote"), b("saved"), b("followed"), b("replies"), b("crosspostable"),
             s("suggested"), s("text"), o.optJSONArray("body")?.let(::blocks), b("cut"), o.optJSONObject("media")?.let(::media),
             o.optJSONObject("poll")?.let { poll -> Poll(poll.optBoolean("open"), poll.optJSONArray("options").each { Option(it.text("id"), it.text("text"), it.optLong("votes"), it.optBoolean("chosen")) }, poll.optLong("total"), poll.optLong("ends")) },
-            o.optJSONObject("cross")?.let { Cross(it.text("path"), it.text("sub"), it.text("title"), it.optJSONObject("media")?.let(::still), it.text("text")) })
+            o.optJSONObject("cross")?.let { Cross(it.text("path"), it.text("sub"), it.text("title"), it.optJSONObject("media")?.let(::still), it.text("text")) },
+            s("story"), b("affiliate"), b("promoted"))
         "said" -> Said(id, s("path"), s("title"), s("post"), s("sub"), s("icon"), s("author"), n("at"), n("score"), o.optInt("vote"), s("text"))
         "found" -> Found(id, s("path"), s("title"), s("sub"), s("subName"), s("icon"), n("at"), n("score"), n("comments"), s("image"),
             if (n("w") > 0 && n("h") > 0) n("w").toFloat() / n("h") else 1f, b("nsfw"), b("spoiler"))

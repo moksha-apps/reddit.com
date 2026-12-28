@@ -42,7 +42,7 @@ class Alerts(private val app: App, private val live: Live) {
     private fun quiet(): Boolean {
         if (data.read("quiet") != "true") return false
         val minute = LocalTime.now().toSecondOfDay() / 60
-        return if (from < end) minute in from until end else minute >= from || minute < end
+        return quietAt(from, end, minute)
     }
 
     fun update(count: Int) {

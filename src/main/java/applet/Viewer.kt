@@ -7,6 +7,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.*
@@ -32,33 +35,87 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
     override val clear = true
     override val tall = true
     private var chrome by mutableStateOf(true)
+    private var discussing by mutableStateOf(false)
+    private var answer by mutableStateOf<Answer?>(null)
+    private var attempt by mutableIntStateOf(0)
+    private val comments = LazyListState()
+    override val steady get() = discussing
+
+    override fun back(app: App): Boolean {
+        if (!discussing) return false
+        discussing = false
+        chrome = true
+        return true
+    }
+
+    @Composable
+    private fun Discussion(app: App, live: Live, post: Post) {
+        LaunchedEffect(post.id, attempt) {
+            if (answer == null) answer = live.reader.read("thread", "at" to Site.thread(post.sub, post.id, ""))
+        }
+        Column(Modifier.fillMaxSize().background(colors.card).navigationBarsPadding()) {
+            Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label("Comments", Modifier.weight(1f), 17, weight = FontWeight.SemiBold)
+                Pill("Full discussion", quiet = true) {
+                    app.leave()
+                    if ((app.visits.top as? ThreadScreen)?.id != post.id)
+                        app.open(ThreadScreen(post.id, post.sub, start = post))
+                }
+                Tap(Icons.Down, "Hide comments") { discussing = false; chrome = true }
+            }
+            Divider()
+            val result = answer
+            val remarks = remember(result) { result?.rows?.filterIsInstance<Remark>()?.distinctBy { it.id }.orEmpty() }
+            when {
+                result == null -> Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { Ring() }
+                !result.good -> Blank("Couldn’t load comments", action = "Try again") { answer = null; attempt++ }
+                remarks.isEmpty() -> Blank("No comments here", "Open the full discussion for more options.")
+                else -> LazyColumn(Modifier.weight(1f), comments) {
+                    items(remarks, key = { it.id }) { remark ->
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).padding(start = (remark.depth.coerceIn(0, 4) * 10).dp)) {
+                            Label(if (remark.gone) "Deleted" else remark.author + if (remark.op) " · OP" else "", size = 14, color = colors.quiet)
+                            if (!remark.gone) Prose(remark.body, size = 15, open = app::follow, show = { app.show(it) })
+                        }
+                        Divider()
+                    }
+                }
+            }
+        }
+    }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val drag = remember { Animatable(0f) }
         val scope = rememberCoroutineScope()
         val far = with(androidx.compose.ui.platform.LocalDensity.current) { 96.dp.toPx() }
-        val pager = rememberPagerState(first) { items.size.coerceAtLeast(1) }
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = (1f - kotlin.math.abs(drag.value) / (far * 6)).coerceIn(.4f, 1f)) }
-            .draggable(rememberDraggableState { by -> scope.launch { drag.snapTo(drag.value + by) } }, Orientation.Vertical,
-                onDragStopped = { speed -> if (kotlin.math.abs(drag.value) > far || kotlin.math.abs(speed) > 2400f) app.leave() else drag.animateTo(0f, Motion.quick()) })) {
-            Box(Modifier.fillMaxSize().graphicsLayer { translationY = drag.value }) {
-                if (video != null) Film(app, video) else HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 16.dp, key = { items[it].url }) { Zoomed(items[it], it) }
-            }
-            if (chrome) {
-                Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .45f)).statusBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Tap(Icons.Close, "Close", tint = Color.White) { app.leave() }
-                    Label(if (items.size > 1) "${pager.currentPage + 1} of ${items.size}" else "", Modifier.weight(1f).padding(start = 8.dp), 15, Color.White, FontWeight.SemiBold)
-                    if (video == null) Tap(Icons.Photo, "Save picture", tint = Color.White) { scope.launch { app.tell(if (keep(app, items[pager.currentPage])) "Saved to your pictures" else "Couldn’t save the picture") } }
-                    Tap(Icons.Share, "Share", tint = Color.White) { app.share(post?.path ?: items.firstOrNull()?.full.orEmpty()) }
-                    if (post != null) Tap(Icons.Comment, "Comments", tint = Color.White) { app.leave(); if (app.visits.top !is ThreadScreen) app.open(ThreadScreen(post.id, post.sub, start = post)) }
+        if (video == null && items.isEmpty()) {
+            Blank("Picture unavailable", action = "Close") { app.leave() }
+            return
+        }
+        val pager = rememberPagerState(first.coerceIn(0, items.lastIndex.coerceAtLeast(0))) { items.size.coerceAtLeast(1) }
+        Column(Modifier.fillMaxSize().background(if (discussing) Color.Black else Color.Transparent)) {
+            Box(Modifier.weight(if (discussing) .45f else 1f).fillMaxWidth().drawBehind { drawRect(Color.Black, alpha = (1f - kotlin.math.abs(drag.value) / (far * 6)).coerceIn(.4f, 1f)) }
+                .draggable(rememberDraggableState { by -> scope.launch { drag.snapTo(drag.value + by) } }, Orientation.Vertical,
+                    onDragStopped = { speed -> if (kotlin.math.abs(drag.value) > far || kotlin.math.abs(speed) > 2400f) app.leave() else drag.animateTo(0f, Motion.quick()) })) {
+                Box(Modifier.fillMaxSize().graphicsLayer { translationY = drag.value }) {
+                    if (video != null) Film(app, video) else HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 16.dp, key = { it }) { Zoomed(items[it], it) }
                 }
-                val still = items.getOrNull(pager.currentPage)
-                if (still != null && (still.text.isNotEmpty() || still.link.isNotEmpty())) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = .55f)).navigationBarsPadding().padding(16.dp)) {
-                    if (still.text.isNotEmpty()) Label(still.text, size = 15, color = Color.White, lines = 6)
-                    if (still.link.isNotEmpty()) Label(still.link, Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { app.follow(still.link) }.padding(vertical = 12.dp), 14, Color(0xff91b5ff), lines = 1)
+                if (chrome) {
+                    Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .45f)).statusBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Tap(Icons.Close, "Close", tint = Color.White) { app.leave() }
+                        Label(if (items.size > 1) "${pager.currentPage + 1} of ${items.size}" else "", Modifier.weight(1f).padding(start = 8.dp), 15, Color.White, FontWeight.SemiBold)
+                        if (video == null) Tap(Icons.Photo, "Save picture", tint = Color.White) { scope.launch { app.tell(if (keep(app, items[pager.currentPage])) "Saved to your pictures" else "Couldn’t save the picture") } }
+                        Tap(Icons.Share, "Share", tint = Color.White) { app.share(post?.path ?: items.firstOrNull()?.full.orEmpty()) }
+                        if (post != null) Tap(Icons.Comment, if (discussing) "Hide comments" else "Comments", tint = Color.White) { discussing = !discussing }
+                    }
+                    val still = items.getOrNull(pager.currentPage)
+                    if (still != null && (still.text.isNotEmpty() || still.link.isNotEmpty())) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = .55f)).navigationBarsPadding().padding(16.dp)) {
+                        if (still.text.isNotEmpty()) Label(still.text, size = 15, color = Color.White, lines = 6)
+                        if (still.link.isNotEmpty()) Label(still.link, Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { app.follow(still.link) }.padding(vertical = 12.dp), 14, Color(0xff91b5ff), lines = 1)
+                    }
                 }
             }
+            if (discussing && post != null) Box(Modifier.weight(.55f)) { Discussion(app, live, post) }
         }
     }
 

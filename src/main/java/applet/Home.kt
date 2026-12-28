@@ -154,3 +154,14 @@ fun DensitySheet(app: App, live: Live? = null, key: String? = null) {
         app.hide()
     }
 }
+
+/** First appearance sets the order. A later page may add a second discussion to an existing story. */
+class Story(val discussions: List<Post>) : applet.Row {
+    override val id = discussions.first().id
+}
+
+fun stories(rows: List<applet.Row>): List<applet.Row> = rows.groupBy { row ->
+    if (row is Post && !row.promoted && row.story.isNotEmpty()) row.story else row.id
+}.values.map { group ->
+    if (group.size == 1) group.first() else Story(group.filterIsInstance<Post>())
+}

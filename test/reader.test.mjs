@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { writing } from "../src/page/areas/writing.ts";
 import { viewer, account } from "../src/page/identity.ts";
+import { story } from "../src/page/posts.ts";
 import { run } from "../src/page/read.ts";
 import { areas } from "../src/page/areas/index.ts";
 import { ahead, html, Refused } from "../src/page/transport.ts";
@@ -166,4 +167,13 @@ test("posting uses form limits and tags, and never assumes a missing form allows
   const closed = await readForm();
   assert.equal(closed.status, "gate");
   assert.equal(closed.extra.affiliate, false);
+});
+
+test("news groups shared article URLs while retaining meaningful query parameters", () => {
+  const article = "https://example.org/story?id=2";
+  assert.equal(story(article + "&utm_medium=social#top"), article);
+  assert.equal(story(article + "&fbclid=click"), article);
+  assert.notEqual(story(article), story("https://example.org/story?id=3"));
+  for (const url of ["", "https://reddit.com/a", "https://i.redd.it/a", "https://example.org/?utm_source=test", "file:///story"])
+    assert.equal(story(url), "");
 });

@@ -1,6 +1,6 @@
 # Reddit tasks
 
-Use the matching sections of the [product specification](SPEC.md) for scope. An unmarked task can still need assessment.
+Use the matching sections of the [product specification](SPEC.md) for scope. Unchecked tasks include implementation gaps and device checks that remain open for this build. The [earlier device results](docs/verification.md) describe a different build.
 
 ## 1. Accounts and onboarding
 
@@ -10,11 +10,15 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Switch between two signed-in profiles and verify that each restores only its own drafts and searches.
 - [ ] Reorder profiles and reopen. Remove a temporary named profile and verify browser data removal across restart.
 - [ ] Add another account.
+- [x] ✅ Host tests accept community, discussion and profile links and reject unsupported hosts, writes and settings routes.
+- [ ] Open a Reddit post, community or profile link through Android, choose an account and cancel a second link without leaving the current screen.
 - [ ] Manage or remove an account.
 - [ ] Sign in again after Reddit signs you out.
 
 ## 2. Feed controls and posts
 
+- [x] ✅ Synthetic checks match article links after removing common tracking fields and keep different article identifiers distinct.
+- [ ] Check News groups across pages, promoted and affiliate labels when supplied, and sensitive titles in the discussion picker.
 - [ ] Change how a feed is sorted.
 - [ ] ⚠️ Verify regional Popular options on Reddit before adding a native country selector. The app opens Reddit for region choices.
 - [ ] Change the view.
@@ -26,7 +30,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Share a post.
 - [ ] Copy a link or text.
 - [ ] Open a covered post.
-- [ ] Deal with an ad.
+- [ ] ⚠️ Dedicated ad containers are omitted. Check which labels and ad controls Reddit supplies for promoted posts and which require opening the site.
 - [ ] Report something.
 - [ ] Get help for someone.
 - [ ] Mute a community from a post.
@@ -44,13 +48,13 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Look at a picture and save it.
 - [ ] Look through a gallery.
 - [ ] Watch a video.
-- [ ] Read a linked page alongside its comments.
+- [ ] Open the viewer’s discussion panel, scroll comments and collapse with Back. Check video position and gallery selection.
+- [ ] ⚠️ External articles can return to the discussion. A simultaneous panel still needs support from the external link view.
 
 ## 4. Explore and search
 
 - [ ] Find and join a community.
-- [ ] Ask Answers a question.
-- [ ] Reopen or clear past questions.
+- [ ] ⚠️ Explore opens Answers on Reddit. Check a question, follow-up, progress, history and clearing options on that page.
 - [ ] Search Reddit.
 - [ ] Clear recent searches.
 - [ ] Search inside a community.
@@ -62,10 +66,10 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Leave a community.
 - [ ] Choose how much a community notifies you.
 - [ ] Favourite a community.
-- [ ] Set your flair.
+- [ ] ⚠️ Verify user flair on Reddit. The mobile community page previously offered no control for it.
 - [ ] Message the moderators.
 - [ ] Make a custom feed.
-- [ ] Change, copy, share or delete a custom feed.
+- [ ] Share, copy the link and delete a test feed. Check editing on Reddit and whether a feed can be duplicated.
 - [ ] Add a community to a custom feed.
 - [ ] Ask to join a private community.
 - [ ] Open an adult or quarantined community.
@@ -96,7 +100,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Quiet one kind of notification.
 - [ ] Send a private message.
 - [ ] Verify Received, Unread and Sent separately, open a message and check reply and management options on Reddit.
-- [ ] Start a chat.
+- [ ] ⚠️ Chat opens on Reddit. Verify requests, attachments, moderation and draft recovery before treating these as supported on mobile.
 - [ ] Answer a chat request.
 - [ ] Send chat messages.
 - [ ] React to, copy or delete a message.
@@ -117,12 +121,13 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Change a setting.
 - [ ] Check allow, deny and revoke for Android notification permission. Verify the right profile opens after tapping an alert.
-- [ ] Check same-day and overnight quiet hours. Verify no alert shows message content.
+- [x] ✅ Host checks cover every minute of the day for same-day, overnight and all-day quiet hours.
+- [ ] Check quiet hours on Android. Verify no alert shows message content.
 - [ ] ⚠️ Alerts check Reddit while the app is open. Background delivery and lock-screen replies need separate account proof and review.
 - [ ] Set the usual comment order.
 - [ ] Hide posts containing a word.
 - [ ] Manage blocked people and muted communities.
-- [ ] Free up space.
+- [ ] Check picture cache size and cleanup separately from offline feeds. Confirm that saved pictures remain intact.
 - [ ] Sign out.
 
 ## Interaction details
@@ -146,6 +151,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## Preference coverage
 
+- [ ] Check help, content policy, version, app info and data requests. Verify a supported update path and add dependency licenses.
 - [ ] Set gender, feed location, profile maturity, activity visibility by community, follower visibility, discoverability and ad personalization or topic exclusions.
 - [ ] Choose app and content languages, translation, mature content and blur, recommendations, hidden words, blocked people and muted communities.
 - [ ] Set comment defaults, automatic moderator folding, link handling and the attached post panel.
@@ -165,7 +171,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## Remaining verification
 
-- [ ] Check that Moksha theme opens first. Choose Classic Light and Classic Dark under You, Theme and restart after each change.
+- [x] ✅ The Dev upgrade opened with the Moksha palette during startup and recovery.
+- [ ] Choose Classic Light and Classic Dark under You, Theme and restart after each change. Check the picker from sign-in and recovery too.
 - [x] ✅ Compare the default Dev APK browser policy with the generated file byte for byte.
 - [x] ✅ Open Moksha Settings during recovery and return with Back. The default Dev upgrade showed Android System WebView selected.
 - [ ] ⚠️ GeckoView was disabled without Moksha Dev. Check switching with a matching installation when available.

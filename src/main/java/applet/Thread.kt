@@ -272,7 +272,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     @Composable
     private fun Head(app: App, live: Live, post: Post) {
         val held = live.marks.of(id)
-        val covered = held.spoiler && !app.bare.containsKey(id)
+        val covered = app.covers(post, held)
         Column(Modifier.fillMaxWidth().background(colors.card).padding(top = 8.dp, bottom = 4.dp)) {
             PostHead(app, live, post, "", { app.show { PostSheet(app, live, post) } }, detail = true)
             Flags(post, held, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -280,13 +280,15 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             if (post.removed.isNotEmpty()) Label(post.removed, Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), 15, colors.danger)
             MediaBox(app, post, held, Modifier.padding(horizontal = 16.dp))
             val edited = held.edited
-            if (covered && post.media == null && (post.text.isNotEmpty() || !post.body.isNullOrEmpty())) Pill("Show spoiler", Modifier.padding(horizontal = 16.dp), quiet = true) { app.bare[id] = Unit }
+            if (covered) {
+                if (post.media == null) Pill("Show post", Modifier.padding(horizontal = 16.dp), quiet = true) { app.bare[id] = Unit }
+            }
             else if (edited != null) Prose(paragraphs(edited), Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), open = app::follow, show = { app.show(it) })
             else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = app::follow, show = { app.show(it) }) }
             else if (post.text.isNotEmpty()) Label(post.text, Modifier.padding(horizontal = 16.dp), 16, height = 23f)
-            if (post.body != null && post.cut) Pill("Read the rest on Reddit", Modifier.padding(horizontal = 16.dp), quiet = true) { app.reveal(post.path, "Reddit") }
-            post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
-            post.cross?.let { CrossBox(app, it, Modifier.padding(horizontal = 16.dp)) }
+            if (!covered && post.body != null && post.cut) Pill("Read the rest on Reddit", Modifier.padding(horizontal = 16.dp), quiet = true) { app.reveal(post.path, "Reddit") }
+            if (!covered) post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
+            if (!covered) post.cross?.let { CrossBox(app, it, Modifier.padding(horizontal = 16.dp)) }
             if (post.ratio > 0) Label("${(post.ratio * 100).toInt()}% upvoted", Modifier.padding(start = 16.dp, top = 8.dp), 13, colors.quiet)
             PostBar(app, live, post) { app.scope.launch { state.animateScrollToItem(1) } }
         }

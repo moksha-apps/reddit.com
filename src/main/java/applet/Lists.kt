@@ -162,9 +162,13 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val reels = remember(listing) { Reels() }
     val words = remember(live.data.read("hiddenWords")) { live.data.list("hiddenWords") }
-    val shown = if (include == null && words.isEmpty()) listing.rows else listing.rows.filter { row ->
+    val filtered = if (include == null && words.isEmpty()) listing.rows else listing.rows.filter { row ->
         include?.invoke(row) != false && (row !is Post || words.none { row.title.contains(it, true) || row.text.contains(it, true) })
     }
+    val shown = if (viewKey == "home.NEWS") {
+        val news = filtered.toList()
+        remember(news) { stories(news) }
+    } else filtered
     LaunchedEffect(listing, state) {
         snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 && state.layoutInfo.totalItemsCount >= listing.rows.size && listing.next.isNotEmpty() && !listing.loading }
             .distinctUntilChanged().collect { if (it) listing.more() }
