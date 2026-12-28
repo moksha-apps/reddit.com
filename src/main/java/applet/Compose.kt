@@ -355,7 +355,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 val opened = live.desk.open(open, again = !files)
                 if (stopped) return@go
                 if (!opened) return@go failed(app, "Couldn’t open Reddit’s form. Nothing was posted.")
-                val ask = JSONObject().put("kind", "post").put("title", title.trim()).put("body", words.isNotEmpty())
+                val ask = JSONObject().put("kind", "post").put("place", form).put("title", title.trim()).put("body", words.isNotEmpty())
                 if (files) {
                     if (!given) {
                         busy = if (kind == Kind.VIDEO) "Uploading video…" else "Uploading ${counted(shots.size.toLong(), "picture")}…"

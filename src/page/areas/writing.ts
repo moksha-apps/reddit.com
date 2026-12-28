@@ -88,6 +88,9 @@ export const writing: Area = {
      * it in. The title and the body are typed, so they never become part of an address.
      */
     async post(ask, signal) {
+      // The address says where the post goes. A form for another place is never sent.
+      const here = () => location.pathname.toLowerCase().startsWith(String(ask.place || "/none/").toLowerCase().replace(/\/$/, ""));
+      if (!here()) throw new Unready("missing");
       const title = await need(() => deep<HTMLTextAreaElement>(document, 'textarea[name="title"]'), signal, 12_000);
       // For a link or a crosspost Reddit puts in a title of its own, over anything typed before that.
       const query = new URLSearchParams(location.search);
@@ -117,7 +120,7 @@ export const writing: Area = {
         return button && (field || !button.disabled) ? button : null;
       }, signal);
       await named();
-      return { target, field, answers: ["CreatePost"], names: "", holds: () => title.value === ask.title, result: made };
+      return { target, field, answers: ["CreatePost"], names: "", holds: () => here() && title.value === ask.title && (!files || uploaded() >= files), result: made };
     },
 
     /** A message to a person or to the moderators of a community, on Reddit's own form. Its address names who it is for. */

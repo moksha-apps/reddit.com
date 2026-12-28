@@ -1,5 +1,5 @@
 import type { Area, Ready, Result, Row } from "../area.ts";
-import { bring, cards, need, Unready } from "../controls.ts";
+import { bring, cards, fresh, need, Unready } from "../controls.ts";
 import { all, attr, deep, link, until, wait, within, words } from "../dom.ts";
 import { html, Refused } from "../transport.ts";
 
@@ -19,9 +19,10 @@ async function place(page: string, mark: string, signal: AbortSignal): Promise<H
 /** The question a row opens. */
 async function question(row: HTMLElement, signal: AbortSignal): Promise<HTMLElement> {
   const button = await need(() => row.matches("button") ? row : within<HTMLElement>(row, "button"), signal);
+  const asked = fresh(cards);
   for (let pass = 0; pass < 5; pass++) {
     button.click();
-    const card = await until(() => cards().at(-1), signal, 1200);
+    const card = await until(() => asked().at(-1), signal, 1200);
     if (card) return card;
   }
   throw new Unready("slow");
@@ -55,13 +56,18 @@ export const settings: Area = {
       const save = await need(() => open.querySelector<HTMLElement>('button[slot="primary-button"]'), signal);
       if (value === undefined) return ready(save, await need(() => within(open, "input[type=text], textarea"), signal));
       const wish = String(value).toLowerCase();
-      const option = await need(() => all(open, '[role="option"]').find(one => words(one).toLowerCase().startsWith(wish)), signal);
+      const options = () => all<HTMLElement>(open, '[role="option"]');
+      const fits = await need(() => { const found = options().filter(one => words(one).toLowerCase().startsWith(wish)); return found.length ? found : null; }, signal);
+      // Two answers that begin alike cannot be told apart, and one of them could let more people in.
+      if (fits.length > 1) throw new Unready("missing");
+      const option = fits[0]!;
+      const chosen = () => { const now = options().filter(one => attr(one, "aria-selected") === "true"); return now.length === 1 && now[0] === option; };
       if (attr(option, "aria-selected") === "true") return ready(null);
       // A question with Save keeps the choice until then. One with Done has saved it already.
       if (!/save/i.test(words(save))) return ready(option);
       option.click();
-      await wait(200);
-      return ready(save);
+      await need(chosen, signal);
+      return { ...ready(save), holds: chosen };
     },
   },
 

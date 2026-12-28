@@ -194,7 +194,7 @@ export const reading: Area = {
       await wait(300);
       option.click();
       const target = await need(() => [...box.querySelectorAll<HTMLButtonElement>("button")].filter(one => !one.disabled && /^vote$/i.test(words(one))).at(-1), signal);
-      return { target, answers: ["UpdatePostPollVoteState"], names: id };
+      return { target, answers: ["UpdatePostPollVoteState"], names: id, holds: () => attr(option, "aria-checked") === "true" };
     },
     savePost: item(card, POST_MENU, /save/i, "UpdatePostSaveState"),
     hidePost: item(card, POST_MENU, /^(?:un)?hide(?: post)?$/i, "UpdatePostHideState"),

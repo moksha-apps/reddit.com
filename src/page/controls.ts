@@ -56,17 +56,28 @@ function choices(): HTMLElement[] {
   return found;
 }
 
+/** What [all] finds beyond what was open already. A menu or question of the last press can take a moment to go. */
+export function fresh(all: () => HTMLElement[]): () => HTMLElement[] {
+  let old = new Set(all());
+  return () => {
+    const now = all();
+    old = new Set(now.filter(one => old.has(one)));
+    return now.filter(one => !old.has(one));
+  };
+}
+
 /** Opens a menu and finds one of its items by its words. */
 export async function choose(trigger: () => HTMLElement | null, label: RegExp, signal: AbortSignal): Promise<HTMLElement> {
   const button = await need(trigger, signal);
-  const find = () => choices().find(item => label.test(words(item)));
+  const opened = fresh(choices);
+  const find = () => opened().find(item => label.test(words(item)));
   // The button is drawn a moment before it listens.
   for (let pass = 0; pass < 5; pass++) {
     button.click();
     const found = await until(find, signal, 1200);
     // Some items listen on the element inside them.
     if (found) return found.localName === "li" ? found.querySelector<HTMLElement>("div") ?? found : found;
-    if (choices().length) throw new Unready("missing");
+    if (opened().length) throw new Unready("missing");
     if (signal.aborted) break;
   }
   throw new Unready("slow");
@@ -103,6 +114,7 @@ export async function confirm(address: string, tag: string, open: (modal: HTMLEl
     return found && customElements.get(tag) && found.shadowRoot?.childElementCount ? found : null;
   }, signal);
   await wait(200);
+  const asked = fresh(cards);
   open(modal);
-  return need(() => button(cards().flatMap(card => [...card.querySelectorAll<HTMLElement>("button")])), signal);
+  return need(() => button(asked().flatMap(card => [...card.querySelectorAll<HTMLElement>("button")])), signal);
 }

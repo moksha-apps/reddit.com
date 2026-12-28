@@ -1,5 +1,5 @@
 import type { Area, Ask, Result, Row } from "../area.ts";
-import { bring, cards, choose, confirm, need, undoes, Unready } from "../controls.ts";
+import { bring, cards, choose, confirm, fresh, need, undoes, Unready } from "../controls.ts";
 import { attr, all, deep, has, link, number, wait, unwrap, words } from "../dom.ts";
 import { rich } from "../rich.ts";
 import { html, json, Refused } from "../transport.ts";
@@ -93,8 +93,10 @@ export const communities: Area = {
     async deleteFolder(ask, signal) {
       const path = folder(ask.id);
       const host = await bring(path, signal, 'faceplate-loader[name^="CustomFeed"]', "custom-feed-header");
-      (await choose(() => deep(host, 'button[aria-haspopup="true"]'), /^delete/i, signal)).click();
-      const target = await need(() => cards().flatMap(card => all<HTMLElement>(card, "button")).find(one => /^(yes, )?delete/i.test(words(one))), signal);
+      const press = await choose(() => deep(host, 'button[aria-haspopup="true"]'), /^delete/i, signal);
+      const asked = fresh(cards);
+      press.click();
+      const target = await need(() => asked().flatMap(card => all<HTMLElement>(card, "button")).find(one => /^(yes, )?delete/i.test(words(one))), signal);
       return { target, answers: ["CustomFeedDelete"], names: path };
     },
   },
