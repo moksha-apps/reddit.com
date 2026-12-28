@@ -62,6 +62,28 @@ class Images(context: Context, private val scope: CoroutineScope) {
     /** The file itself, for saving it or for captions. */
     suspend fun bytes(url: String): ByteArray? = if (url.isEmpty()) null else withContext(Dispatchers.IO) { fetch(url) }
 
+    /** Writes a large file to [out] as it comes, such as a video that is saved. */
+    suspend fun copy(url: String, out: java.io.OutputStream): Boolean = ours(url) && withContext(Dispatchers.IO) {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
+        connection.useCaches = false
+        connection.connectTimeout = 8_000
+        connection.readTimeout = 20_000
+        try {
+            if (connection.responseCode != 200) return@withContext false
+            connection.inputStream.use { input ->
+                val block = ByteArray(64 * 1024)
+                while (true) {
+                    ensureActive()
+                    val n = input.read(block)
+                    if (n < 0) break
+                    out.write(block, 0, n)
+                }
+            }
+            true
+        } catch (_: java.io.IOException) { false } finally { connection.disconnect() }
+    }
+
     fun trim() {
         loading.values.toList().forEach { it.cancel() }
         loading.clear()

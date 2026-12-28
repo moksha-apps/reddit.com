@@ -16,7 +16,10 @@ data class Still(val url: String, val small: String, val full: String, val width
 }
 
 @Immutable
-data class Cut(val url: String, val width: Int, val height: Int)
+data class Cut(val url: String, val width: Int, val height: Int) {
+    /** What people call its quality, such as 720 for 720p. */
+    val short get() = minOf(width, height)
+}
 
 sealed interface Media
 @Immutable data class Video(val poster: String, val cuts: List<Cut>, val source: String, val captions: String, val ratio: Float, val seconds: Int, val silent: Boolean) : Media

@@ -41,7 +41,19 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         private set
     /** The viewer is open, so no list picks another video. */
     var held by mutableStateOf(false)
-    private class Place(val id: String, val view: TextureView, val texture: SurfaceTexture, val surface: Surface, val fit: Boolean, val loop: Boolean, val url: String, val spare: String)
+    /** How the reader likes to watch. It holds for every video until the applet closes. */
+    var loops by mutableStateOf(true)
+        private set
+    var speed by mutableFloatStateOf(1f)
+        private set
+    var captions by mutableStateOf(true)
+    /** The chosen height of the picture, or 0 for the one that suits the phone. */
+    var quality by mutableIntStateOf(0)
+        private set
+    /** The heights this video comes in. */
+    var qualities by mutableStateOf<List<Int>>(emptyList())
+        private set
+    private class Place(val id: String, val view: TextureView, val texture: SurfaceTexture, val surface: Surface, val fit: Boolean, val video: Video)
     private val places = ArrayList<Place>()
     private var left: Place? = null
     private var player: MediaPlayer? = null
@@ -82,6 +94,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         hush()
         sounds = ""
         silent = false
+        qualities = emptyList()
         size = 0 to 0
         player?.let { old ->
             if (prepared) runCatching { positions[current] = old.currentPosition }
@@ -127,7 +140,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         runCatching {
             next.setDataSource(context, Uri.parse(sounds))
             next.setOnErrorListener { _, _, _ -> if (voice === next) hush(); true }
-            next.setOnSeekCompleteListener { if (voice === next && !paused && player === film) runCatching { next.start() } }
+            next.setOnSeekCompleteListener { if (voice === next && !paused && player === film) runCatching { next.start(); pace(next) } }
             next.setOnPreparedListener { if (voice === next) { spoken = true; match() } }
             next.prepareAsync()
         }.onFailure { hush() }
@@ -141,8 +154,39 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
 
     fun toggle() {
         val player = player?.takeIf { prepared } ?: return
-        runCatching { if (player.isPlaying) player.pause() else player.start(); paused = !player.isPlaying; if (paused) voice?.takeIf { spoken && it.isPlaying }?.pause() else match() }
+        runCatching { if (player.isPlaying) player.pause() else { player.start(); pace(player) }; paused = !player.isPlaying; if (paused) voice?.takeIf { spoken && it.isPlaying }?.pause() else match() }
     }
+
+    /** A player that rests must not get a speed, since that starts it. */
+    private fun pace(player: MediaPlayer) { if (player.isPlaying && player.playbackParams.speed != speed) player.playbackParams = player.playbackParams.setSpeed(speed) }
+
+    fun hurry(to: Float) {
+        speed = to
+        listOfNotNull(player?.takeIf { prepared }, voice?.takeIf { spoken }).forEach { runCatching { pace(it) } }
+    }
+
+    fun loop(on: Boolean) {
+        loops = on
+        player?.let { runCatching { it.isLooping = on && sounds.isEmpty() } }
+    }
+
+    /** Goes on from the same place in another size. */
+    fun choose(height: Int) {
+        if (height == quality) return
+        quality = height
+        val id = current
+        val place = places.lastOrNull { it.id == id } ?: return
+        val rests = paused
+        stop()
+        rest = if (rests) id else ""
+        current = id
+        if (!muted) audio.requestAudioFocus(focus)
+        open(place)
+    }
+
+    /** The wanted height, or the largest one the phone's screen can use. */
+    private fun <T> List<T>.fitting(height: (T) -> Int): T? =
+        if (quality > 0) minByOrNull { kotlin.math.abs(height(it) - quality) } else filter { height(it) <= 720 }.maxByOrNull(height) ?: minByOrNull(height)
 
     /** Where the video is and how long it is, in milliseconds. */
     fun at(): Pair<Int, Int> = player?.takeIf { prepared }?.let { runCatching { it.currentPosition to it.duration }.getOrNull() }?.also { if (it.first > 0) positions[current] = it.first } ?: (0 to 0)
@@ -157,14 +201,15 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             val name = lines.getOrNull(at + 1)?.takeIf { it.startsWith("CMAF_") } ?: return@mapNotNull null
             minOf(shape.component1().toInt(), shape.component2().toInt()) to name
         }
-        val name = (best.filter { it.first <= 720 }.maxByOrNull { it.first } ?: best.minByOrNull { it.first })?.second ?: return null
+        val name = best.fitting { it.first }?.second ?: return null
+        qualities = best.map { it.first }.distinct().sortedDescending()
         val voice = lines.filter { "TYPE=AUDIO" in it }.mapNotNull { Regex("URI=\"(CMAF_AUDIO_(\\d+)[^\"]*)\"").find(it)?.destructured }.maxByOrNull { it.component2().toInt() }?.component1().orEmpty()
         fun file(name: String) = url.substringBefore('?').substringBeforeLast('/') + "/" + name.substringBefore('?').replace(".m3u8", ".mp4")
         return file(name) to if (voice.isEmpty()) "" else file(voice)
     }
 
-    internal fun attach(id: String, url: String, view: TextureView, texture: SurfaceTexture, fit: Boolean, loop: Boolean, spare: String) {
-        val place = Place(id, view, texture, Surface(texture), fit, loop, url, spare)
+    internal fun attach(id: String, video: Video, view: TextureView, texture: SurfaceTexture, fit: Boolean) {
+        val place = Place(id, view, texture, Surface(texture), fit, video)
         places += place
         if (id != current) return
         player?.let { runCatching { it.setSurface(place.surface) }; free(); fill(view); return }
@@ -172,16 +217,20 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     }
 
     private fun open(place: Place) {
-        val (id, loop) = place.id to place.loop
-        val url = if (id in refused) place.spare else place.url
+        val id = place.id
+        val cuts = place.video.cuts
+        val url = if (id in refused || cuts.isEmpty()) place.video.source else cuts.fitting { it.short }!!.url
         if (!playable(url)) return
-        if (".m3u8" !in url) return load(id, url, loop)
+        if (".m3u8" !in url) {
+            qualities = if (id in refused) emptyList() else cuts.map { it.short }.distinct().sortedDescending()
+            return load(id, url)
+        }
         loading = scope.launch {
             val found = files(url)
             if (current != id || player != null) return@launch
             sounds = found?.second.orEmpty()
             silent = found != null && sounds.isEmpty()
-            load(id, found?.first ?: url, loop)
+            load(id, found?.first ?: url)
         }
     }
 
@@ -191,7 +240,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
      */
     private fun broke(id: String) {
         val place = places.lastOrNull { it.id == id }
-        val spare = place != null && place.spare != place.url && playable(place.spare) && refused.add(id)
+        val spare = place != null && place.video.cuts.isNotEmpty() && playable(place.video.source) && refused.add(id)
         val at = positions[id] ?: 0
         val rests = paused || rest == id
         stop()
@@ -203,7 +252,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         open(place)
     }
 
-    private fun load(id: String, url: String, loop: Boolean) {
+    private fun load(id: String, url: String) {
         val place = places.lastOrNull { it.id == id } ?: return
         val apart = sounds.isNotEmpty()
         val next = MediaPlayer()
@@ -211,8 +260,13 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         runCatching {
             next.setDataSource(context, Uri.parse(url))
             next.setSurface(place.surface)
-            next.isLooping = loop && !apart
-            if (apart && loop) next.setOnCompletionListener { if (player === next) runCatching { next.seekTo(0L, MediaPlayer.SEEK_CLOSEST); next.start() } }
+            next.isLooping = loops && !apart
+            next.setOnCompletionListener {
+                if (player === next) runCatching {
+                    next.seekTo(0L, MediaPlayer.SEEK_CLOSEST)
+                    if (loops) { next.start(); pace(next) } else { paused = true; voice?.takeIf { spoken && it.isPlaying }?.pause() }
+                }
+            }
             next.setVolume(if (muted) 0f else 1f, if (muted) 0f else 1f)
             next.setOnVideoSizeChangedListener { _, width, height -> size = width to height; places.forEach { if (it.id == id) fill(it.view) } }
             next.setOnInfoListener { _, what, _ -> if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && player === next) drawn = true; false }
@@ -224,7 +278,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
                     if (rest == id) { rest = ""; paused = true }
                     // A seek also draws the picture of a video that stays paused.
                     (positions[id] ?: 0.takeIf { paused })?.let { next.seekTo(it.toLong(), MediaPlayer.SEEK_CLOSEST) }
-                    if (!paused) next.start()
+                    if (!paused) { next.start(); runCatching { pace(next) } }
                     speak()
                 }
             }
@@ -267,11 +321,11 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
 }
 
 @Composable
-fun Reel(playback: Playback, id: String, url: String, modifier: Modifier, fit: Boolean = false, loop: Boolean = true, spare: String = "") = AndroidView({ context ->
+fun Reel(playback: Playback, id: String, video: Video, modifier: Modifier, fit: Boolean = false) = AndroidView({ context ->
     TextureView(context).apply {
         isOpaque = false
         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) = playback.attach(id, url, this@apply, surface, fit, loop, spare)
+            override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) = playback.attach(id, video, this@apply, surface, fit)
             override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = playback.fill(this@apply)
             override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean { playback.detach(surface); return false }
             override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}

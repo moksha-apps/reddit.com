@@ -110,12 +110,16 @@ fun AskHost(app: App) {
 
 /** One thing to do in a sheet. A [danger] one is red, and [detail] says what happens after it. */
 @Composable
-fun SheetRow(label: String, glyph: Glyph? = null, tint: Color = colors.text, detail: String = "", action: () -> Unit) =
+fun SheetRow(label: String, glyph: Glyph? = null, tint: Color = colors.text, detail: String = "", value: String = "", action: () -> Unit) =
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action).ruled().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (glyph != null) Icon(glyph, tint, Modifier.padding(end = 14.dp), 21.dp)
         Column(Modifier.weight(1f)) {
             Label(label, size = 15, color = tint, weight = FontWeight.Medium)
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet)
+        }
+        if (value.isNotEmpty()) {
+            Label(value, Modifier.padding(start = 12.dp, end = 4.dp), 14, colors.quiet, lines = 1)
+            Icon(Icons.Right, colors.quiet, size = 18.dp)
         }
     }
 

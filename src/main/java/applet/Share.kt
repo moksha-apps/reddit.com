@@ -91,3 +91,22 @@ suspend fun toPhotos(app: App, bytes: ByteArray): Boolean = Build.VERSION.SDK_IN
         runCatching { store.openOutputStream(place)!!.use { it.write(bytes) } }.onFailure { store.delete(place, null, null) }.getOrThrow()
     }.isSuccess
 }
+
+/** Puts a video file into the phone's videos. Nothing is left behind when it stops half way. */
+suspend fun toVideos(app: App, url: String): Boolean = Build.VERSION.SDK_INT >= 29 && withContext(Dispatchers.IO) {
+    val store = app.context.contentResolver
+    val place = runCatching {
+        store.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, "reddit-${System.currentTimeMillis()}")
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Reddit")
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        })
+    }.getOrNull() ?: return@withContext false
+    var done = false
+    try {
+        done = store.openOutputStream(place)?.use { app.images.copy(url, it) } == true
+        if (done) store.update(place, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+    } catch (_: java.io.IOException) { done = false } finally { if (!done) store.delete(place, null, null) }
+    done
+}

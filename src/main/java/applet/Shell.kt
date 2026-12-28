@@ -70,7 +70,7 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                         val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
                         Box(Modifier.fillMaxSize().graphicsLayer {
                             // The viewer moves its own picture, from where it was tapped and back.
-                            if (upper && page.clear) alpha = visits.cover.value
+                            if (upper && page.clear) Unit // The viewer moves its own picture.
                             else if (upper && page.rises) translationY = (1f - visits.cover.value) * size.height
                             else if (upper) {
                                 // It comes in from close by while it fades, so the eye never has to cross the whole screen.

@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
-private val Corner = RoundedCornerShape(3.dp)
+val Corner = RoundedCornerShape(3.dp)
 
 fun App.covers(post: Post, held: Held) =
     (held.nsfw && appearance.blur || held.spoiler) && !bare.containsKey(post.id)
@@ -256,7 +256,7 @@ private fun Gallery(app: App, post: Post, media: Stills, wide: Int) {
 @Composable
 private fun One(app: App, post: Post, media: Stills, index: Int, ratio: Float, wide: Int, fit: Boolean = false) {
     val still = media.items[index]
-    Picture(still.url, wide, Modifier.fillMaxWidth().aspectRatio(ratio).clip(Corner).clickable(role = Role.Image, onClickLabel = "Open picture") { app.open(ViewerScreen(media.items, index, post)) }, Corner,
+    Picture(still.url, wide, Modifier.fillMaxWidth().aspectRatio(ratio).clip(Corner).lifts(app, "${post.id}/$index", "Open picture") { app.open(ViewerScreen(media.items, index, post, from = it)) }, Corner,
         still.text.ifEmpty { "Picture ${index + 1} of ${media.items.size}: ${post.title}" }, before = still.small, fit = fit)
 }
 
@@ -264,9 +264,10 @@ private fun One(app: App, post: Post, media: Stills, index: Int, ratio: Float, w
 private fun VideoBox(app: App, post: Post, video: Video, wide: Int) {
     val playback = app.playback
     val playing = playback.current == post.id
-    Box(Modifier.fillMaxWidth().aspectRatio(video.shape).clip(Corner).background(Color.Black).reel(post.id)
-        .clickable(role = Role.Button, onClickLabel = "Open video") { app.open(ViewerScreen(video = video, post = post)) }.semantics { contentDescription = "Video: ${post.title}" }, Alignment.Center) {
-        if (playing && LocalFront.current) Reel(playback, post.id, video.file, Modifier.fillMaxSize(), spare = video.source)
+    val reels = LocalReels.current
+    Box(Modifier.fillMaxWidth().aspectRatio(video.shape).clip(Corner).reel(post.id)
+        .lifts(app, "${post.id}/0", "Open video", Role.Button) { app.open(ViewerScreen(video = video, post = post, from = it, films = reels?.films?.invoke().orEmpty())) }.background(Color.Black).semantics { contentDescription = "Video: ${post.title}" }, Alignment.Center) {
+        if (playing && LocalFront.current) Reel(playback, post.id, video, Modifier.fillMaxSize())
         // The still picture stays until the first frame is really there.
         if (!playing || !playback.drawn) Picture(video.poster, wide, Modifier.fillMaxSize(), back = Color.Black)
         if (!playing) PlayMark()
@@ -309,8 +310,8 @@ private fun Thumb(app: App, post: Post, held: Held, modifier: Modifier) {
         Box(place.background(colors.field, Corner), Alignment.Center) { Icon(if (still.isNotEmpty()) Icons.EyeOff else if (media is Preview) Icons.Link else Icons.Photo, colors.quiet) }
         return
     }
-    Box(place.clip(Corner).background(colors.fog).clickable(role = Role.Button, onClickLabel = "Open media") {
-        when (media) { is Video -> app.open(ViewerScreen(video = media, post = post)); is Stills -> app.open(ViewerScreen(media.items, 0, post)); else -> app.article(post) }
+    Box(place.clip(Corner).background(colors.fog).lifts(app, "${post.id}/0", "Open media", Role.Button) { from ->
+        when (media) { is Video -> app.open(ViewerScreen(video = media, post = post, from = from)); is Stills -> app.open(ViewerScreen(media.items, 0, post, from = from)); else -> app.article(post) }
     }, Alignment.Center) {
         if (app.appearance.tapMedia) Icon(Icons.Photo, colors.quiet)
         else Picture(still, 320, Modifier.fillMaxSize(), label = "Preview")

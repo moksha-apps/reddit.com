@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
     private fun paint(palette: Palette, tall: Boolean = false) {
         app.palette = palette
         val bars = if (palette.dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
-        enableEdgeToEdge(if (tall) SystemBarStyle.dark(0) else bars, bars)
+        (if (tall) SystemBarStyle.dark(0) else bars).let { enableEdgeToEdge(it, it) }
         back()
     }
 

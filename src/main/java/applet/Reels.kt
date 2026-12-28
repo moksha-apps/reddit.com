@@ -22,6 +22,8 @@ val LocalFront = staticCompositionLocalOf { true }
 /** Which video of a list is in view. One plays at a time: the one that shows most, once the list has rested on it. */
 class Reels {
     private val boxes = HashMap<String, LayoutCoordinates>()
+    /** The videos of the whole list, in order. */
+    var films: () -> List<Post> = { emptyList() }
     private var count by mutableIntStateOf(0)
 
     fun place(id: String, at: LayoutCoordinates) { if (boxes.put(id, at) == null) count++ }
@@ -61,6 +63,3 @@ fun PlayMark(modifier: Modifier = Modifier) =
 
 fun clock(seconds: Int): String = if (seconds >= 3600) String.format(java.util.Locale.US, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     else String.format(java.util.Locale.US, "%d:%02d", seconds / 60, seconds % 60)
-
-/** The file that plays: the largest one the phone's screen can use, or the stream when there is no file. */
-val Video.file: String get() = (cuts.filter { minOf(it.width, it.height) <= 720 }.maxByOrNull { it.width.toLong() * it.height } ?: cuts.minByOrNull { it.width })?.url ?: source
