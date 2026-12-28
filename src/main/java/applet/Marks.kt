@@ -60,6 +60,13 @@ class Tie(val name: String) {
     internal var at = 0L
 }
 
+/**
+ * What is known about one community or person in one custom feed. Only Reddit's word makes it [IN] or [OUT]. A change
+ * is [PENDING] until Reddit answers, and what Reddit does not say is [UNKNOWN] and never shown as either.
+ */
+enum class Filed { CHECKING, PENDING, IN, OUT, UNKNOWN }
+internal val COMMUNITY_ID = Regex("t5_[a-z0-9]+")
+
 /** The state of everything shown, and every switch that changes it. */
 class Marks(private val app: App, private val live: Live) {
     private val held = HashMap<String, Held>()
@@ -68,7 +75,7 @@ class Marks(private val app: App, private val live: Live) {
     fun of(id: String) = held.getOrPut(id) { Held(id) }
     fun community(name: String) = ties.getOrPut("r/${name.lowercase()}") { Tie(name) }
     fun person(name: String) = ties.getOrPut("u/${name.lowercase()}") { Tie(name) }
-    fun clear() { held.clear(); ties.clear(); filed.clear(); looked.clear() }
+    fun clear() { held.clear(); ties.clear(); filed.clear(); sworn.clear(); looked.clear() }
 
     /** Takes over what Reddit says now, but not over what the reader changed a moment ago. */
     fun take(rows: List<applet.Row>, hiddenPosts: Boolean = false) {
@@ -246,17 +253,47 @@ class Marks(private val app: App, private val live: Live) {
         if (to) app.ask("Block u/$name?", "They can’t message you, and you won’t see each other’s posts and comments.", "Block", danger = true) { go() } else go()
     }
 
-    /** What Reddit confirmed here since the start about a custom feed and one community or person. */
-    private val filed = mutableStateMapOf<String, Boolean>()
-    fun filed(one: Custom, id: String) = filed["${one.path} $id"] ?: one.added
+    private val filed = mutableStateMapOf<String, Filed>()
+    /** When Reddit's reply to a change made here proved it. Its list of feeds can be a minute behind that. */
+    private val sworn = HashMap<String, Long>()
+    private val asks = Semaphore(2)
+    private fun place(path: String, id: String) = "$path $id"
+    /** Whether the community or person [id] is in the custom feed at [path], or null while nobody asked. */
+    fun filed(path: String, id: String): Filed? = filed[place(path, id)]
 
-    /** Puts the community or person [id] into a custom feed or takes it out. */
-    fun folder(one: Custom, id: String, to: Boolean) {
-        val key = "${one.path} $id"
-        live.actions.wish("folder $key", filed(one, id), to, {}, { filed[key] = it }, { live.actions.turn(ask("folder", id, it, "at" to one.path)) }) { ended, last ->
+    /** Takes over what Reddit's list of feeds says about [id]. It never marks a person, so without a mark nothing is known. */
+    fun heard(id: String, feeds: List<Custom>) {
+        for (one in feeds) {
+            val key = place(one.path, id)
+            if (filed[key] == Filed.PENDING || System.currentTimeMillis() - (sworn[key] ?: 0L) < 60_000) continue
+            filed[key] = if (one.added) Filed.IN else if (id.matches(COMMUNITY_ID)) Filed.OUT else Filed.UNKNOWN
+        }
+    }
+
+    /** Asks Reddit about one row while it is on screen. Two are asked for at a time, and the rest wait for their turn. */
+    suspend fun check(path: String, id: String, again: Boolean = false) {
+        val key = place(path, id)
+        if (filed[key] != null && !(again && filed[key] == Filed.UNKNOWN)) return
+        filed[key] = Filed.CHECKING
+        try {
+            val answer = asks.withPermit { live.reader.read("folders", "id" to id) }
+            heard(id, answer.rows.filterIsInstance<Custom>())
+            if (filed[key] == Filed.CHECKING) filed[key] = Filed.UNKNOWN
+        } finally { if (filed[key] == Filed.CHECKING) filed.remove(key) }
+    }
+
+    /** Puts the community or person [id] into a custom feed or takes it out. The row shows the change once Reddit confirmed it. */
+    fun folder(path: String, name: String, id: String, to: Boolean) {
+        val key = place(path, id)
+        val before = filed[key]
+        if (before == Filed.PENDING) return
+        live.actions.wish("folder $key", !to, to, {}, { filed[key] = Filed.PENDING }, { live.actions.turn(ask("folder", id, it, "at" to path)) },
+            { if (it.stands) { filed[key] = if (to) Filed.IN else Filed.OUT; sworn[key] = System.currentTimeMillis() } }) { ended, _ ->
             // Reddit marks no person in its list of feeds, and it can miss a community for a minute. Its own page has the whole list.
-            if (ended.message == Actions.UNREAD) { filed[key] = last; app.tell("Reddit doesn’t show whether this is in ${one.name}", "Open on Reddit") { app.reveal(one.path, one.name) } }
-            else settle(ended, "change ${one.name}") { filed[key] = last }
+            val unread = ended.message == Actions.UNREAD
+            filed[key] = if (unread || ended.outcome != Outcome.FAILED) Filed.UNKNOWN else before ?: Filed.UNKNOWN
+            if (unread) app.tell("Reddit doesn’t show whether this is in $name", "Open on Reddit") { app.reveal(path, name) }
+            else settle(ended, "change $name", path) {}
         }
     }
 

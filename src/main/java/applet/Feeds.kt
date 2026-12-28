@@ -14,11 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 
 /** The custom feeds of the person who is signed in. */
 class FeedsScreen : Screen {
@@ -111,7 +108,7 @@ class CustomScreen(private val path: String, private val name: String) : Screen 
 
 /**
  * Puts communities into a custom feed and takes them out. Each tap is a change of its own on Reddit. Reddit has no full
- * list for this, so it is asked about each community in [found], and only what it confirms can be removed.
+ * list for this, so it is asked about each community as its row comes on screen, and only what it confirms can be changed.
  */
 class EditFeedScreen(private val path: String, private val name: String, private val found: List<Pair<String, String>>, private val offered: List<Pair<String, String>> = emptyList(), private val changed: () -> Unit = {}) : Screen {
     override val key = "edit:$path"
@@ -119,9 +116,6 @@ class EditFeedScreen(private val path: String, private val name: String, private
     private var words by mutableStateOf("")
     private var results by mutableStateOf<List<Community>?>(null)
     private var failed by mutableStateOf(false)
-    /** What Reddit said about each community it was asked about. */
-    private val checked = mutableStateMapOf<String, Boolean>()
-    private var checking by mutableStateOf(false)
     /** Communities added here, which no loaded post has named yet. */
     private var added by mutableStateOf<List<Pair<String, String>>>(emptyList())
     private val state = LazyListState()
@@ -129,26 +123,12 @@ class EditFeedScreen(private val path: String, private val name: String, private
     @Composable
     override fun Draw(app: App, live: Live) {
         val marks = live.marks
-        val feed = Custom(path, name, path, "", 0, false)
-        fun state(id: String) = feed.copy(added = checked[id] == true)
-        fun within(id: String) = marks.filed(state(id), id)
         fun put(id: String, sub: String, to: Boolean) {
             if (to && found.none { it.first == id } && added.none { it.first == id }) added = added + (id to sub)
-            marks.folder(state(id), id, to)
+            marks.folder(path, name, id, to)
             changed()
         }
         LaunchedEffect(Unit) { live.mine.start() }
-        LaunchedEffect(Unit) {
-            val turns = Semaphore(2)
-            checking = true
-            try {
-                coroutineScope {
-                    for ((id) in found.take(CHECKS).filter { it.first !in checked }) launch {
-                        turns.withPermit { live.reader.read("folders", "id" to id).rows.filterIsInstance<Custom>().find { it.path == path }?.let { checked[id] = it.added } }
-                    }
-                }
-            } finally { checking = false }
-        }
         LaunchedEffect(words) {
             results = null; failed = false
             if (words.isBlank()) return@LaunchedEffect
@@ -157,8 +137,10 @@ class EditFeedScreen(private val path: String, private val name: String, private
             failed = !answer.good && answer.status != "empty"
             results = answer.rows.filterIsInstance<Community>()
         }
-        val here = (found + added).distinctBy { it.first }.filter { within(it.first) }
-        val more = (found + offered + live.mine.communities.map { it.id to it.name }).distinctBy { it.first }.filter { !within(it.first) }.take(12)
+        // What this feed showed or got here stands at the top until Reddit says that it is not in it.
+        val near = (found + added).mapTo(HashSet()) { it.first }
+        val (here, more) = (found + added + offered + live.mine.communities.map { it.id to it.name }).distinctBy { it.first }
+            .partition { (id) -> marks.filed(path, id).let { it == Filed.IN || id in near && it != Filed.OUT } }
         val icons = live.mine.communities.associate { it.id to it.icon }
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
             TopBar(app, name)
@@ -168,24 +150,37 @@ class EditFeedScreen(private val path: String, private val name: String, private
                     val now = results
                     if (now == null) item("wait") { Bones(posts = false, count = 3) }
                     else if (now.isEmpty()) item("none") { Label(if (failed) "Communities didn’t load. Check the connection and type again." else "No community matches.", Modifier.padding(16.dp), 15, colors.quiet) }
-                    else items(now, { "found:${it.id}" }) { one -> Member(one.name, one.icon, within(one.id)) { put(one.id, one.name, it) } }
+                    else items(now, { "found:${it.id}" }) { one -> Member(app, marks, one.id, one.name, one.icon) { put(one.id, one.name, it) } }
                 } else {
                     item("head:in") { Eyebrow("In this feed") }
-                    items(here, { "in:${it.first}" }) { (id, sub) -> Member(sub, icons[id].orEmpty(), true, Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.fade())) { put(id, sub, it) } }
-                    item("note") { Label(if (checking) "Asking Reddit which communities are in this feed…" else if (here.isEmpty()) "No community confirmed yet. Search above, or add one from below." else "These are the ones Reddit confirmed. Others may be missing.", Modifier.padding(horizontal = 16.dp, vertical = 10.dp), 13, colors.quiet) }
+                    items(here, { "in:${it.first}" }) { (id, sub) -> Member(app, marks, id, sub, icons[id].orEmpty(), Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.fade())) { put(id, sub, it) } }
+                    item("note") { Label(if (here.isEmpty()) "No community confirmed yet. Search above, or add one from below." else "Reddit is asked about each one as you reach it. Others may be missing here.", Modifier.padding(horizontal = 16.dp, vertical = 10.dp), 13, colors.quiet) }
                     item("whole") { Line("See the whole feed on Reddit", glyph = Icons.Link) { app.reveal(path, name) } }
                     if (more.isNotEmpty()) item("head:more") { Eyebrow("Suggested") }
-                    items(more, { "more:${it.first}" }) { (id, sub) -> Member(sub, icons[id].orEmpty(), false, Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.fade())) { put(id, sub, it) } }
+                    items(more, { "more:${it.first}" }) { (id, sub) -> Member(app, marks, id, sub, icons[id].orEmpty(), Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.fade())) { put(id, sub, it) } }
                 }
             }
         }
     }
 
+    /** One community. What Reddit did not say about it is asked when the row is shown, and again when it is tapped. */
     @Composable
-    private fun Member(sub: String, icon: String, on: Boolean, modifier: Modifier = Modifier, change: (Boolean) -> Unit) =
-        ListRow(null, modifier, lead = { Avatar(icon, 36.dp, name = sub, square = true) }, trail = {
-            Tap(if (on) Icons.Minus else Icons.Plus, if (on) "Remove r/$sub" else "Add r/$sub", tint = if (on) colors.danger else colors.accent) { change(!on) }
-        }) { Label("r/$sub", size = 15, weight = FontWeight.Medium, lines = 1) }
+    private fun Member(app: App, marks: Marks, id: String, sub: String, icon: String, modifier: Modifier = Modifier, change: (Boolean) -> Unit) {
+        val now = marks.filed(path, id)
+        val scope = rememberCoroutineScope()
+        LaunchedEffect(id) { marks.check(path, id) }
+        ListRow(if (now == Filed.UNKNOWN) ({ scope.launch { marks.check(path, id, again = true) } }) else null, modifier, lead = { Avatar(icon, 36.dp, name = sub, square = true) }, trail = {
+            when (now) {
+                Filed.IN -> Tap(Icons.Minus, "Remove r/$sub", tint = colors.danger) { change(false) }
+                Filed.OUT -> Tap(Icons.Plus, "Add r/$sub", tint = colors.accent) { change(true) }
+                Filed.UNKNOWN -> Tap(Icons.Link, "Open this feed on Reddit", tint = colors.quiet) { app.reveal(path, name) }
+                else -> Label(if (now == Filed.PENDING) "Saving…" else "Checking…", Modifier.padding(end = 12.dp), 13, colors.quiet, lines = 1)
+            }
+        }) {
+            Label("r/$sub", size = 15, weight = FontWeight.Medium, lines = 1)
+            if (now == Filed.UNKNOWN) Label("Couldn’t check. Tap to try again.", size = 13, color = colors.quiet)
+        }
+    }
 
     override suspend fun top(app: App) = state.toTop()
 }
@@ -195,17 +190,25 @@ class EditFeedScreen(private val path: String, private val name: String, private
 fun FolderSheet(app: App, live: Live, id: String, name: String) {
     var answer by remember { mutableStateOf<Answer?>(null) }
     var round by remember { mutableIntStateOf(0) }
-    LaunchedEffect(id, round) { answer = null; answer = live.reader.read("folders", "id" to id) }
+    LaunchedEffect(id, round) { answer = null; answer = live.reader.read("folders", "id" to id).also { live.marks.heard(id, it.rows.filterIsInstance<Custom>()) } }
     SheetTitle("Add $name to")
     val now = answer
     when {
         now == null -> Label("Loading your custom feeds…", Modifier.padding(horizontal = 16.dp, vertical = 16.dp), 15, colors.quiet)
         !now.good && now.status != "empty" -> Banner("Your custom feeds didn’t load.", action = "Try again") { round++ }
         else -> for (one in now.rows.filterIsInstance<Custom>()) {
-            val on = live.marks.filed(one, id)
-            Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { live.marks.folder(one, id, it) }.ruled().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val state = live.marks.filed(one.path, id) ?: Filed.UNKNOWN
+            val on = state == Filed.IN
+            val known = on || state == Filed.OUT
+            Row(Modifier.fillMaxWidth().then(if (known) Modifier.toggleable(on, role = Role.Checkbox) { live.marks.folder(one.path, one.name, id, it) } else Modifier).ruled().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label(one.name, Modifier.weight(1f), 15, weight = FontWeight.Medium, lines = 2)
-                Box(Modifier.size(22.dp).background(if (on) colors.accent else colors.field, colors.box).border(1.dp, if (on) colors.accent else colors.edge, colors.box), Alignment.Center) { if (on) Icon(Icons.Check, colors.card, size = 15.dp) }
+                // Adding is safe where nothing is known, because Reddit's reply then says that it is in. Taking out is not.
+                if (state == Filed.PENDING) Label("Saving…", size = 13, color = colors.quiet)
+                else if (!known) {
+                    TextButton("Add", size = 14) { live.marks.folder(one.path, one.name, id, true) }
+                    Tap(Icons.Link, "Open ${one.name} on Reddit", tint = colors.quiet) { app.reveal(one.path, one.name) }
+                }
+                else Box(Modifier.size(22.dp).background(if (on) colors.accent else colors.field, colors.box).border(1.dp, if (on) colors.accent else colors.edge, colors.box), Alignment.Center) { if (on) Icon(Icons.Check, colors.card, size = 15.dp) }
             }
         }
     }
@@ -214,9 +217,6 @@ fun FolderSheet(app: App, live: Live, id: String, name: String) {
     Pill("Done", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), height = 46.dp, wide = true) { app.hide() }
 }
 
-/** How many communities of one feed Reddit is asked about. */
-private const val CHECKS = 30
-private val COMMUNITY_ID = Regex("t5_[a-z0-9]+")
 class FeedCopy(val path: String, val name: String, val communities: List<Pair<String, String>>)
 
 /** Makes a custom feed. It starts with the community or person [with], or offers the communities of the feed it is a [copy] of. */
