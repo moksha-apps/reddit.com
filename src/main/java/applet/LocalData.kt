@@ -2,7 +2,9 @@ package applet
 
 import android.content.SharedPreferences
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -58,6 +60,12 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
         if (this[key] == text) return
         write("draft.$key", text.takeUnless { it.isEmpty() })
         write("drafted.$key", text.takeUnless { it.isEmpty() }?.let { System.currentTimeMillis().toString() })
+    }
+
+    /** Stores a draft and says whether it reached the disk. A page that is covered stores nothing. */
+    suspend fun keep(key: String, text: String): Boolean {
+        this[key] = text
+        return this[key].orEmpty() == text && withContext(Dispatchers.IO) { prefs.edit().commit() }
     }
 
     /** When a draft was last changed. */

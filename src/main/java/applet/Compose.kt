@@ -119,7 +119,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         }
         val idle = busy.isEmpty()
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-            if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", changed, false, { DraftsLink(app, true) }) { live.drafts[key] = kept(); app.leave() }
+            if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", changed, false, { DraftsLink(app, true) }) { app.keepDraft(key, kept()) }
             else WriteBar(app, if (cross == null) "New post" else "Crosspost", "Post", sub.isNotEmpty() && title.isNotBlank(), !idle, { if (cross == null) DraftsLink(app, idle) }) { check(app, live) }
             Row(Modifier.fillMaxWidth().background(colors.page).ruled().heightIn(min = 52.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clickable(idle, role = Role.Button, onClickLabel = "Choose where to post") { app.open(PickScreen(if (cross == null) "Post to" else "Crosspost to") { go(live, it) }) }.heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -397,8 +397,8 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
 
     private fun failed(app: App, why: String) {
         say(why)
-        app.live?.let { it.drafts[key] = kept() }
-        app.tell("Not posted. It’s in your drafts.")
+        val drafts = app.live?.drafts ?: return
+        app.scope.launch { app.tell(if (drafts.keep(key, kept())) "Not posted. It’s in your drafts." else "Not posted. The draft couldn’t be saved, so keep this page open.") }
     }
 
     private fun posted(app: App, live: Live, id: String) {
@@ -449,7 +449,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         if (live == null || !changed) return false
         app.show {
             SheetTitle("Save this post?")
-            SheetRow("Save draft", Icons.Text) { app.hide(); live.drafts[key] = kept(); app.leave(); app.tell("Draft saved", "Open drafts") { app.open(DraftsScreen()) } }
+            SheetRow("Save draft", Icons.Text) { app.hide(); app.keepDraft(key, kept()) { app.tell("Draft saved", "Open drafts") { app.open(DraftsScreen()) } } }
             SheetRow("Discard", Icons.Trash, colors.danger) { app.hide(); live.drafts.remove(key); app.leave() }
             SheetRow("Keep writing", Icons.Edit) { app.hide() }
         }

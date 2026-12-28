@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /** Words that are being written, with the place of the cursor, so the tools below them know where to work. */
 @Stable
@@ -115,11 +116,22 @@ fun WriteBar(app: App, title: String, word: String, ready: Boolean, busy: Boolea
         if (busy) Box(Modifier.padding(horizontal = 20.dp)) { Ring(size = 22.dp) } else Pill(word, Modifier.padding(end = 8.dp), enabled = ready, action = send)
     }
 
+/** Closes the page once what was written in it is stored. Otherwise the page stays, since it has the only copy. */
+fun App.keepDraft(draft: String, text: String, then: () -> Unit = {}) {
+    val drafts = live?.drafts ?: return
+    val page = visits.top
+    scope.launch {
+        if (!drafts.keep(draft, text)) return@launch tell("Couldn’t save the draft. It’s still open here.")
+        if (visits.top === page) leave()
+        then()
+    }
+}
+
 /** Asks whether to keep what was written, before the page closes. */
 fun App.leaving(draft: String, text: String, changed: Boolean, title: String, detail: String): Boolean {
     val live = live
     if (live == null || !changed) return false
-    ask(title, detail, "Keep draft", "Discard", not = { live.drafts.remove(draft); leave() }) { live.drafts[draft] = text; leave() }
+    ask(title, detail, "Keep draft", "Discard", not = { live.drafts.remove(draft); leave() }) { keepDraft(draft, text) }
     return true
 }
 
