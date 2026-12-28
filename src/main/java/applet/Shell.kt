@@ -109,6 +109,7 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
     val stuck = account?.phase == Phase.STUCK
     val waiting = account == null || account.phase == Phase.STARTING
     val hidden = account?.covered == true || account?.self != null
+    val attempt = app.profiles.attempt
     val connection = account?.connection?.collectAsState()?.value
     var slow by remember(live) { mutableStateOf(false) }
     LaunchedEffect(live) { if (live == null && !app.ended) { kotlinx.coroutines.delay(8_000); slow = true } }
@@ -119,11 +120,13 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
         stuck -> "The browser couldn’t read Reddit. Check the website or choose a browser in Moksha Settings."
         slow -> "The browser is taking longer than usual. Restart or choose a browser in Moksha Settings."
         waiting -> "Connecting to Reddit…"
+        attempt != null -> (if (attempt.made) "Sign in to add this account" else "Sign in again to use this account") + ", or cancel to go back to ${app.profiles.label(attempt.from)}."
         app.profiles.lapsed -> "Reddit signed this account out. Sign in again to see your feeds, drafts and inbox."
         else -> "Read Popular and explore communities, or sign in for your own feed."
     }
     // Signing in and browsing live in a bar pinned to the foot, so they never need a scroll to reach.
-    val footer = live != null && !hidden
+    val signs = live != null && !hidden
+    val footer = signs || attempt != null
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val artHeight = (maxHeight * .38f).coerceAtMost(330.dp)
         Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
@@ -136,7 +139,7 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
                         if (live != null) {
                             if (stuck) Pill("Reconnect", wide = true, enabled = !app.opening) { live.account.reconnect() }
                             Pill("Open Reddit", wide = true, quiet = true, enabled = !app.opening) { app.reveal("/", "Reddit") }
-                            if (!hidden) Pill("Explore interests", wide = true, quiet = true, enabled = !app.opening) {
+                            if (!hidden && attempt == null) Pill("Explore interests", wide = true, quiet = true, enabled = !app.opening) {
                                 live.account.browse()
                                 app.choose(Tab.DISCOVER)
                                 app.open(InterestsScreen())
@@ -153,8 +156,9 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
                     Divider()
                     Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Pill("Browse without an account", wide = true, height = 50.dp, quiet = true, enabled = !app.opening) { live?.account?.browse() }
-                        Pill("Sign in on reddit.com", wide = true, height = 50.dp, enabled = !app.opening) { app.signIn() }
+                        if (attempt != null) Pill("Cancel", wide = true, height = 50.dp, quiet = true, enabled = !app.opening) { app.profiles.abandon(app) }
+                        else Pill("Browse without an account", wide = true, height = 50.dp, quiet = true, enabled = !app.opening) { live?.account?.browse() }
+                        if (signs) Pill("Sign in on reddit.com", wide = true, height = 50.dp, enabled = !app.opening) { app.signIn() }
                     }
                 }
             }

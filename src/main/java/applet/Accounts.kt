@@ -28,9 +28,17 @@ fun Accounts(app: App) {
         ListRow({ if (active) app.hide() else profiles.select(app, id) }, Modifier.semantics { selected = active }, if (active) "Keep using this account" else "Switch to this account",
             lead = { Portrait(profiles, id) }, trail = if (active) ({ Icon(Icons.Check, colors.danger, Modifier.padding(end = 8.dp), 20.dp) }) else null) { Names(profiles, id) }
     }
-    SheetRow("Add another account", Icons.Plus) { profiles.join(app) }
+    AddRow(app)
     if (app.live != null) SheetRow("Manage accounts", Icons.Settings) { app.open(AccountsScreen()) }
     Label("Each account keeps its own sign-in, drafts and settings inside the Reddit applet.", Modifier.padding(16.dp), 13, colors.quiet)
+}
+
+/** Starts another account, or goes on with the one that was started. That one can be cancelled for as long as it is not finished. */
+@Composable
+private fun AddRow(app: App) {
+    val open = app.profiles.attempt.takeIf { app.cancels }
+    SheetRow(if (open?.made == true) "Finish adding this account" else "Add another account", Icons.Plus) { app.profiles.join(app) }
+    if (open != null) SheetRow("Cancel and go back to " + app.profiles.label(open.from), Icons.Swap) { app.profiles.abandon(app) }
 }
 
 @Composable
@@ -48,7 +56,7 @@ class AccountsScreen : SettingsPage("Manage accounts", "", { app, _ ->
     val profiles = app.profiles
     Eyebrow("On this phone")
     Order(app)
-    SheetRow("Add another account", Icons.Plus) { profiles.join(app) }
+    AddRow(app)
     if (profiles.pending) Banner("Some browser data still needs removal. Reopen the applet to finish.", glyph = Icons.Warn)
     Eyebrow("When you switch")
     Toggle("Ask which account opens links", on = profiles.asks) { profiles.ask(it) }

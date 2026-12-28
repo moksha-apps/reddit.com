@@ -55,6 +55,13 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     /** Reddit itself is in front, where nothing can be proven until the reader comes back. */
     var visiting = false
+        set(value) { field = value; if (value) signedOut = false }
+    /**
+     * The page that is open now shows Reddit's own sign-in control. A page that only says nothing about a person is no
+     * evidence, and neither is anything read before the last visit or in another document.
+     */
+    var signedOut by mutableStateOf(false)
+        private set
     /** Reddit's page says that someone is signed in. */
     private var here = false
     private var slow: Job? = null
@@ -83,6 +90,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                                 !page.optBoolean("popular") && status in setOf("signin", "public"))) return@collectLatest
                             if (document != mark && phase == Phase.GUEST) generation++
                             document = mark
+                            signedOut = status == "signin" && !visiting
                             onPopular = page.optBoolean("popular")
                             popularNotice = page.optString("notice")
                             if (status == "pending") return@collectLatest
@@ -100,6 +108,8 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                                 "ready" -> {
                                     reader.value = ReaderState.CONNECTED
                                     here = true
+                                    // Somebody is here. Until it is known who, nobody is offered to sign in.
+                                    if (phase == Phase.SIGN_IN) { phase = Phase.STARTING; limit() }
                                     if (visiting && self == null) signedIn()
                                     hold()
                                 }
@@ -135,6 +145,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** A failed main document cannot answer feed requests or prove a private owner. */
     fun unavailable() {
         here = false
+        signedOut = false
         if (self != null) cover() else generation++
         reader.value = ReaderState.UNAVAILABLE
         if (phase != Phase.GUEST) phase = Phase.STUCK
@@ -170,6 +181,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         if (phase != Phase.GUEST) phase = Phase.STARTING
         reader.value = ReaderState.WAITING
         here = false
+        signedOut = false
         limit()
         val attempt = generation
         scope.launch {
@@ -287,6 +299,13 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         covered = false
         current.value = ++count
         before == null || before.id == found.id
+    }
+
+    /** Whether nobody is signed in, by the page that is open now and by Reddit's own answer. In doubt it is false. */
+    suspend fun nobody(): Boolean {
+        val page = document
+        if (!signedOut || withTimeoutOrNull(5_000) { asked() } != "nobody") return false
+        return signedOut && page == document
     }
 
     /** Who Reddit itself says is signed in, or "nobody". Null when it does not answer. */

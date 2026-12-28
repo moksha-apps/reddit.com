@@ -143,17 +143,18 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         val live = Live(this, session, scope, mountAction)
         this.live = live
         if (profiles.wasUnconfirmed()) tell("The previous sign-in may need to be renewed.")
+        profiles.kept()?.let { tell("${profiles.label(it)} stays. Reddit didn’t say whether anyone is signed in there.", "Accounts") { open(AccountsScreen()) } }
         scope.launch {
-            snapshotFlow { live.account.phase to live.account.ownerScope }.collect { (phase, _) ->
+            snapshotFlow { Triple(live.account.phase, live.account.ownerScope, live.account.signedOut) }.collect { (phase, _, out) ->
                 if (this@App.live !== live) return@collect
                 bars.show()
                 if (phase == Phase.SIGN_IN) {
-                    profiles.lapse()
-                    if (profiles.joining()) signIn(if (profiles.attempt?.made == true) "Add an account" else "Sign in again")
+                    // Only a page that offers to sign in says so. One that is still being drawn says nothing.
+                    if (out) profiles.lapse()
+                    if (profiles.shows()) signIn()
                 }
                 if (phase == Phase.READY) {
-                    profiles.joined()
-                    profiles.left()?.let { from ->
+                    (profiles.joined() ?: profiles.left())?.let { from ->
                         tell("Now using u/" + live.account.self?.name.orEmpty(), "Undo") { profiles.select(this@App, from) }
                     }
                     // Signed-in recovery includes receipts from the second page.
@@ -207,14 +208,20 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         question != null -> { question = null; true }
         sheet != null -> { sheet = null; true }
         drawer -> { drawer = false; true }
-        visits.top.back(this) -> true
-        else -> leave()
+        // No page is in front until somebody reads, so Back ends the sign-in that was started here.
+        cancels && live?.account?.phase != Phase.GUEST -> { profiles.abandon(this); true }
+        visits.top.back(this) || leave() -> true
+        cancels -> { profiles.abandon(this); true }
+        else -> false
     }
+
+    /** A sign-in was started in this account and has not ended, so there is a way back to the one before. */
+    val cancels get() = profiles.attempt != null && live?.account?.phase != Phase.READY
 
     /** How far a sheet follows the finger of a Back gesture. */
     val lean = Animatable(0f)
     /** Nothing is left for Back to close, so the system may show what is behind the applet. */
-    val bottom get() = question == null && sheet == null && !drawer && visits.tab == Tab.HOME && visits.stack.size == 1
+    val bottom get() = question == null && sheet == null && !drawer && !cancels && visits.tab == Tab.HOME && visits.stack.size == 1
 
     /** Shows what Back would leave behind while the finger still moves. */
     fun peek(progress: Float) {
@@ -259,7 +266,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         visitSite(if (reading) MAIN else ACTION, path, title, reading)
     }
 
-    fun signIn(title: String = "Sign in to Reddit") = visitSite(MAIN, "/login/", title)
+    fun signIn() = visitSite(MAIN, "/login/", when (profiles.attempt?.made) { true -> "Add an account"; false -> "Sign in again"; null -> "Sign in to Reddit" })
 
     fun signOut() {
         val name = live?.account?.self?.name ?: return
@@ -305,12 +312,6 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
             Phase.READY -> scope.launch { if (live.account.prove()) { live.mine.stale(); live.inbox.look() } }
             Phase.GUEST -> if (live.account.guestReturned(page == MAIN)) returns++
             else -> live.account.reconnect()
-        }
-        val attempt = profiles.attempt
-        if (attempt != null && live.account.phase != Phase.READY) scope.launch {
-            delay(4_000)
-            if (profiles.attempt != null && this@App.live === live && !away && live.account.phase == Phase.SIGN_IN)
-                tell(if (attempt.made) "No account was added" else "Nobody signed in", "Go back") { profiles.abandon(this@App) }
         }
     }
 
