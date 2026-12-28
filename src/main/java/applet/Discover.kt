@@ -48,7 +48,7 @@ class DiscoverScreen : Screen {
             Rows(app, live, listing, state, topInset(BarHeight + SearchHeight), empty = Bare("Nothing to suggest", "Search for a community by name, or pick what you like.", Art.BLOOM, "Pick interests", run = pick), bones = false,
                 // The place of the topics is there from the start, or the list would stay with the row below it.
                 header = if (listing.loaded && listing.rows.isEmpty()) null else ({ item("topics") { if (topics.isNotEmpty()) Topics(topics, null, { app.scope.launch { state.toTop() } }) { app.open(TopicScreen(it.path, it.name)) } } }),
-                row = { row -> if (row is Heading && row.id == first) { Head(row.title, "Pick interests", pick); true } else false })
+                row = { row -> if (row is Heading && row.id == first) { Eyebrow(row.title, link = "Pick interests", run = pick); true } else false })
         }
     }
 

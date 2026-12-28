@@ -3,6 +3,7 @@ package applet
 import androidx.compose.ui.hapticfeedback.*
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -54,15 +55,28 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         private set
     var problem by mutableStateOf("")
         private set
+    var trouble by mutableStateOf("Reddit didn’t answer")
+        private set
+    /** Reddit answered with a page this version cannot read. */
+    var strange by mutableStateOf(false)
+        private set
+    /** When the first part came in. */
+    var came by mutableLongStateOf(0L)
+        private set
+    /** The rows are from before a refresh that did not work. */
+    val old get() = failed && loaded && lastRequest.isEmpty() && rows.isNotEmpty()
+    val age get() = since(came).replaceFirstChar { it.lowercase() }.replace("just now", "a moment ago")
+    var offline by mutableStateOf(false)
+        private set
     private var job: Job? = null
-    private var lastRequest = ""
+    private var lastRequest by mutableStateOf("")
     private var reconnect = false
     private val owner = live.account.ownerScope
     private val guest = live.account.phase == Phase.GUEST
     private fun sameOwner() = live.account.ownerScope == owner && guest == (live.account.phase == Phase.GUEST)
 
     fun start() { if (!failed && !loaded && job?.isActive != true) load("") }
-    fun more() { if (loaded && next.isNotEmpty() && job?.isActive != true && !failed) load(next) }
+    fun more() { if (loaded && next.isNotEmpty() && job?.isActive != true && (!failed || old)) load(next) }
     fun retry(onReturn: Boolean = false) {
         if (job?.isActive == true) return
         if (!onReturn && live.account.phase == Phase.GUEST) {
@@ -112,21 +126,31 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                         }
                         reconnect = answer.status == "unavailable"
                         autoRetry = !refused && answer.code != 429 && answer.code != 403 && answer.code != 401
+                        offline = answer.status == "offline"
+                        strange = reconnect && !popular && notice == null
+                        trouble = when {
+                            offline -> "You’re offline"
+                            kind == "explore" && !strange -> "Communities didn’t load"
+                            strange -> "This page couldn’t be read"
+                            answer.code == 429 -> "Slow down a little"
+                            else -> "Reddit didn’t answer"
+                        }
                         problem = when {
                             notice != null -> closed?.takeUnless { it == "closed" } ?: notice
-                            answer.status == "offline" -> "You’re offline. Reconnect and try again."
+                            offline -> "Reconnect, then try again."
                             popular -> "No public posts came through. Try a community or search Reddit."
-                            reconnect -> "Reddit didn’t send a readable page. Open Reddit to check for a notice, or reconnect."
-                            answer.code == 429 -> "Reddit asked you to slow down. Wait before trying again."
+                            reconnect -> "Reddit may have changed its pages, or has a notice for you. Its own page shows which."
+                            answer.code == 429 -> "Reddit says you’re doing that too much. Wait a few minutes before trying again."
                             answer.code == 401 && live.account.phase == Phase.GUEST -> "Reddit requires sign-in for this page."
                             answer.code == 401 -> "Your sign-in expired. Sign in again on Reddit."
                             answer.code == 403 -> "Reddit restricted access. Open the original page for details."
                             answer.status == "stale" -> "The page changed. Refresh to load a new copy."
+                            answer.code >= 500 -> "Your connection is fine. This is usually short."
                             else -> "Check your connection or try again in a moment."
                         }
                         return@withMutableSnapshot
                     }
-                    if (from.isEmpty()) { ids.clear(); rows.clear(); head = answer.head; loaded = true }
+                    if (from.isEmpty()) { ids.clear(); rows.clear(); head = answer.head; loaded = true; came = System.currentTimeMillis() }
                     live.marks.take(answer.rows, hiddenPosts)
                     rows += arrange(answer.rows).filter { ids.add(it.id) }
                     next = answer.next.takeIf { it != from } ?: ""
@@ -229,7 +253,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     val pull = rememberPull(listing) {
         if (listing.guestPage?.current(app, live) == false) return@rememberPull
         refresh?.invoke()
-        if (!listing.refresh() && !listing.refused) app.tell("Couldn’t refresh. Check the connection.")
+        if (!listing.refresh() && !listing.refused && !listing.old) app.tell("Couldn’t refresh. Check the connection.")
     }
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val reels = remember(listing) { Reels() }
@@ -253,6 +277,13 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
         CompositionLocalProvider(LocalReels provides reels, LocalView provides seen) {
             LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = bottom + inset + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 header?.invoke(this)
+                // Its place is there from the start, so it opens in view when the reader is at the top.
+                item("old") {
+                    AnimatedVisibility(listing.old, enter = Motion.unfold(), exit = Motion.fold()) {
+                        val shows = (if (listing.posts) "Showing posts from " else "Showing what loaded ") + listing.age + "."
+                        Banner((if (listing.offline) "You’re offline. " else "Couldn’t refresh. ") + shows, glyph = if (listing.offline) Icons.Offline else Icons.Warn, action = "Try again") { pull.run() }
+                    }
+                }
                 itemsIndexed(shown, { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
                     // Rows glide to a new place and fade when they go. New ones just appear, so scrolling stays calm.
                     Box(Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp).fillMaxWidth()) {
@@ -265,6 +296,8 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                     val whole = if (header == null && shown.isEmpty()) Modifier.heightIn(min = room) else Modifier
                     when {
                         listing.popular && listing.rows.isEmpty() -> GuestStart(app, live, listing)
+                        listing.old -> Unit
+                        listing.failed && listing.rows.isNotEmpty() -> Banner("The next part didn’t load.", glyph = Icons.Warn, action = "Try again") { listing.retry() }
                         listing.failed -> Recovery(app, live, listing, whole) { listing.retry() }
                         listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty(), whole, Art.STRATA)
                         slow -> Recovery(app, live, listing, whole, waiting = true) { pull.run() }
@@ -305,6 +338,7 @@ private fun Recovery(app: App, live: Live, listing: Listing, modifier: Modifier,
         waiting -> Bare("Reddit is taking a while", "You can wait, or read its own page.", Art.ORBIT, "Try again", Icons.Reload, other, open, again)
         // Asking a site again that has said no does not help, so its own page comes first.
         refused && page != null -> Bare("Reddit didn’t show this", listing.problem, Art.PEAK, page.label, null, "Try again", again, open)
-        else -> Bare("Reddit didn’t answer", listing.problem, Art.PEAK, "Try again", Icons.Reload, other, open, again)
+        listing.strange -> Bare(listing.trouble, listing.problem, Art.ORBIT, other, null, "Try again", again, open)
+        else -> Bare(listing.trouble, listing.problem, Art.PEAK, "Try again", Icons.Reload, other, open, again)
     }, modifier)
 }

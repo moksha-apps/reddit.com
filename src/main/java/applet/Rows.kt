@@ -51,14 +51,6 @@ fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
     }
 }
 
-/** The heading over a group of results or suggestions. */
-@Composable
-fun Head(text: String, link: String = "", run: () -> Unit = {}) =
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label(text, Modifier.weight(1f).semantics { heading() }, 18, colors.text, FontWeight.Bold)
-        if (link.isNotEmpty()) TextButton(link, size = 14, action = run)
-    }
-
 /** The frame of every row in a list: something in front, words, and something behind, over a thin line. */
 @Composable
 fun ListRow(open: (() -> Unit)?, modifier: Modifier = Modifier, label: String? = null, lead: (@Composable () -> Unit)? = null, trail: (@Composable () -> Unit)? = null, words: @Composable ColumnScope.() -> Unit) =

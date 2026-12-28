@@ -36,5 +36,5 @@ class MeScreen : Screen {
         }
     }
 
-    override suspend fun top(app: App) { profile?.top(app) ?: scroll.animateScrollTo(0) }
+    override suspend fun top(app: App) { profile?.top(app) ?: scroll.animateScrollTo(0, Motion.page()) }
 }

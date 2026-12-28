@@ -72,5 +72,5 @@ class AchievementsScreen(private val name: String, private val won: List<Trophy>
         }
     }
 
-    override suspend fun top(app: App) = scroll.animateScrollTo(0)
+    override suspend fun top(app: App) = scroll.animateScrollTo(0, Motion.page())
 }

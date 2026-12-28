@@ -54,6 +54,8 @@ class HomeScreen : Screen {
     private var span by mutableStateOf(Span.DAY)
     private var feed by mutableStateOf(Feed.FOR_YOU)
     private var sort by mutableStateOf(Sort.BEST)
+    /** The newest post of the last visit to Latest. What is older has been offered before. */
+    private var met by mutableLongStateOf(0L)
     private val lists = HashMap<String, Pair<Listing, LazyListState>>()
 
     private fun held(live: Live, feed: Feed = this.feed): Pair<Listing, LazyListState> {
@@ -92,12 +94,21 @@ class HomeScreen : Screen {
                 val one = choices[at]
                 val (listing, state) = held(live, one)
                 val viewKey = "home.${one.name}"
+                if (one == Feed.LATEST) LaunchedEffect(listing.came) {
+                    if (listing.came == 0L) return@LaunchedEffect
+                    met = live.data.read("latest")?.toLongOrNull() ?: 0L
+                    listing.rows.filterIsInstance<Post>().maxOfOrNull { it.at }?.let { live.data.write("latest", maxOf(it, met).toString()) }
+                }
+                val seam = if (one != Feed.LATEST || met == 0L) null else listing.rows.indexOfFirst { it is Post && it.at in 1..met }.takeIf { it > 0 }?.let { listing.rows[it].id }
                 CompositionLocalProvider(LocalFront provides (LocalFront.current && one == feed)) {
                     Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), viewKey = viewKey, group = if (one == Feed.NEWS) ::stories else null,
                         empty = when (one) {
                             Feed.FOLLOWING -> Bare("Join a community to fill this", "Posts from places you join show here.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }
                             else -> Bare("Nothing here yet", "Explore communities or try a different feed.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }
-                        }, header = if (one == Feed.FOR_YOU || listing.popular && listing.rows.isEmpty()) null else ({ item("controls") { Tools(app, live, one, guest, viewKey) } }))
+                        }, header = if (one == Feed.FOR_YOU) null else ({ item("controls") { if (!listing.popular || listing.rows.isNotEmpty()) Column {
+                            if (guest) Banner("You’re reading without an account.", glyph = Icons.Person, action = "Sign in") { app.signIn() }
+                            Tools(app, live, one, guest, viewKey)
+                        } } }), row = { (it.id == seam).also { first -> if (first) Column { Seam(); RowView(app, live, it) } } })
                 }
             }
         }
@@ -113,6 +124,15 @@ class HomeScreen : Screen {
             }
             ViewChip(app, live, viewKey)
         }
+
+    @Composable
+    private fun Seam() = Row(Modifier.fillMaxWidth().background(colors.unread).padding(horizontal = 16.dp, vertical = 14.dp).semantics(mergeDescendants = true) { }, verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Check, colors.danger, Modifier.padding(end = 12.dp), 20.dp)
+        Column {
+            Label("That’s everything new", size = 15, weight = FontWeight.Medium)
+            Label("Older posts carry on below.", size = 13, color = colors.quiet)
+        }
+    }
 
     override suspend fun top(app: App) {
         val live = app.live ?: return

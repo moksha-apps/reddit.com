@@ -20,16 +20,20 @@ fun Incoming(app: App, live: Live) {
         if (!available || phase !in listOf(Phase.READY, Phase.SIGN_IN, Phase.GUEST)) return@LaunchedEffect
         app.incoming = null
         if (app.context.intent.action == Intent.ACTION_VIEW) app.context.intent.data = null
+        if (phase != Phase.SIGN_IN && (app.profiles.order.size == 1 || !app.profiles.asks)) {
+            screenAt(link)?.let(app::open)
+            return@LaunchedEffect
+        }
         app.show {
             SheetTitle("Open Reddit link")
-            val label = if (phase == Phase.READY) app.profiles.label(app.profiles.current) else "Guest"
+            val label = if (phase == Phase.READY) app.profiles.name(app.profiles.current) else "Guest"
             SheetRow("Continue as $label", Icons.Person) {
                 app.hide()
                 if (phase == Phase.SIGN_IN) live.account.browse()
                 screenAt(link)?.let(app::open)
             }
             for (profile in app.profiles.order) if (profile != app.profiles.current) {
-                SheetRow("Switch to " + app.profiles.label(profile), Icons.Person) {
+                SheetRow("Switch to " + app.profiles.name(profile), Icons.Person) {
                     app.context.intent.data = android.net.Uri.parse(Site.ORIGIN + link)
                     app.profiles.select(app, profile)
                 }

@@ -18,7 +18,7 @@ open class SettingsPage(private val title: String, override val address: String 
     @Composable
     override fun Draw(app: App, live: Live) = Page(app, title, scroll) { body(app, live) }
 
-    override suspend fun top(app: App) = scroll.animateScrollTo(0)
+    override suspend fun top(app: App) = scroll.animateScrollTo(0, Motion.page())
 }
 
 /** The doors to every setting: Reddit's, which follow the account, and this applet's, which stay on the phone. */
@@ -40,14 +40,12 @@ class SettingsScreen : SettingsPage("Settings", "/settings/", { app, live ->
     Way("Theme", app.appearance.look.label, glyph = Icons.Theme) { app.show { LookSheet(app) } }
     val media by produceState<Long?>(null, app.returns) { value = app.images.diskBytes() }
     Way("Storage", media?.let(app::bytes).orEmpty(), glyph = Icons.Data) { app.open(storageSettings()) }
-    Way("Accounts", app.profiles.order.size.toString(), glyph = Icons.Communities) { app.show { Accounts(app) } }
+    Way("Accounts", app.profiles.order.size.toString(), glyph = Icons.Communities) { app.open(AccountsScreen()) }
     Way("Help and about", glyph = Icons.Help) { app.open(aboutSettings()) }
     Way("Moksha Settings", glyph = Icons.Settings) { MokshaSettings.show(app.context) }
     if (self != null) {
         Spacer(Modifier.height(8.dp))
-        SheetRow("Sign out", Icons.Leave, colors.danger) {
-            app.ask("Sign out of u/${self.name}?", "Reddit opens. Tap your picture there, then Log Out." + if (app.profiles.order.size > 1) " Your other accounts stay signed in." else "", "Open Reddit", danger = true) { app.reveal("/", "Sign out") }
-        }
+        SheetRow("Sign out", Icons.Leave, colors.danger) { app.signOut() }
     }
 })
 

@@ -1,17 +1,17 @@
 package applet
 
 import android.content.Context
-import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.sdk.Session
 import java.security.SecureRandom
+import org.json.JSONObject
 import kotlinx.coroutines.*
 
-/** Only local slot numbers and opaque handles are visible before verification. */
+/** What an account looked like when it was last proven here. It holds nothing that is private on Reddit. */
+class Face(val name: String, val icon: String, val karma: Long)
+
+/** The accounts on this phone, each in a browser profile of its own. Until somebody is verified they only have numbers. */
 class Profiles(private val context: Context) {
     private val prefs = context.getSharedPreferences("profiles", Context.MODE_PRIVATE)
     private val handles = Regex("[0-9a-f]{32}")
@@ -24,13 +24,44 @@ class Profiles(private val context: Context) {
     var switching by mutableStateOf(false)
         private set
 
+    private val faces = mutableStateMapOf<String, Face>().apply {
+        for (id in order) prefs.getString("face.$id", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?.let { put(id, Face(it.optString("name"), it.optString("icon"), it.optLong("karma", -1))) }
+    }
+    /** Somebody is proven to be here, so the names may be read. */
+    var known by mutableStateOf(false)
+    fun face(id: String) = if (known) faces[id] else null
+
+    fun keep(face: Face?) {
+        if (face == null) faces.remove(current) else faces[current] = face
+        prefs.edit().putString("face.$current", face?.let { JSONObject().put("name", it.name).put("icon", it.icon).put("karma", it.karma).toString() }).apply()
+    }
+
+    /** Reddit ended the sign-in of the account in use. */
+    var lapsed by mutableStateOf(false)
+        private set
+    fun lapse() { if (faces.containsKey(current)) { lapsed = true; keep(null) } }
+
+    /** A link from another app asks which account opens it. */
+    var asks by mutableStateOf(prefs.getBoolean("asks", true))
+        private set
+    fun ask(on: Boolean) { asks = on; prefs.edit().putBoolean("asks", on).apply() }
+
+    fun name(id: String) = face(id)?.let { "u/" + it.name } ?: label(id)
+    fun drafts(id: String) = context.getSharedPreferences("local.$id", Context.MODE_PRIVATE).all.keys.count { ".draft." in it }
+
+    /** The account that was left for this one, said once. */
+    fun left() = prefs.getString("left", null)?.takeIf { it in order }.also { prefs.edit().remove("left").apply() }
+    /** This profile was opened to sign in, said once. */
+    fun joining() = prefs.getBoolean("joining", false).also { if (it) prefs.edit().remove("joining").apply() }
+
     fun label(id: String) = if (id == "default") "Main account" else "Account " + prefs.getInt("number.$id", 0)
 
     fun local() = context.getSharedPreferences("local.$current", Context.MODE_PRIVATE)
 
     fun move(id: String, by: Int) {
         val index = order.indexOf(id)
-        if (index < 0 || index + by !in order.indices) return
+        if (by == 0 || index < 0 || index + by !in order.indices) return
         order.add(index + by, order.removeAt(index))
         prefs.edit().putString("order", order.joinToString(",")).apply()
     }
@@ -48,7 +79,7 @@ class Profiles(private val context: Context) {
 
     val pending get() = prefs.getStringSet("pending", emptySet()).orEmpty().isNotEmpty()
 
-    fun select(app: App, target: String? = null, remove: String? = null) {
+    fun select(app: App, target: String? = null, remove: String? = null, join: Boolean = target == null) {
         if (switching || target != null && target !in order || remove == "default") return
         app.hide()
         switching = true
@@ -76,10 +107,12 @@ class Profiles(private val context: Context) {
                     }
                 if (remove != null) {
                     next.remove(remove)
-                    edit.remove("number.$remove").remove("unconfirmed.$remove")
+                    edit.remove("number.$remove").remove("unconfirmed.$remove").remove("face.$remove")
                         .putStringSet("pending", prefs.getStringSet("pending", emptySet()).orEmpty() + remove)
                 }
                 if (destination !in next) return@launch
+                if (remove == null && destination != current) edit.putString("left", current) else edit.remove("left")
+                edit.putBoolean("joining", join)
                 val saved = withContext(Dispatchers.IO) {
                     edit.putString("order", next.joinToString(",")).putString("active", destination).commit()
                 }
@@ -97,28 +130,4 @@ class Profiles(private val context: Context) {
         if (value) prefs.edit().remove(key).apply()
         return value
     }
-}
-
-@Composable
-fun Accounts(app: App) {
-    val profiles = app.profiles
-    SheetTitle("Accounts on this phone")
-    profiles.order.forEachIndexed { index, id ->
-        val active = profiles.current == id
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                SheetChoice(profiles.label(id), active) { if (active) app.hide() else profiles.select(app, id) }
-            }
-            if (index > 0) Tap(Icons.Up, "Move up") { profiles.move(id, -1) }
-            if (index < profiles.order.lastIndex) Tap(Icons.Down, "Move down") { profiles.move(id, 1) }
-            if (id != "default") Tap(Icons.Trash, "Remove " + profiles.label(id)) {
-                app.ask("Remove " + profiles.label(id) + "?", "This clears its sign-in and local drafts on this phone. Your Reddit account stays open on other devices.", "Remove") {
-                    profiles.select(app, if (active) "default" else profiles.current, id)
-                }
-            }
-        }
-    }
-    SheetRow("Add another account", Icons.Plus) { profiles.select(app) }
-    Label("Each account uses a separate browser profile. To disconnect the main account, sign out on Reddit.", Modifier.padding(20.dp), 14, colors.quiet)
-    if (profiles.pending) Label("Some browser data still needs removal. Reopen the app to retry.", Modifier.padding(20.dp), 14, colors.danger)
 }

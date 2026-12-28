@@ -54,6 +54,9 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private var loaded by mutableStateOf(false)
     private var failed by mutableStateOf(false)
     private var missing by mutableStateOf(false)
+    /** The reader wants the comments of a post its author took down. */
+    private var anyway by mutableStateOf(false)
+    private val taken get() = !anyway && post?.let { it.gone && it.removed.isNotEmpty() && it.media == null } == true
     private var closed by mutableStateOf(false)
     private var job: Job? = null
     private val branches = mutableSetOf<Job>()
@@ -217,15 +220,16 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                     LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         val post = post
                         if (missing) item { Blank("This post isn’t here", "It may have been deleted, or it is in a community you can’t see.", art = Art.STRATA, action = "Go back") { app.back() } }
+                        else if (taken) item { Blank(Bare("This post was deleted", "Its author took it down. The comments may still open.", Art.STRATA, other = "See comments", also = { anyway = true })) }
                         else if (post == null && !failed) item { Bones(count = 1) }
                         if (search) item("found") {
                             Wide { if (query.isNotBlank()) Eyebrow(counted(shown.size.toLong(), "comment")) else Label("Type a word to find it in the comments that are loaded.", Modifier.padding(16.dp), 15, colors.quiet) }
-                        } else {
+                        } else if (!taken) {
                             if (comment.isNotEmpty()) item("single") { Wide { Banner("You’re looking at one thread.", glyph = Icons.Comment, action = "All comments") { app.open(ThreadScreen(id, sub, start = this@ThreadScreen.post)) } } }
                             post?.let { item("post", "post") { Wide { Head(app, live, it) } } }
                             if (post != null) item("sort", "sort") { Wide { Order(app, live, post) } }
                         }
-                        if (!search || query.isNotBlank()) items(shown, { it.row.id }, { it.row.javaClass }) { one ->
+                        if (!taken && (!search || query.isNotBlank())) items(shown, { it.row.id }, { it.row.javaClass }) { one ->
                             Box(Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.press()).widthIn(max = 720.dp).fillMaxWidth()) {
                                 when (val row = one.row) {
                                     is Remark -> Comment(app, live, row, one.under)
@@ -234,7 +238,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                                 }
                             }
                         }
-                        if ((post != null || failed) && !(search && query.isBlank())) item("foot", "foot") {
+                        if (!taken && (post != null || failed) && !(search && query.isBlank())) item("foot", "foot") {
                             when {
                                 failed -> Failure("The comments didn’t load", "Check your connection, then try again.", open = if (address.isEmpty()) null else ({ app.reveal(address, "Reddit") })) { load(live) }
                                 !loaded -> Bones(count = 4, pictures = false)
@@ -258,7 +262,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                         .semantics { contentDescription = "Next top comment" }, Alignment.Center) { Icon(Icons.Down, colors.onChip) }
                 }
             }
-            if (!search) Bar(app, live)
+            if (!search && !taken) Bar(app, live)
         }
         AnimatedContent(search, transitionSpec = { Motion.swap() }, label = "bar") { on ->
             if (on) Row(Modifier.fillMaxWidth().background(colors.bar).ruled().statusBarsPadding().height(BarHeight).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {

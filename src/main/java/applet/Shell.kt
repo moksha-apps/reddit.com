@@ -39,7 +39,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
         }
         if (!app.ended && live?.account?.covered != true) ToastHost(app)
         if (app.profiles.switching) Box(Modifier.fillMaxSize().background(colors.page)
-            .pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Label("Switching accounts…") }
+            .pointerInput(Unit) { detectTapGestures { } }, Alignment.TopCenter) { Column(Modifier.statusBarsPadding().padding(top = BarHeight + TabsHeight).semantics(mergeDescendants = true) { contentDescription = "Switching accounts" }) { Bones(count = 6, posts = false) } }
     }
 }
 
@@ -118,6 +118,7 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
         stuck -> "The browser couldn’t read Reddit. Check the website or choose a browser in Moksha Settings."
         slow -> "The browser is taking longer than usual. Restart or choose a browser in Moksha Settings."
         waiting -> "Connecting to Reddit…"
+        app.profiles.lapsed -> "Reddit signed this account out. Sign in again to see your feeds, drafts and inbox."
         else -> "Read Popular and explore communities, or sign in for your own feed."
     }
     // Signing in and browsing live in a bar pinned to the foot, so they never need a scroll to reach.

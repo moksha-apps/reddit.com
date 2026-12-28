@@ -28,6 +28,8 @@ class Mine(private val live: Live) {
     /** The reader's own picture. */
     var picture by mutableStateOf("")
         private set
+    var karma by mutableLongStateOf(-1)
+        private set
     private var job: Job? = null
     /** Reddit lists custom feeds from an old copy for a while after a change, so changes made here win over it. */
     private var made = emptyList<Custom>()
@@ -41,7 +43,7 @@ class Mine(private val live: Live) {
     fun stale() { job?.cancel(); job = live.scope.launch { refresh() } }
 
     suspend fun refresh(): Boolean {
-        live.scope.launch { (live.reader.read("me").rows.firstOrNull() as? Me)?.let { if (it.id == live.account.self?.id) picture = it.icon } }
+        live.scope.launch { (live.reader.read("me").rows.firstOrNull() as? Me)?.let { if (it.id == live.account.self?.id) { picture = it.icon; karma = it.karma } } }
         val answer = live.reader.read("mine")
         failed = !answer.good
         if (failed) return false
@@ -52,7 +54,7 @@ class Mine(private val live: Live) {
         return true
     }
 
-    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); made = emptyList(); gone.clear(); loaded = false; failed = false; picture = "" }
+    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); made = emptyList(); gone.clear(); loaded = false; failed = false; picture = ""; karma = -1 }
 }
 
 /** How much came in since the inbox was last open. Reddit is asked at most once a minute, and only when the reader comes by. */

@@ -140,7 +140,16 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
             snapshotFlow { live.account.phase to live.account.ownerScope }.collect { (phase, _) ->
                 if (this@App.live !== live) return@collect
                 bars.show()
+                if (phase == Phase.SIGN_IN) {
+                    profiles.lapse()
+                    if (profiles.joining()) { adding = true; signIn("Add an account") }
+                }
                 if (phase == Phase.READY) {
+                    adding = false
+                    profiles.joining()
+                    profiles.left()?.let { from ->
+                        tell("Now using u/" + live.account.self?.name.orEmpty(), "Undo") { profiles.select(this@App, from) }
+                    }
                     // Signed-in recovery includes receipts from the second page.
                     live.actionPage.start()
                     live.actions.recover()
@@ -149,6 +158,15 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
                     live.recents.start()
                     try { withTimeoutOrNull(3_000) { live.session.flushProfile() } } catch (_: ClientFailure) { }
                 }
+            }
+        }
+        // The switcher shows an account as it was when it was last proven here.
+        scope.launch {
+            snapshotFlow { Triple(live.account.self.takeIf { live.account.phase == Phase.READY && !live.account.covered }, live.mine.picture, live.mine.karma) }.collect { (self, picture, karma) ->
+                if (this@App.live !== live) return@collect
+                profiles.known = self != null
+                val old = self?.let { profiles.face(profiles.current) }?.takeIf { it.name == self.name }
+                if (self != null) profiles.keep(Face(self.name, picture.ifEmpty { old?.icon.orEmpty() }, if (karma >= 0) karma else old?.karma ?: -1))
             }
         }
         return live
@@ -235,7 +253,15 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         visitSite(if (reading) MAIN else ACTION, path, title, reading)
     }
 
-    fun signIn() = visitSite(MAIN, "/login/", "Sign in to Reddit")
+    /** A profile that was just made for another account, until somebody signs in there. */
+    private var adding = false
+
+    fun signIn(title: String = "Sign in to Reddit") = visitSite(MAIN, "/login/", title)
+
+    fun signOut() {
+        val name = live?.account?.self?.name ?: return
+        ask("Sign out of u/$name?", "Reddit opens. Tap your picture there, then Log Out." + if (profiles.order.size > 1) " Your other accounts stay signed in." else "", "Open Reddit", danger = true) { reveal("/", "Sign out") }
+    }
 
     private fun visitSite(page: String, path: String, title: String, current: Boolean = false) {
         val live = live ?: return
@@ -276,6 +302,13 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
             Phase.READY -> scope.launch { if (live.account.prove()) { live.mine.stale(); live.inbox.look() } }
             Phase.GUEST -> if (live.account.guestReturned(page == MAIN)) returns++
             else -> live.account.reconnect()
+        }
+        val here = profiles.current
+        val before = profiles.order.firstOrNull { it != here }
+        if (adding && here != "default" && before != null && live.account.phase != Phase.READY) scope.launch {
+            delay(4_000)
+            if (adding && this@App.live === live && !away && live.account.phase == Phase.SIGN_IN)
+                tell("No account was added", "Go back") { profiles.select(this@App, before, here) }
         }
     }
 
