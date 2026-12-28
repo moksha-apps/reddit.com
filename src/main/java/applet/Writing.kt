@@ -80,16 +80,16 @@ fun Tools(app: App, script: Script, enabled: Boolean, post: Boolean = false) {
     val edge = colors.line
     fun mark(format: DraftFormat) { if (!script.wrap(format)) app.tell("Choose words on one line") }
     @Composable
-    fun link() = Tap(Icons.Link, "Add a link", Modifier.width(42.dp), size = 21.dp) { if (enabled) app.linking(script) }
+    fun link() = Tap(Icons.Link, "Add a link", size = 21.dp) { if (enabled) app.linking(script) }
     Row(Modifier.fillMaxWidth().background(colors.page).drawBehind { drawRect(edge, size = size.copy(height = 1.dp.toPx())) }.navigationBarsPadding().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
             if (!post) link()
-            Tap(Icons.Bold, "Bold", Modifier.width(42.dp), size = 21.dp) { if (enabled) mark(DraftFormat.BOLD) }
-            Tap(Icons.Italic, "Italic", Modifier.width(42.dp), size = 21.dp) { if (enabled) mark(DraftFormat.ITALIC) }
+            Tap(Icons.Bold, "Bold", size = 21.dp) { if (enabled) mark(DraftFormat.BOLD) }
+            Tap(Icons.Italic, "Italic", size = 21.dp) { if (enabled) mark(DraftFormat.ITALIC) }
             if (post) link()
-            if (post) Tap(Icons.Bullets, "List", Modifier.width(42.dp), size = 21.dp) { if (enabled) script.lines("- ") }
-            Tap(Icons.Quote, "Quote", Modifier.width(42.dp), size = 21.dp) { if (enabled) script.lines("> ") }
-            Tap(Icons.Code, "Code", Modifier.width(42.dp), size = 21.dp) { if (enabled && !script.wrap(DraftFormat.CODE)) script.lines("    ") }
+            if (post) Tap(Icons.Bullets, "List", size = 21.dp) { if (enabled) script.lines("- ") }
+            Tap(Icons.Quote, "Quote", size = 21.dp) { if (enabled) script.lines("> ") }
+            Tap(Icons.Code, "Code", size = 21.dp) { if (enabled && !script.wrap(DraftFormat.CODE)) script.lines("    ") }
         }
         if (post) Box(Modifier.semantics { selected = script.raw }.clip(colors.button).background(if (script.raw) colors.field else Color.Transparent)) { TextButton("Markdown", size = 14) { script.raw = !script.raw } }
     }
