@@ -1,0 +1,90 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { viewer, account } from "../src/page/identity.ts";
+import { run } from "../src/page/read.ts";
+import { areas } from "../src/page/areas/index.ts";
+import { Refused } from "../src/page/transport.ts";
+
+// A fixture goes through the same registry and publication path as the site readers.
+const rows = Array.from({ length: 317 }, (_, index) => ({
+  k: "remark", id: "comment-" + index, body: ["ह".repeat(900)],
+}));
+areas.push({ reads: {
+  fixture: async () => ({ rows, next: "another-page" }),
+  trimmed: async () => ({ rows: [{ k: "remark", id: "long", body: ["字".repeat(17_000)] }] }),
+  delayed: async (_, signal, early) => {
+    early({ rows: rows.slice(0, 1) });
+    await Promise.resolve();
+    return { rows: rows.slice(1, 2) };
+  },
+  refused: async () => { throw new Refused(429); },
+} });
+
+async function read(kind, at = "", current = () => "first", signal = new AbortController().signal) {
+  const replies = [];
+  await run(JSON.stringify({ kind, at }), signal, {
+    publish(entries, { complete }) {
+      assert.ok(Buffer.byteLength(JSON.stringify(entries)) < 200_000);
+      assert.equal(entries[0].value.done, complete);
+      replies.push(entries.map(entry => entry.value));
+    },
+  }, current);
+  return replies;
+}
+
+test("identity distinguishes a missing page, redrawing account and confirmed sign-out", () => {
+  const page = attrs => ({ querySelector: () => attrs && ({ getAttribute: key => attrs[key] ?? null }) });
+  assert.equal(viewer(page(null)), undefined);
+  assert.equal(account(page({})), null);
+  assert.equal(account(page({ "user-logged-in": "true" })), null);
+  assert.equal(account(page({ "user-logged-in": "false" })), false);
+  assert.equal(account(page({ "user-logged-in": "true", "logged-in-user-id": "first" })), "first");
+});
+
+test("split Unicode rows retain order and the real continuation", async () => {
+  let at = "";
+  const actual = [];
+  do {
+    const [[head, ...items]] = await read("fixture", at);
+    assert.equal(head.status, "ok");
+    assert.ok(items.length > 0 && items.length <= 250);
+    actual.push(...items);
+    at = head.next;
+  } while (at.startsWith("rest:"));
+  assert.deepEqual(actual, rows);
+  assert.equal(at, "another-page");
+});
+
+test("continuations refuse a different owner or reader and expire after eviction", async () => {
+  const [[{ next }]] = await read("fixture");
+  for (const [kind, owner] of [["fixture", "second"], ["delayed", "first"]]) {
+    const [[head, ...items]] = await read(kind, next, () => owner);
+    assert.equal(head.status, "stale");
+    assert.equal(items.length, 0);
+  }
+  for (let i = 0; i < 7; i++) await read("fixture");
+  assert.equal((await read("fixture", next))[0][0].status, "stale");
+});
+
+test("a cancelled or superseded read cannot publish a late answer", async () => {
+  let current = "first";
+  const pending = read("delayed", "", () => current);
+  current = "second";
+  const result = await pending;
+  assert.equal(result.length, 1);
+  assert.equal(result[0][0].done, false);
+  const stop = new AbortController();
+  const interrupted = read("delayed", "", () => "first", stop.signal);
+  stop.abort();
+  assert.equal((await interrupted).length, 1);
+  assert.deepEqual(await read("delayed", "", () => null), []);
+});
+
+test("oversized bodies are marked incomplete and rate limits retain the status", async () => {
+  const [[, comment]] = await read("trimmed");
+  assert.equal(comment.cut, true);
+  assert.deepEqual(comment.body, []);
+  const [[head]] = await read("refused");
+  assert.equal(head.status, "error");
+  assert.equal(head.code, 429);
+});

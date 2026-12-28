@@ -5,7 +5,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 1. Accounts and onboarding
 
 - [ ] Sign in for the first time.
-- [ ] Look around without an account.
+- [ ] Confirm live guest posts load after Browse without an account. The baseline reached Popular while loading.
 - [ ] Pick interests and first communities.
 - [ ] Switch between two signed-in profiles and verify that each restores only its own drafts and searches.
 - [ ] Reorder profiles and reopen. Remove a temporary named profile and verify browser data removal across restart.
@@ -16,7 +16,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 2. Feed controls and posts
 
 - [ ] Change how a feed is sorted.
-- [ ] See what's popular in one country.
+- [ ] ⚠️ Verify regional Popular options on Reddit before adding a native country selector. The app opens Reddit for region choices.
 - [ ] Change the view.
 - [ ] Vote on a post.
 - [ ] Vote in a poll.
@@ -34,9 +34,9 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 3. Post detail and discussion
 
 - [ ] Read a thread.
-- [ ] Sort or follow comments live.
-- [ ] Search inside the comments.
-- [ ] Narrow or tidy a thread.
+- [ ] Confirm Reddit accepts Live order. Check that refresh stops away from the top or while the app is hidden.
+- [ ] Search loaded comments by author or text. Clear the search and verify that spoilers stay covered.
+- [ ] Show only comments by the post author, fold or expand all roots, and collapse a branch from its guide.
 - [ ] Vote on a comment.
 - [ ] Write a comment or reply.
 - [ ] Edit your comment.
@@ -130,7 +130,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Show the selected choice in sheets.
 - [ ] Offer Undo on reversible feed and membership changes.
 - [ ] Keep recent queries on this phone.
-- [ ] Show trending terms, removable community scope, flair shortcuts and parent posts on comment results.
+- [ ] Check removing community scope, flair filters, author search and opening the parent of a comment result.
+- [ ] Show trending terms when Reddit supplies them.
 - [ ] Verify that moving pictures earlier or later changes the order offered to Reddit.
 - [ ] Add drag ordering and individual captions, links and descriptions when Reddit can preserve them.
 - [ ] Distinguish required flair, mature, spoiler and brand-affiliation labels.
@@ -160,6 +161,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## Remaining verification
 
 - [ ] Check that Moksha theme opens first. Choose Classic Light and Classic Dark under You, Theme and restart after each change.
+- [x] ✅ Compare the default Dev APK browser policy with the generated file byte for byte.
 - [ ] Check browser availability on the Dev build and return to the same screen after closing Moksha Settings.
 - [ ] Open You, Settings, then Moksha Settings with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
 - [ ] With test data, start a diagnostic recording. Confirm the timer and Stop control stay visible across navigation, then stop and preview the report.
@@ -176,6 +178,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Check a successful direct message with a controlled recipient, private-community gates and consent exits. Earlier checks covered refusal only for direct messages.
 - [ ] Recheck site handoffs for custom feed edits and verify current phone support before promising poll creation, comment attachments or user flair.
 - [ ] Use controlled replies to check stale reversals, missing Unblock controls, closed polls, hidden scores, profile discussion links and late replies after sorting.
-- [ ] Check oversized non-ASCII threads for missing rows and verify errors disclose no private keys or text.
+- [x] ✅ Exercise split Unicode rows, stale continuations, changed owners, aborted reads and rate-limit status in synthetic reader tests.
+- [ ] Repeat oversized discussion checks on the emulator and confirm that errors reveal no private information.
 - [ ] Repeat the [scroll measurements](docs/verification.md#speed) on an approved phone. The emulator exceeded both percentile targets.
 - [ ] During distribution checks, verify Lite consent and reconnect.

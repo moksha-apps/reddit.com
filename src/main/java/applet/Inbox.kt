@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 class InboxScreen : Screen {
     override val key = "inbox"
     override val address = "/notifications"
-    private enum class Side(val label: String) { ACTIVITY("Activity"), MESSAGES("Messages") }
+    private enum class Side(val label: String) { ACTIVITY("Activity"), MESSAGES("Messages"), CHAT("Chat") }
     private var side by mutableStateOf(Side.ACTIVITY)
     private val lists = HashMap<Side, Pair<Listing, LazyListState>>()
 
@@ -40,7 +40,7 @@ class InboxScreen : Screen {
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label("Inbox", Modifier.weight(1f).semantics { heading() }, 20, colors.strong, FontWeight.Bold)
-                Tap(Icons.Chat, "Chat", tint = colors.quiet) { app.reveal("/chat/", "Chat") }
+                Tap(Icons.Edit, "Write a message", tint = colors.quiet) { app.open(MessageScreen()) }
                 Tap(Icons.Dots, "More options", tint = colors.quiet) {
                     app.show {
                         SheetRow("Notification settings", Icons.Settings) { app.open(SettingsPage(Page.NOTIFICATIONS)) }
@@ -49,7 +49,7 @@ class InboxScreen : Screen {
                     }
                 }
             }
-            Tabs(Side.entries, side, { it.label }) { side = it }
+            Tabs(Side.entries, side, { it.label }) { if (it == Side.CHAT) app.reveal("/chat/", "Chat and requests") else side = it }
         }) {
             Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = if (side == Side.ACTIVITY) "No activity yet" to "Replies, mentions and news from your communities show up here." else "No messages" to "Messages from people and communities show up here.",
                 refresh = { live.inbox.clear(); live.inbox.look() })

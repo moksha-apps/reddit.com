@@ -36,6 +36,7 @@ fun Icon(glyph: Glyph, tint: Color, modifier: Modifier = Modifier, size: Dp = 24
 
 /** Drawn for this applet, on one grid and with one line width. */
 object Icons {
+    val Menu = Glyph("M4 6 H20 M4 12 H20 M4 18 H20", 1.8f)
     val Home = Glyph("M3.5 10.6 L12 3.5 L20.5 10.6 V20 a.8 .8 0 0 1 -.8 .8 H15 V15 H9 V20.8 H4.3 a.8 .8 0 0 1 -.8 -.8 Z", 1.8f)
     val HomeFill = Glyph("M3.5 10.6 L12 3.5 L20.5 10.6 V20 a.8 .8 0 0 1 -.8 .8 H15 V15 H9 V20.8 H4.3 a.8 .8 0 0 1 -.8 -.8 Z")
     val Search = Glyph("M4.200000000000001 10.8 a6.6 6.6 0 1 0 13.2 0 a6.6 6.6 0 1 0 -13.2 0 Z M15.6 15.6 L20.6 20.6", 1.8f)

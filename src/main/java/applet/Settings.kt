@@ -33,6 +33,33 @@ class SettingsScreen : Screen {
             Toggle("Play videos by themselves", "Without sound, while they are in view", look.autoplay) { look.autoplay = it }
             Toggle("Swipe to vote and reply", "Swipe a post or a comment to the left to upvote it, or to the right to reply", look.swipes) { look.swipes = it }
             Toggle("Cover adult pictures", "Tap one to see it", look.blur) { look.blur = it }
+            Head("Reading")
+            val feeds = if (live.account.phase == Phase.GUEST) listOf(Feed.POPULAR, Feed.NEWS) else Feed.entries
+            val opening = feeds.find { it.name == live.data.read("opening") } ?: feeds.first()
+            Line("Opening feed", opening.label, glyph = Icons.Home) {
+                app.show {
+                    SheetTitle("Opening feed")
+                    for (one in feeds) SheetChoice(one.label, opening == one) { live.data.write("opening", one.name); app.hide() }
+                }
+            }
+            val hidden = live.data.list("hiddenWords")
+            Line("Hidden words", if (hidden.isEmpty()) "Show all posts" else counted(hidden.size.toLong(), "filter"), glyph = Icons.EyeOff) {
+                app.open(WriteScreen("Hidden words", "Separate words or phrases with commas. Matching posts will be hidden from feeds.", hidden.joinToString(", "), 1000) {
+                    live.data.save("hiddenWords", it.split(",").map(String::trim).filter(String::isNotEmpty).distinctBy { word -> word.lowercase() })
+                    true
+                })
+            }
+            if (hidden.isNotEmpty()) Line("Clear hidden words") { live.data.save("hiddenWords", emptyList()) }
+            val order = Order.entries.find { it.name == live.data.read("commentOrder") }
+            Line("Comment order", order?.label ?: "Reddit default", glyph = Icons.Sort) {
+                app.show {
+                    SheetTitle("Comment order")
+                    SheetChoice("Reddit default", order == null) { live.data.write("commentOrder", null); app.hide() }
+                    for (one in Order.entries) SheetChoice(one.label, order == one) { live.data.write("commentOrder", one.name); app.hide() }
+                }
+            }
+            Toggle("Fold moderator comments", "Applies when you open a discussion", live.data.read("foldMods") == "true") { live.data.write("foldMods", it.toString()) }
+            Toggle("Jump to next comment", "Show a shortcut in discussions", live.data.read("jump") != "false") { live.data.write("jump", it.toString()) }
             if (live.account.phase != Phase.READY) return@Column
             Head("Your Reddit account")
             for (page in Page.entries) Line(page.label, page.detail, glyph = page.glyph) { app.open(SettingsPage(page)) }

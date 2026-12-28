@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-enum class Order(val label: String) { CONFIDENCE("Best"), TOP("Top"), NEW("New"), CONTROVERSIAL("Controversial"), OLD("Old"), QA("Q&A") }
+enum class Order(val label: String) { CONFIDENCE("Best"), TOP("Top"), NEW("New"), CONTROVERSIAL("Controversial"), OLD("Old"), QA("Q&A"), LIVE("Live") }
 
 /** A post with its conversation. [comment] shows only one comment and what is under it. */
 class ThreadScreen(val id: String, sub: String = "", private val comment: String = "", start: Post? = null) : Screen {
@@ -33,6 +33,11 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private val rows = mutableStateListOf<Branch>()
     private val folded = mutableStateMapOf<String, Boolean>()
     private val taking = mutableStateMapOf<String, Boolean>()
+    private var search by mutableStateOf(false)
+    private var query by mutableStateOf("")
+    private var authorOnly by mutableStateOf(false)
+    private var autoFold by mutableStateOf(false)
+    private var initialized = false
     private var order by mutableStateOf<Order?>(null)
     private var loading by mutableStateOf(false)
     private var loaded by mutableStateOf(false)
@@ -43,10 +48,18 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private val branches = mutableSetOf<Job>()
     private val state = LazyListState()
 
+    private val parents by derivedStateOf { rows.filterIsInstance<Remark>().associateBy { it.id } }
     private class Shown(val row: Branch, val under: Int)
 
     /** The rows that are not inside a folded comment. */
     private val shown by derivedStateOf {
+        val term = query.trim()
+        if (term.isNotEmpty() || authorOnly) {
+            return@derivedStateOf rows.filterIsInstance<Remark>().filter { row ->
+                !row.gone && (!authorOnly || row.op) &&
+                    (term.isEmpty() || row.author.contains(term, true) || glance(row.body).contains(term, true))
+            }.map { Shown(it, 0) }
+        }
         val list = ArrayList<Shown>(rows.size)
         var skip = Int.MAX_VALUE
         rows.forEachIndexed { index, row ->
@@ -90,7 +103,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private fun put(live: Live, answer: Answer) = Snapshot.withMutableSnapshot {
         val fresh = answer.rows.filterIsInstance<Branch>().distinctBy { it.id }
         live.marks.take(fresh)
-        for (row in fresh) if (row is Remark && row.folded && row.id !in folded) folded[row.id] = true
+        for (row in fresh) if (row is Remark && (row.folded || autoFold && row.mod) && row.id !in folded) folded[row.id] = true
         rows.clear()
         rows += fresh
         if (order == null) order = Order.entries.find { it.name == answer.head.optString("sort").uppercase() }
@@ -140,7 +153,24 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        LaunchedEffect(Unit) { app.seen[id] = Unit; if (!loaded && !loading) load(live) }
+        LaunchedEffect(Unit) {
+            app.seen[id] = Unit
+            if (!initialized) {
+                initialized = true
+                autoFold = live.data.read("foldMods") == "true"
+                if (comment.isEmpty()) order = applet.Order.entries.find { it.name == live.data.read("commentOrder") }
+            }
+            if (!loaded && !loading) load(live)
+        }
+        val visible = LocalFront.current && app.front && !app.away && !live.account.covered
+        LaunchedEffect(order, visible, failed) {
+            if (visible && !failed && order == applet.Order.LIVE && comment.isEmpty()) {
+                while (isActive) {
+                    delay(30_000)
+                    if (!loading && taking.isEmpty() && state.firstVisibleItemIndex < 3) load(live).join()
+                }
+            }
+        }
         LaunchedEffect(post?.waits == true) {
             var left = 20
             while (post?.waits == true && left-- > 0) {
@@ -176,6 +206,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                             when {
                                 failed -> Blank("Couldn’t load the comments", "Check the connection, then try again.", action = "Try again") { load(live) }
                                 !loaded -> Bones(count = 4, pictures = false)
+                                shown.isEmpty() && (authorOnly || query.isNotBlank()) -> Blank("No matching comments", "Search covers loaded comments. Clear the filters to load more.", action = "Clear filters") { authorOnly = false; query = ""; search = false }
                                 rows.isEmpty() -> Blank("No comments yet", if (closed) "" else "Be the first to say something.")
                             }
                         }
@@ -185,14 +216,36 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                 val many by remember { derivedStateOf { shown.count { it.row.depth == 0 && it.row is Remark } > 1 } }
                 // It must not cover the choice of order.
                 val clear by remember { derivedStateOf { state.layoutInfo.run { visibleItemsInfo.none { it.key == "sort" && it.offset + it.size > viewportEndOffset - afterContentPadding * 5 / 4 } } } }
-                if (many && clear) Box(Modifier.align(Alignment.BottomEnd).padding(12.dp).shadow(4.dp, CircleShape).background(colors.card, CircleShape)) {
+                if (many && clear && live.data.read("jump") != "false") Box(Modifier.align(Alignment.BottomEnd).padding(12.dp).shadow(4.dp, CircleShape).background(colors.card, CircleShape)) {
                     Tap(Icons.NextRoot, "Next comment", tint = colors.strong) { scope.launch { next() } }
                 }
             }
             Bar(app)
         }
         Column(Modifier.background(colors.card)) {
-            TopBar(app, post?.subName.orEmpty()) { if (address.isNotEmpty()) Tap(Icons.Globe, "Open on Reddit", tint = colors.quiet) { app.reveal(address, "Reddit") } }
+            TopBar(app, post?.subName.orEmpty()) {
+                Tap(Icons.Search, "Search comments") {
+                    search = !search
+                    if (!search) query = ""
+                    scope.launch { if (post != null) state.scrollToItem(1) }
+                }
+                Tap(Icons.Dots, "Discussion options") { app.show {
+                    SheetTitle("Discussion")
+                    SheetRow(if (authorOnly) "Show all authors" else "Post author only", Icons.Person) {
+                        authorOnly = !authorOnly
+                        app.hide()
+                        scope.launch { if (post != null) state.scrollToItem(1) }
+                    }
+                    SheetRow("Fold all threads", Icons.Down) {
+                        query = ""; search = false; authorOnly = false
+                        rows.filterIsInstance<Remark>().filter { it.depth == 0 }.forEach { folded[it.id] = true }
+                        app.hide()
+                    }
+                    SheetRow("Expand all threads", Icons.Up) { folded.clear(); app.hide() }
+                    SheetRow("Reload comments") { app.hide(); load(live, true) }
+                    if (address.isNotEmpty()) SheetRow("Open on Reddit", Icons.Globe) { app.reveal(address, "Reddit") }
+                } }
+            }
             Divider()
         }
     }
@@ -241,6 +294,14 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                 app.show { SheetTitle("Sort comments by"); for (one in applet.Order.entries) SheetChoice(one.label, one == (order ?: applet.Order.CONFIDENCE)) { app.hide(); if (order != one) { order = one; rows.clear(); loaded = false; load(live) } } }
             }
         }
+        if (search) Field(query, { query = it }, "Search loaded comments", Modifier.fillMaxWidth().padding(horizontal = 16.dp), one = true) {
+            Tap(Icons.Close, "Close search") { query = ""; search = false }
+        }
+        if (authorOnly || query.isNotBlank()) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label("${shown.size} " + (if (shown.size == 1) "match" else "matches") + if (authorOnly) " · Post author" else "", Modifier.weight(1f), 14)
+            Pill("Clear filters", quiet = true) { authorOnly = false; query = ""; search = false }
+        }
+        if (order == applet.Order.LIVE) Label("Checks for new comments every 30 seconds near the top.", Modifier.padding(16.dp), 14, colors.quiet)
         if (comment.isNotEmpty()) Row(Modifier.fillMaxWidth().background(colors.unread).clickable(role = Role.Button) { app.open(ThreadScreen(id, sub, start = this@ThreadScreen.post)) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Label("You’re seeing one conversation", Modifier.weight(1f), 14); Label("View all comments", size = 14, color = colors.strong, weight = FontWeight.Bold)
         }
@@ -265,14 +326,18 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     @Composable
     private fun Comment(app: App, live: Live, row: Remark, under: Int) {
         val held = live.marks.of(row.id)
-        val shut = folded[row.id] == true
+        val shut = folded[row.id] == true && query.isBlank() && !authorOnly
         val gone = row.gone || held.gone
         val menu = { app.show { RemarkSheet(app, live, row, sub) } }
         val fold = { if (shut) folded[row.id] = false else folded[row.id] = true }
-        val reply = { app.member("reply") { app.open(ReplyScreen(row.id, id, row.path, sub, glance(row.body), row.author)) } }
+        val reply = { if (gone || row.locked || post?.locked == true || post?.archived == true) app.tell("Replies are closed") else app.member("reply") { app.open(ReplyScreen(row.id, id, row.path, sub, glance(row.body), row.author)) } }
         Column(Modifier.fillMaxWidth()) {
+            if (row.depth > 0 && (authorOnly || query.isNotBlank() || row.parent !in parents)) {
+                Line("View conversation", glyph = Icons.Reply) { app.follow(row.path) }
+            }
             if (row.depth == 0) Spacer(Modifier.height(8.dp))
             Swipes(app, { live.marks.vote(row.id, sub, 1) }, reply) {
+                Box {
                 Column(Modifier.fillMaxWidth().background(if (comment.isNotEmpty() && row.id.removePrefix("t1_") == comment.removePrefix("t1_")) colors.unread else colors.card).rails(row)
                     .combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "More options", onLongClick = menu, onClick = fold).semantics { stateDescription = if (shut) "Collapsed" else "Expanded" }.padding(start = row.inset.dp)) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(top = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -302,6 +367,15 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                             Votes(held, row.hidden, { live.marks.vote(row.id, sub, it) })
                         }
                     }
+                }
+                if (row.depth > 0 && !authorOnly && query.isBlank()) {
+                    val parent = parents[row.parent]
+                    if (parent != null) Box(Modifier.matchParentSize()) {
+                        Spacer(Modifier.width((row.inset - 2).dp).fillMaxHeight().clickable(
+                            role = Role.Button, onClickLabel = "Collapse parent branch"
+                        ) { folded[parent.id] = true }.semantics { contentDescription = "Collapse parent branch" })
+                    }
+                }
                 }
             }
         }

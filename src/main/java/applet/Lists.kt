@@ -40,25 +40,39 @@ class Listing(private val live: Live, private val kind: String, private val at: 
     /** The return after which this list last tried again by itself. */
     var tried = 0
     private val ids = HashSet<String>()
+    var problem by mutableStateOf("")
+        private set
     private var job: Job? = null
+    private var lastRequest = ""
 
     fun start() { if (!loaded && job?.isActive != true) load("") }
     fun more() { if (loaded && next.isNotEmpty() && job?.isActive != true && !failed) load(next) }
-    fun retry() { failed = false; load(if (loaded) next else "") }
+    fun retry() { if (job?.isActive != true) { failed = false; load(lastRequest) } }
     suspend fun refresh(): Boolean { job?.cancelAndJoin(); load(""); job?.join(); return !failed }
     fun drop(id: String) { rows.removeAll { it.id == id } }
 
     private fun load(from: String) {
+        lastRequest = from
         job = live.scope.launch {
             loading = true
             try {
                 var answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields)
                 // One slow or dropped answer is common on a phone. The reader hears about it only when it happens twice.
-                if (!answer.good && answer.status != "gate") { delay(800); answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields) }
+                if (!answer.good && answer.status == "error" && answer.code >= 500) { delay(800); answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields) }
                 Snapshot.withMutableSnapshot {
                     failed = !answer.good && answer.status != "gate"
                     closed = if (answer.status == "gate") answer.head.optString("text").ifEmpty { "closed" } else null
-                    if (failed) return@withMutableSnapshot
+                    if (failed) {
+                        problem = when {
+                            answer.code == 429 -> "Reddit asked you to slow down. Wait before trying again."
+                            answer.code == 401 -> "Your sign-in expired. Sign in again on Reddit."
+                            answer.code == 403 -> "Reddit restricted access. Open the original page for details."
+                            answer.status == "stale" -> "The page changed. Refresh to load a new copy."
+                            answer.status == "offline" -> "You’re offline. Reconnect and try again."
+                            else -> "Check your connection or try again in a moment."
+                        }
+                        return@withMutableSnapshot
+                    }
                     if (from.isEmpty()) { ids.clear(); rows.clear(); head = answer.head; loaded = true }
                     live.marks.take(answer.rows)
                     rows += arrange(answer.rows).filter { ids.add(it.id) }
@@ -128,36 +142,50 @@ fun BoxScope.PullRing(pull: Pull, top: Dp) {
  */
 @Composable
 fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp = 0.dp, bottom: Dp = BarHeight, empty: Pair<String, String> = "Nothing here yet" to "", inside: String = "",
-         refresh: (suspend () -> Unit)? = null, bones: Boolean = true, header: (LazyListScope.() -> Unit)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
+         refresh: (suspend () -> Unit)? = null, bones: Boolean = true, viewKey: String? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
     LaunchedEffect(listing) { listing.start() }
     LaunchedEffect(listing, app.returns, listing.failed) { if (listing.failed && listing.tried != app.returns) { listing.tried = app.returns; listing.retry() } }
     if (listing.loaded || listing.failed) SideEffect { app.fresh = false }
     // A short message cannot be scrolled, so bars that slid away over the loading shapes would never come back.
     val short = (listing.loaded || listing.failed) && listing.rows.isEmpty()
     LaunchedEffect(short) { if (short) app.bars.show() }
+    var slow by remember(listing) { mutableStateOf(false) }
+    LaunchedEffect(listing, listing.loading) {
+        slow = false
+        if (listing.loading) { delay(6_000); slow = true }
+    }
     val scope = rememberCoroutineScope()
     val pull = remember(listing) { Pull(scope) { refresh?.invoke(); if (!listing.refresh()) app.tell("Couldn’t refresh. Check the connection.") } }
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val reels = remember(listing) { Reels() }
+    val words = remember(live.data.read("hiddenWords")) { live.data.list("hiddenWords") }
+    val shown = if (include == null && words.isEmpty()) listing.rows else listing.rows.filter { row ->
+        include?.invoke(row) != false && (row !is Post || words.none { row.title.contains(it, true) || row.text.contains(it, true) })
+    }
     LaunchedEffect(listing, state) {
-        snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 && listing.next.isNotEmpty() && !listing.loading }
+        snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 && state.layoutInfo.totalItemsCount >= listing.rows.size && listing.next.isNotEmpty() && !listing.loading }
             .distinctUntilChanged().collect { if (it) listing.more() }
     }
     reels.Watch(app, state)
     Box(Modifier.fillMaxSize().nestedScroll(pull)) {
-        CompositionLocalProvider(LocalReels provides reels) {
+        val view = viewKey?.let { key -> Density.entries.find { it.name == live.data.read("view.$key") } }
+        CompositionLocalProvider(LocalReels provides reels, LocalView provides view) {
             LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = bottom + inset + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 header?.invoke(this)
-                itemsIndexed(listing.rows, { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
+                itemsIndexed(shown, { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
                     Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { if (row?.invoke(one) != true) RowView(app, live, one, inside) }
                 }
                 // The list stays with the row it shows, so the foot of a full list must not be the one that was waiting.
                 item(if (listing.loaded) "foot" else "wait", "foot") {
                     when {
-                        listing.failed -> if (listing.rows.isEmpty()) Blank("Couldn’t load this", "Check the connection, then try again.", action = "Try again") { listing.retry() }
-                            else Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) { Label("Couldn’t load more", size = 14, color = colors.quiet); Pill("Try again", quiet = true) { listing.retry() } }
+                        listing.failed -> if (listing.rows.isEmpty()) Blank("Couldn’t load this", listing.problem, action = "Try again") { listing.retry() }
+                            else Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) { Label(listing.problem, size = 14, color = colors.quiet); Pill("Try again", quiet = true) { listing.retry() } }
                         listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty())
+                        slow -> Blank("Still waiting for Reddit", "You can wait or refresh this list.", action = "Refresh") { pull.run() }
                         !listing.loaded -> if (bones) Bones(now = app.fresh, posts = listing.posts) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
+                        shown.isEmpty() && listing.rows.isNotEmpty() -> Blank("No matching posts", "Try another filter or change your hidden words in Settings.",
+                            action = if (listing.next.isNotEmpty()) "Load more" else "") { listing.more() }
+                        listing.next.isNotEmpty() && shown.size < listing.rows.size && !listing.loading -> Pill("Load more", quiet = true) { listing.more() }
                         listing.next.isNotEmpty() -> Box(Modifier.fillMaxWidth().height(88.dp), Alignment.Center) { Ring() }
                         listing.rows.isEmpty() -> Blank(empty.first, empty.second)
                         else -> Label("That’s everything", Modifier.padding(24.dp), 14, colors.quiet)

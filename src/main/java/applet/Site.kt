@@ -54,12 +54,13 @@ class Reader(private val session: Session, private val account: Account) {
         while (failures < 3) {
             if (!guest && withTimeoutOrNull(20_000) { account.proof.first { it > 0 } } == null) return FAILED
             val answer = once(if (guest) "guest" else "list", ask.put("nonce", count.incrementAndGet()).toString(), if (first == null) early else null)
-            if (!guest && account.self?.id != person) return FAILED
+            if (guest != (account.phase == Phase.GUEST) || account.self?.id != person) return FAILED
             if (answer == null) { failures++; delay(150); continue }
             val start = first ?: answer.also { first = it }
             // What did not fit one answer waits on the page.
-            if (answer.good) rows += answer.rows else if (first === answer) return answer
-            if (!answer.good || !answer.next.startsWith("rest:")) return Answer(start.status, start.head, rows, if (answer.good) answer.next else "")
+            if (!answer.good) return answer
+            rows += answer.rows
+            if (!answer.next.startsWith("rest:")) return Answer(start.status, start.head, rows, answer.next)
             ask.put("at", answer.next)
         }
         return FAILED

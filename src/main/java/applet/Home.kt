@@ -1,6 +1,6 @@
 package applet
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -14,7 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
 enum class Feed(val label: String, val at: String) {
-    FOR_YOU("Home", "/svc/shreddit/feeds/interest-home-feed?feed=for-you"),
+    FOR_YOU("For you", "/svc/shreddit/feeds/interest-home-feed?feed=for-you"),
     FOLLOWING("Following", "/svc/shreddit/feeds/interest-home-feed?feed=following"),
     LATEST("Latest", "/svc/shreddit/feeds/home-feed?sort=new"),
     POPULAR("Popular", "/svc/shreddit/feeds/popular-feed?sort="),
@@ -50,40 +50,64 @@ fun SheetChoice(label: String, chosen: Boolean, glyph: Glyph? = null, choose: ()
 
 class HomeScreen : Screen {
     override val key = "home"
-    override val address = "/"
+    override val address get() = when (feed) {
+        Feed.POPULAR -> "/r/popular/"
+        Feed.NEWS -> "/news/"
+        else -> "/"
+    }
+    private var initialized = false
+    private var span by mutableStateOf(Span.DAY)
     private var feed by mutableStateOf(Feed.FOR_YOU)
     private var sort by mutableStateOf(Sort.BEST)
     private val lists = HashMap<String, Pair<Listing, LazyListState>>()
 
     private fun held(live: Live): Pair<Listing, LazyListState> {
-        val at = if (feed == Feed.POPULAR) feed.at + sort.name else feed.at
+        val at = if (feed == Feed.POPULAR) feed.at + sort.name + (if (sort == Sort.TOP) "&t=${span.name}" else "") else feed.at
         return lists.getOrPut(at) { Listing(live, "posts", at) to LazyListState() }
     }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val guest = live.account.phase == Phase.GUEST
-        LaunchedEffect(guest) { if (guest) feed = Feed.POPULAR }
+        val choices = if (guest) listOf(Feed.POPULAR, Feed.NEWS) else Feed.entries
+        if (!initialized) {
+            feed = choices.find { it.name == live.data.read("opening") } ?: choices.first()
+            initialized = true
+        }
         val (listing, state) = held(live)
+        val viewKey = "home.${feed.name}"
         Framed(app, {
-            Row(Modifier.fillMaxWidth().height(BarHeight).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Choose a feed") { app.show { Feeds(app, live) } }.padding(horizontal = 8.dp).semantics(true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
-                    Label(feed.label, size = 20, color = colors.strong, weight = FontWeight.Bold, lines = 1)
-                    Icon(Icons.Down, colors.strong, Modifier.padding(start = 4.dp), 18.dp)
-                }
-                Spacer(Modifier.weight(1f))
-                if (feed == Feed.POPULAR) Chip(sort.label, glyph = Icons.Sort, more = true) {
-                    app.show { SheetTitle("Sort by"); for (one in Sort.entries) SheetChoice(one.label, one == sort) { sort = one; app.hide() } }
-                }
-                Tap(Icons.Card, "How posts look", tint = colors.quiet) { app.show { DensitySheet(app) } }
+            Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tap(Icons.Menu, "Communities and feeds") { app.show { Feeds(app, live) } }
+                Label("Home", Modifier.weight(1f).semantics { heading() }, 20, colors.strong, FontWeight.Bold)
+                Tap(Icons.Search, "Search Reddit") { app.open(SearchScreen("")) }
+                Tap(Icons.Person, "You") { app.choose(Tab.ME) }
             }
+            Tabs(choices, feed, { it.label }) { feed = it; app.bars.show() }
         }) {
-            Rows(app, live, listing, state, topInset(), empty = "Nothing here yet" to "Join a few communities and their posts will show up here.")
+            Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), viewKey = viewKey,
+                empty = "Nothing here yet" to "Explore communities or try a different feed.", header = {
+                    item("controls") {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
+                            if (feed == Feed.POPULAR) {
+                                Chip(sort.label, glyph = Icons.Sort, more = true) {
+                                    app.show { SheetTitle("Sort by"); for (one in Sort.entries) SheetChoice(one.label, one == sort) { sort = one; app.hide() } }
+                                }
+                                if (sort == Sort.TOP) Chip(span.label, more = true) {
+                                    app.show { SheetTitle("Top posts from"); for (one in Span.entries) SheetChoice(one.label, one == span) { span = one; app.hide() } }
+                                }
+                                Chip("Region on Reddit", glyph = Icons.Globe) { app.reveal(address, "Popular on Reddit") }
+                            }
+                            ViewChip(app, live, viewKey)
+                        }
+                    }
+                })
         }
     }
 
     @Composable
     private fun Feeds(app: App, live: Live) {
+        SheetRow("Explore communities", Icons.Search) { app.hide(); app.choose(Tab.DISCOVER) }
         SheetTitle("Feeds")
         for (one in if (live.account.phase == Phase.GUEST) listOf(Feed.POPULAR, Feed.NEWS) else Feed.entries) SheetChoice(one.label, one == feed) { feed = one; app.bars.show(); app.hide() }
         val custom = live.mine.custom
@@ -108,8 +132,25 @@ suspend fun LazyListState.toTop() {
     animateScrollToItem(0)
 }
 
+val LocalView = staticCompositionLocalOf<Density?> { null }
+
+private fun density(app: App, live: Live, key: String) =
+    Density.entries.find { it.name == live.data.read("view.$key") } ?: app.appearance.density
+
 @Composable
-fun DensitySheet(app: App) {
-    SheetTitle("How posts look")
-    for (one in Density.entries) SheetChoice(one.label, app.appearance.density == one) { app.appearance.density = one; app.hide() }
+fun ViewChip(app: App, live: Live, key: String) =
+    Chip(density(app, live, key).label, glyph = Icons.Card, more = true) { app.show { DensitySheet(app, live, key) } }
+
+@Composable
+fun DensitySheet(app: App, live: Live? = null, key: String? = null) {
+    SheetTitle(if (key == null) "Default post view" else "View for this feed")
+    val custom = key?.let { live?.data?.read("view.$it") }
+    if (key != null) SheetChoice("Default · ${app.appearance.density.label}", custom == null) {
+        live?.data?.write("view.$key", null)
+        app.hide()
+    }
+    for (one in Density.entries) SheetChoice(one.label, if (key == null) app.appearance.density == one else custom == one.name) {
+        if (key == null) app.appearance.density = one else live?.data?.write("view.$key", one.name)
+        app.hide()
+    }
 }

@@ -12,10 +12,10 @@ const ROW_MAX = 47_000;
 /** The applet watches 256 rows at a time, and the first says how it went. */
 const ROWS_MAX = 250;
 const HELD_MAX = 6;
-const held = new Map<string, Row[]>();
+const held = new Map<string, { owner: string; kind: string; rows: Row[] }>();
 let count = 0;
 
-const problem = (error: unknown): Result => ({ rows: [], status: "error", extra: { code: error instanceof Refused ? error.status : 0 } });
+const problem = (error: unknown): Result => ({ rows: [], status: navigator.onLine === false ? "offline" : "error", extra: { code: error instanceof Refused ? error.status : 0 } });
 
 /** A row that fits into one record. A body too long for that goes, and the row says so. */
 function fitting(row: Row): Row[] {
@@ -25,7 +25,7 @@ function fitting(row: Row): Row[] {
 }
 
 /** Publishes the status and then the rows, so the applet knows an empty answer from a missing one. */
-function publish(feed: FeedHandle, result: Result, done: boolean) {
+function publish(feed: FeedHandle, result: Result, done: boolean, owner: string, kind: string) {
   const { extra } = result;
   const rows = result.rows.flatMap(fitting);
   let next = result.next ?? "";
@@ -34,7 +34,7 @@ function publish(feed: FeedHandle, result: Result, done: boolean) {
   while (end < rows.length && end < ROWS_MAX && (size += bytes({ key: String(end), data: rows[end] }) + 1) < PUBLISH_MAX) end++;
   if (end < rows.length && done) {
     const name = `rest:${++count}`;
-    held.set(name, [...rows.slice(end), ...(next ? [{ k: "next", id: "next", at: next }] : [])]);
+    held.set(name, { owner, kind, rows: [...rows.slice(end), ...(next ? [{ k: "next", id: "next", at: next }] : [])] });
     while (held.size > HELD_MAX) held.delete(held.keys().next().value!);
     next = name;
   }
@@ -44,14 +44,18 @@ function publish(feed: FeedHandle, result: Result, done: boolean) {
 }
 
 /** Runs one ask. The applet names it in the feed's key, with a number that makes each ask its own. */
-export async function run(key: string, signal: AbortSignal, feed: FeedHandle) {
+export async function run(key: string, signal: AbortSignal, feed: FeedHandle, current: () => string | null) {
+  const owner = current();
+  if (!owner || signal.aborted) return;
   const ask = JSON.parse(key) as Ask;
   if (typeof ask.at === "string" && ask.at.startsWith("rest:")) {
-    const rows = held.get(ask.at);
-    if (!rows) return publish(feed, { rows: [], status: "stale" }, true);
+    const page = held.get(ask.at);
+    if (!page || page.owner !== owner || page.kind !== ask.kind)
+      return publish(feed, { rows: [], status: "stale" }, true, owner, ask.kind);
+    const { rows } = page;
     const last = rows[rows.length - 1];
     const more = last?.k === "next";
-    return publish(feed, { rows: more ? rows.slice(0, -1) : rows, next: more ? String(last!.at) : "" }, true);
+    return publish(feed, { rows: more ? rows.slice(0, -1) : rows, next: more ? String(last!.at) : "" }, true, owner, ask.kind);
   }
   if (!reads.size) for (const area of areas) for (const [name, read] of Object.entries(area.reads ?? {})) {
     if (reads.has(name)) throw new Error(`Two parts read ${name}`);
@@ -59,9 +63,12 @@ export async function run(key: string, signal: AbortSignal, feed: FeedHandle) {
   }
   const read = reads.get(ask.kind);
   if (!read) throw new Error(`Nothing reads ${ask.kind}`);
+  function send(result: Result, done: boolean) {
+    if (!signal.aborted && owner && current() === owner) publish(feed, result, done, owner, ask.kind);
+  }
   try {
-    publish(feed, await read(ask, signal, early => publish(feed, early, false)), true);
+    send(await read(ask, signal, early => send(early, false)), true);
   } catch (error) {
-    if (!signal.aborted) publish(feed, problem(error), true);
+    send(problem(error), true);
   }
 }

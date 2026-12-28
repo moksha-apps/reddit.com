@@ -17,12 +17,13 @@ export const feeds = {
   visit: feed({ shape: "value" }),
   self: feed({ shape: "value" }),
   /** What a screen asked for, read for the signed-in account. */
-  list: feed({ shape: "list", keyed: true, max: ROWS_MAX, load: run }),
+  list: feed({ shape: "list", keyed: true, max: ROWS_MAX, load: (key, signal, handle) => run(key, signal, handle, () => viewer(document)?.id ?? null) }),
   /** The same without an account. */
   guest: feed({ shape: "list", keyed: true, max: ROWS_MAX, load: (key, signal, handle) => {
     // Who is signed in may be asked at any time. The applet compares it with the account it knows.
-    if (JSON.parse(key).kind !== "me" && viewer(document)) throw new Error("Someone is signed in");
-    return run(key, signal, handle);
+    const identity = JSON.parse(key).kind === "me";
+    if (!identity && viewer(document) !== null) throw new Error("No guest proof");
+    return run(key, signal, handle, () => identity ? "identity" : viewer(document) === null ? "guest" : null);
   } }),
   /** One of Reddit's controls, made ready for one press. */
   stage: feed({ shape: "value", keyed: true, load: prepare }),
@@ -44,9 +45,10 @@ export function start(page: PageRuntime) {
   }
   page.net.tap(["/svc/shreddit/graphql", "/create-comment", "/edit-comment", "/edit-post", "/svc/shreddit/comment"], settle, { requestBody: true });
   // The account is proven only once this page has drawn itself, which takes seconds. The posts come in that time.
-  if (page.location.pathname === "/") ahead(HOME);
+  let requested = false;
   let phase = "";
   let name = "";
+  let owner = "";
   let made = "";
   // Tells this page from the one before it, even when both have the same address.
   const mark = Math.random().toString(36).slice(2);
@@ -54,6 +56,10 @@ export function start(page: PageRuntime) {
     // Reddit moves here once it has taken a new post, often before its reply could be read. It soon tidies this away.
     const created = new URLSearchParams(page.location.search).get("created") ?? "";
     const person = viewer(page.document);
+    if (!requested && person !== undefined && page.location.pathname === "/") {
+      requested = true;
+      if (person) ahead(HOME);
+    }
     const next = person ? "ready" : person === null ? "signin" : "pending";
     if (next !== phase || created && created !== made) {
       made = created || made;
@@ -61,12 +67,17 @@ export function start(page: PageRuntime) {
       page.feed("visit").set({ phase: next, path: page.location.pathname, made, mark });
       phase = next;
     }
-    if (person && person.name !== name) page.feed("self").set({ id: person.id, name: name = person.name });
+    if (!person) { owner = ""; name = ""; }
+    if (person && (person.name !== name || person.id !== owner)) {
+      owner = person.id;
+      name = person.name;
+      page.feed("self").set({ id: owner, name });
+    }
   };
   const batch = readBatch(look, 120, 400);
   const rest = readBatch(quiet(page.document), 1_000, 3_000);
   const observer = new MutationObserver(() => { batch.schedule(); rest.schedule(); });
   // Reddit's first element already says who is signed in, long before the rest of the page is there.
-  observer.observe(page.document, { childList: true, subtree: true, attributes: true, attributeFilter: ["user-logged-in", "logged-in-user-id"] });
+  observer.observe(page.document, { childList: true, subtree: true, attributes: true, attributeFilter: ["user-logged-in", "logged-in-user-id", "logged-in-username"] });
   page.onDocument(() => { look(); rest.schedule(); });
 }

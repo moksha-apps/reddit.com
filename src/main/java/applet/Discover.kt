@@ -37,7 +37,9 @@ class DiscoverScreen : Screen {
                 Label("Search Reddit", size = 16, color = colors.quiet)
             }
         }) {
-            Rows(app, live, listing, state, topInset(), empty = "Nothing to suggest" to "", bones = false, header = {
+            Rows(app, live, listing, state, topInset(), empty = "Nothing to suggest" to "Search for a community by name.", bones = false, header = {
+                item("answers") { Line("Reddit Answers", "Ask a question or review past questions on Reddit", glyph = Icons.Chat) { app.reveal("/answers/", "Reddit Answers") } }
+                item("interests") { Line("Pick interests", "Find communities by topic", glyph = Icons.Tag) { app.show { Interests(app, live) } } }
                 if (topics.isNotEmpty()) item("topics") {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
                         for (one in topics) Chip(one.name) { app.open(TopicScreen(one.path, one.name)) }
@@ -80,13 +82,14 @@ enum class Find(val label: String) { POSTS("Posts"), COMMUNITIES("Communities"),
 enum class Rank(val label: String) { RELEVANCE("Relevance"), HOT("Hot"), TOP("Top"), NEW("New"), COMMENTS("Comment count") }
 
 /** Search in all of Reddit, or only [inside] one community. */
-class SearchScreen(text: String, private val inside: String = "") : Screen {
-    override val key = "search:$inside:$text"
+class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS) : Screen {
+    private var inside by mutableStateOf(inside)
+    override val key = "search:$inside:$initial:$text"
     override val address get() = if (asked.isEmpty()) "/search/" else (if (inside.isEmpty()) "/search/?q=" else "/r/$inside/search/?q=") + encoded(asked)
     private var text by mutableStateOf(text)
     /** The words the results on screen are for. */
     private var asked by mutableStateOf(text.trim())
-    private var find by mutableStateOf(Find.POSTS)
+    private var find by mutableStateOf(initial)
     private var rank by mutableStateOf(Rank.RELEVANCE)
     private var span by mutableStateOf(Span.ALL)
     private var writing by mutableStateOf(text.isBlank())
@@ -114,7 +117,8 @@ class SearchScreen(text: String, private val inside: String = "") : Screen {
     override fun Draw(app: App, live: Live) {
         val focus = LocalFocusManager.current
         LaunchedEffect(Unit) { if (writing && asked.isEmpty()) { delay(250); runCatching { field.requestFocus() } } }
-        LaunchedEffect(text, writing) {
+        LaunchedEffect(text, writing, inside) {
+            ideas = emptyList()
             if (!writing || inside.isNotEmpty() || text.trim().length < 2 || text.startsWith("u/")) { if (text.isBlank() || text.startsWith("u/")) ideas = emptyList(); return@LaunchedEffect }
             delay(250)
             live.reader.read("search", "at" to Site.search(text.trim(), "communities", "", "", "")).let { if (it.good) { live.marks.take(it.rows); ideas = it.rows.filterIsInstance<Community>().take(8) } }
@@ -122,11 +126,18 @@ class SearchScreen(text: String, private val inside: String = "") : Screen {
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Back, "Back") { focus.clearFocus(); app.back() }
+                if (inside.isNotEmpty()) Tap(Icons.Close, "Search all Reddit instead of r/$inside") {
+                    inside = ""
+                    lists.clear()
+                }
                 Field(text, { text = it; writing = true }, if (inside.isEmpty()) "Search Reddit" else "Search r/$inside", Modifier.weight(1f).focusRequester(field), one = true, act = ImeAction.Search, capitals = false, done = { focus.clearFocus(); go(live, text) }) {
                     if (text.isNotEmpty()) Tap(Icons.Close, "Clear", tint = colors.quiet, size = 18.dp) { text = ""; writing = true; runCatching { field.requestFocus() } }
                 }
             }
-            if (!writing) Tabs(if (inside.isEmpty()) Find.entries else listOf(Find.POSTS, Find.COMMENTS, Find.MEDIA), find, { it.label }) { find = it }
+            if (!writing) Tabs(if (inside.isEmpty()) Find.entries else listOf(Find.POSTS, Find.COMMENTS, Find.MEDIA), find, { it.label }) {
+                find = it
+                if (find == Find.COMMENTS && (rank == Rank.COMMENTS || rank == Rank.HOT)) rank = Rank.RELEVANCE
+            }
         }) {
             if (writing) Ideas(app, live) { focus.clearFocus(); go(live, it) }
             else {
@@ -135,7 +146,7 @@ class SearchScreen(text: String, private val inside: String = "") : Screen {
                     if (find != Find.COMMUNITIES && find != Find.PEOPLE) item("rank") {
                         Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
                             Chip(rank.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Rank.entries) if (find != Find.COMMENTS || one != Rank.HOT && one != Rank.COMMENTS) SheetChoice(one.label, one == rank) { rank = one; app.hide() } } }
-                            if (find != Find.COMMENTS) Chip(span.label, glyph = Icons.Clock, more = true) { app.show { SheetTitle("Posts from"); for (one in Span.entries) SheetChoice(one.label, one == span) { span = one; app.hide() } } }
+                            Chip(span.label, glyph = Icons.Clock, more = true) { app.show { SheetTitle("Posts from"); for (one in Span.entries) SheetChoice(one.label, one == span) { span = one; app.hide() } } }
                         }
                     }
                 }, row = { row -> if (find == Find.MEDIA && row is Found && row.image.isNotEmpty()) { Large(app, row); true } else false })

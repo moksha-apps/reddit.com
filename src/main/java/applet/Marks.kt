@@ -92,7 +92,7 @@ class Marks(private val app: App, private val live: Live) {
     fun save(id: String, sub: String) {
         val one = of(id)
         val to = !one.saved
-        post(one, if (id.startsWith("t3_")) "savePost" else "saveComment", one.saved, to, if (to) "save this" else "remove this", sub, { if (it == Outcome.DONE) app.tell(if (to) "Saved" else "Removed from saved") }) { one.saved = it }
+        post(one, if (id.startsWith("t3_")) "savePost" else "saveComment", one.saved, to, if (to) "save this" else "remove this", sub, { if (it == Outcome.DONE) app.tell(if (to) "Saved" else "Removed from saved", "Undo") { if (one.saved == to) save(id, sub) } }) { one.saved = it }
     }
 
     fun follow(id: String, sub: String) {
@@ -128,7 +128,14 @@ class Marks(private val app: App, private val live: Live) {
 
     fun join(name: String, id: String) {
         val tie = community(name)
-        tie(tie, "join", id, tie.joined, !tie.joined, if (tie.joined) "leave r/$name" else "join r/$name", { if (it == Outcome.DONE) live.mine.stale() }) { tie.joined = it; if (!it) tie.favorite = false }
+        val to = !tie.joined
+        val favorite = tie.favorite
+        tie(tie, "join", id, tie.joined, to, if (to) "join r/$name" else "leave r/$name", {
+            if (it == Outcome.DONE) {
+                live.mine.stale()
+                app.tell(if (to) "Joined r/$name" else "Left r/$name", "Undo") { if (tie.joined == to) join(name, id) }
+            }
+        }) { tie.joined = it; tie.favorite = it && favorite }
     }
     fun favorite(name: String, id: String) { val tie = community(name); tie(tie, "favorite", id, tie.favorite, !tie.favorite, "change favorites", { if (it == Outcome.DONE) live.mine.stale() }) { tie.favorite = it } }
     fun mute(name: String, id: String) { val tie = community(name); tie(tie, "mute", id, tie.muted, !tie.muted, "mute r/$name", { if (it == Outcome.DONE) app.tell(if (tie.muted) "r/$name is muted" else "r/$name is no longer muted") }) { tie.muted = it } }

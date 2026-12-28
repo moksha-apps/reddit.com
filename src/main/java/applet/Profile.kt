@@ -42,6 +42,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL) : Screen {
         val (listing, state) = held(live)
         Framed(app, {
             Crown(app, "u/${person?.name ?: name}") {
+                Tap(Icons.Search, "Search posts by this person") { app.open(SearchScreen("author:$name ")) }
                 Tap(Icons.Share, "Share", tint = colors.quiet) { app.share(address) }
                 person?.let { found -> Tap(Icons.Dots, "More options", tint = colors.quiet) { app.show { Menu(app, live, found, own) } } }
             }

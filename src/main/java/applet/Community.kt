@@ -21,6 +21,9 @@ enum class Span(val label: String) { HOUR("Past hour"), DAY("Today"), WEEK("This
 class CommunityScreen(val name: String) : Screen {
     override val key = "r/${name.lowercase()}"
     override val address = "/r/$name/"
+    private enum class Section(val label: String) { POSTS("Posts"), HIGHLIGHTS("Highlights"), MEDIA("Media"), WIKI("Wiki") }
+    private var section by mutableStateOf(Section.POSTS)
+    private var flair by mutableStateOf("")
     private var about by mutableStateOf<About?>(null)
     /** Why Reddit does not open it: 403 for a private one and 404 for one that is not there. */
     private var gate by mutableStateOf<Pair<String, String>?>(null)
@@ -40,15 +43,17 @@ class CommunityScreen(val name: String) : Screen {
             "private" -> "r/$name is private" to "Only approved members can see it."
             "gold_only" -> "r/$name is for Premium members" to "Reddit Premium opens it."
             "banned" -> "r/$name was banned" to "Reddit closed it for breaking its rules."
-            "quarantined", "gated" -> "r/$name asks something first" to "Confirm on Reddit that you want to see it, then come back."
+            "quarantined" -> "r/$name is quarantined" to "Review Reddit’s warning and decide whether to continue."
+            "gated" -> "Restricted community" to "Open Reddit to review the age or access requirements."
             else -> if (answer.code == 404) "There is no r/$name" to "It may have been removed or renamed." else "r/$name doesn’t open" to "It may not exist, or Reddit keeps it closed."
         }
     }
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        LaunchedEffect(Unit) { if (about == null) live.scope.launch { read(live) } }
+        LaunchedEffect(app.returns, app.away) { if (!app.away && about == null) read(live) }
         val (listing, state) = held(live)
+        val flairs by remember(listing) { derivedStateOf { listing.rows.filterIsInstance<Post>().map { it.flair }.filter { it.isNotEmpty() }.distinct() } }
         Framed(app, {
             Crown(app, "r/${about?.name ?: name}") {
                 Tap(Icons.Search, "Search in r/$name", tint = colors.quiet) { app.open(SearchScreen("", name)) }
@@ -56,10 +61,29 @@ class CommunityScreen(val name: String) : Screen {
             }
         }) {
             val closed = gate
-            if (closed != null) Blank(closed.first, closed.second, Modifier.padding(top = topInset()), "Open on Reddit") { app.reveal(address, "r/$name") }
-            else Rows(app, live, listing, state, topInset(), empty = "No posts here" to "Nobody has posted in this community yet.", inside = name, refresh = { live.scope.launch { read(live) } }, header = {
+            if (closed != null) Column(Modifier.padding(top = topInset())) {
+                Blank(closed.first, closed.second, action = "Open on Reddit") { app.reveal(address, "r/$name") }
+                Pill("Check access again", Modifier.padding(start = 32.dp), quiet = true) {
+                    live.scope.launch { read(live); if (gate == null) listing.refresh() }
+                }
+            }
+            else Rows(app, live, listing, state, topInset(), empty = "No posts here" to "Nobody has posted in this community yet.", inside = name, viewKey = key, include = { row ->
+                row is Post && (flair.isEmpty() || row.flair == flair) && when (section) {
+                    Section.POSTS -> true
+                    Section.MEDIA -> row.media is Stills || row.media is Video
+                    Section.HIGHLIGHTS -> row.pinned
+                    Section.WIKI -> false
+                }
+            }, refresh = { live.scope.launch { read(live) } }, header = {
                 item("about", "about") { Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { Top(app, live) } }
-                item("sort", "sort") { Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { Order(app) } }
+                item("sort", "sort") {
+                    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                        Tabs(Section.entries.filter { it != Section.WIKI || about?.wiki == true }, section, { it.label }) {
+                            if (it == Section.WIKI) app.open(WikiScreen(name)) else section = it
+                        }
+                        Order(app, live, flairs)
+                    }
+                }
             })
         }
     }
@@ -91,10 +115,17 @@ class CommunityScreen(val name: String) : Screen {
     }
 
     @Composable
-    private fun Order(app: App) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    private fun Order(app: App, live: Live, flairs: List<String>) = Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Chip(sort.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Sort.entries) SheetChoice(one.label, one == sort) { sort = one; app.hide() } } }
         if (sort == Sort.TOP) Chip(span.label, glyph = Icons.Clock, more = true) { app.show { SheetTitle("Top posts from"); for (one in Span.entries) SheetChoice(one.label, one == span) { span = one; app.hide() } } }
-        Spacer(Modifier.weight(1f))
+        ViewChip(app, live, key)
+        if (flairs.isNotEmpty() || flair.isNotEmpty()) Chip(flair.ifEmpty { "Flair" }, more = true) {
+            app.show {
+                SheetTitle("Post flair")
+                SheetChoice("All posts", flair.isEmpty()) { flair = ""; app.hide() }
+                for (one in flairs) SheetChoice(one, one == flair) { flair = one; app.hide() }
+            }
+        }
         Chip("About", glyph = Icons.Info) { app.open(AboutScreen(name)) }
     }
 
@@ -188,9 +219,10 @@ class CustomScreen(private val path: String, private val name: String) : Screen 
         Framed(app, {
             Crown(app, name) { Tap(Icons.Dots, "More", tint = colors.quiet) { app.show { Menu(app, live) } } }
         }) {
-            Rows(app, live, listing, state, topInset(), empty = "No posts here" to "Open a community, then choose Add to a custom feed in its menu.", header = {
+            Rows(app, live, listing, state, topInset(), viewKey = key, empty = "No posts here" to "Open a community, then choose Add to a custom feed in its menu.", header = {
                 item("sort", "sort") {
-                    Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+                        ViewChip(app, live, key)
                         Chip(sort.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Sort.entries) if (one != Sort.BEST) SheetChoice(one.label, one == sort) { sort = one; app.hide() } } }
                         if (sort == Sort.TOP) Chip(span.label, glyph = Icons.Clock, more = true) { app.show { SheetTitle("Posts from"); for (one in Span.entries) SheetChoice(one.label, one == span) { span = one; app.hide() } } }
                     }
@@ -202,6 +234,7 @@ class CustomScreen(private val path: String, private val name: String) : Screen 
     @Composable
     private fun Menu(app: App, live: Live) {
         SheetRow("Copy link", Icons.Copy) { app.hide(); app.copy(Site.ORIGIN + path, "Link") }
+        SheetRow("Share feed", Icons.Share) { app.hide(); app.share(path) }
         SheetRow("Edit on Reddit", Icons.Globe) { app.reveal(path, name) }
         if (path.split('/').getOrNull(2).equals(live.account.self?.name, true)) SheetRow("Delete custom feed", Icons.Trash, colors.danger) {
             app.ask("Delete $name?", "You stay a member of its communities.", "Delete") { live.marks.deleteFolder(path) }

@@ -63,6 +63,7 @@ fun SaidCard(app: App, live: Live, row: Said) {
                 Label(row.author, size = 13, weight = FontWeight.SemiBold)
                 Label(held.edited ?: row.text, Modifier.padding(top = 2.dp), 15, lines = 6, height = 22f)
                 Label(counted(held.score, "point"), Modifier.padding(top = 6.dp), 13, colors.quiet)
+                if (row.post.startsWith("t3_") && row.post.length > 3) Pill("Parent post", quiet = true) { app.open(ThreadScreen(row.post)) }
             }
         }
     }

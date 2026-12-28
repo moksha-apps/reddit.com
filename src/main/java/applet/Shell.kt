@@ -132,6 +132,7 @@ private fun SignIn(app: App, live: Live) = Column(Modifier.fillMaxSize().systemB
         Label("Sign in on reddit.com", size = 17, color = colors.onStrong, weight = FontWeight.Bold)
     }
     Pill("Browse without an account", Modifier.padding(top = 4.dp).fillMaxWidth(), quiet = true, height = 52.dp, wide = true) { live.account.browse() }
+    Pill("Explore interests", Modifier.fillMaxWidth(), quiet = true, wide = true) { live.account.browse(); app.choose(Tab.DISCOVER); app.show { Interests(app, live) } }
     Pill("Switch or add account", Modifier.fillMaxWidth(), quiet = true, wide = true) { app.show { Accounts(app) } }
     Label("Your password stays on Reddit’s website.", Modifier.padding(top = 16.dp), 14, colors.quiet)
 }

@@ -32,7 +32,7 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
         }
         return
     }
-    val density = app.appearance.density
+    val density = (LocalView.current ?: app.appearance.density)
     val menu = { app.show { PostSheet(app, live, post) } }
     val card = Modifier.fillMaxWidth().background(colors.card)
         .combinedClickable(onLongClickLabel = "More options", onLongClick = menu) { app.open(ThreadScreen(post.id, post.sub, start = post)) }
@@ -74,7 +74,7 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
                 Label((if (home) "" else "$who · ") + ago(post.at), if (post.gone || home) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Open profile") { app.open(ProfileScreen(post.author)) }, 13, colors.quiet, lines = 1)
             } else {
                 Label(if (home) who else post.subName, Modifier.weight(1f, false), 13, colors.text, FontWeight.SemiBold, 1)
-                Label(" · " + (if (home || app.appearance.density == Density.CARD) "" else "$who · ") + ago(post.at), size = 13, color = colors.quiet, lines = 1)
+                Label(" · " + (if (home || (LocalView.current ?: app.appearance.density) == Density.CARD) "" else "$who · ") + ago(post.at), size = 13, color = colors.quiet, lines = 1)
             }
         }
         if (!home && live.marks.community(post.sub).let { !it.joined } && detail) Pill("Join", height = 32.dp) { live.marks.join(post.sub, post.subId) }
@@ -234,7 +234,7 @@ private fun LinkName(media: Preview, post: Post) = Row(Modifier.fillMaxWidth().h
 private fun Thumb(app: App, post: Post, held: Held, side: Dp, modifier: Modifier) {
     val shape = RoundedCornerShape(8.dp)
     val still = when (val media = post.media) { is Video -> media.poster; is Stills -> media.items.first().small.ifEmpty { media.items.first().url }; is Preview -> media.items.firstOrNull()?.let { it.small.ifEmpty { it.url } }.orEmpty(); null -> "" }
-    if (still.isEmpty()) { if (app.appearance.density == Density.CLASSIC || post.media != null) Box(modifier.size(side).background(colors.field, shape), Alignment.Center) { Icon(if (post.media is Preview) Icons.Link else Icons.Text, colors.quiet) }; return }
+    if (still.isEmpty()) { if ((LocalView.current ?: app.appearance.density) == Density.CLASSIC || post.media != null) Box(modifier.size(side).background(colors.field, shape), Alignment.Center) { Icon(if (post.media is Preview) Icons.Link else Icons.Text, colors.quiet) }; return }
     if ((held.nsfw && app.appearance.blur || held.spoiler) && !app.bare.containsKey(post.id)) { Box(modifier.size(side).background(colors.field, shape), Alignment.Center) { Icon(Icons.EyeOff, colors.quiet) }; return }
     Box(modifier.size(side).clip(shape).clickable(role = Role.Button, onClickLabel = "Open media") {
         when (val media = post.media) { is Video -> app.open(ViewerScreen(video = media, post = post)); is Stills -> app.open(ViewerScreen(media.items, 0, post)); else -> app.follow(post.url) }
@@ -320,6 +320,15 @@ fun PostSheet(app: App, live: Live, post: Post) {
         if (!post.sub.startsWith("u_")) SheetRow("Change flair", Icons.Tag) { app.show { FlairSheet(app, live, post) } }
     } else SheetRow(if (held.followed) "Stop following post" else "Follow post", Icons.Bell) { act { live.marks.follow(post.id, post.sub) } }
     SheetRow(if (held.hidden) "Show post again" else "Hide post", Icons.EyeOff) { act { live.marks.hide(post.id, !held.hidden) } }
+    if (post.flair.isNotEmpty() && !post.personal) SheetRow("More with ${post.flair}", Icons.Tag) {
+        app.open(SearchScreen("flair:\"${post.flair.replace("\"", "")}\"", post.sub))
+    }
+    if (!post.personal && post.subId.isNotEmpty()) {
+        val muted = live.marks.community(post.sub).muted
+        SheetRow(if (muted) "Unmute ${post.subName}" else "Mute ${post.subName}", Icons.EyeOff) {
+            app.ask(if (muted) "Unmute ${post.subName}?" else "Mute ${post.subName}?", "This changes which communities appear in your Reddit feeds.", if (muted) "Unmute" else "Mute") { live.marks.mute(post.sub, post.subId) }
+        }
+    }
     if (post.suggested.isNotEmpty()) SheetRow("Show fewer posts like this", Icons.VoteDown) { act { live.marks.fewer(post) } }
     if (post.crosspostable) SheetRow("Crosspost", Icons.Cross) { act { app.member("crosspost") { app.open(ComposeScreen("", post)) } } }
     SheetRow("Share", Icons.Share) { act { app.share(post.path) } }
@@ -327,6 +336,10 @@ fun PostSheet(app: App, live: Live, post: Post) {
     if (post.text.isNotEmpty() || post.body != null) SheetRow("Copy text", Icons.Text) { act { app.copy(post.title + "\n\n" + (held.edited ?: post.body?.let(::plain) ?: post.text), "Text") } }
     if (!post.gone && !post.personal) SheetRow("Open u/${post.author}", Icons.Person) { app.open(ProfileScreen(post.author)) }
     if (!own && !post.gone) SheetRow("Block u/${post.author}", Icons.Block) { act { app.member("block people") { live.marks.block(post.author, post.authorId) } } }
+    if (own) SheetRow("Post insights on Reddit", Icons.Globe) { app.reveal(post.path, "Post insights") }
+    if (!own && !post.gone) SheetRow("Get help for the author", Icons.Person) {
+        app.ask("Open this profile on Reddit?", "Choose Get them help and support in the profile menu if Reddit offers it.", "Open profile") { app.reveal(Site.user(post.author), "Help and support") }
+    }
     if (!own) SheetRow("Report on Reddit", Icons.Flag, colors.danger) { app.reveal(post.path, "Report this post") }
     if (own) SheetRow("Delete post", Icons.Trash, colors.danger) { app.ask("Delete this post?", "It can’t be brought back.", "Delete") { live.marks.delete(post.id, post.sub) } }
     SheetRow("Open on Reddit", Icons.Globe) { app.reveal(post.path, "Reddit") }
