@@ -371,3 +371,47 @@ test("news groups shared article URLs while retaining meaningful query parameter
   for (const url of ["", "https://reddit.com/a", "https://i.redd.it/a", "https://example.org/?utm_source=test", "file:///story"])
     assert.equal(story(url), "");
 });
+
+test("Popular wakes on a batch, coalesces mutations and releases observation on return or abort", async t => {
+  const { popular, cards, change } = popularFixture(t);
+  let listening = null;
+  let subscriptions = 0;
+  const previous = globalThis.MutationObserver;
+  globalThis.MutationObserver = class {
+    constructor(callback) { this.notify = callback; }
+    observe(doc, options) {
+      assert.equal(doc, document);
+      assert.ok(options.subtree && options.childList);
+      assert.ok(options.attributeFilter.includes("post-title"));
+      subscriptions++;
+      listening = this.notify;
+    }
+    disconnect() { listening = null; }
+  };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.MutationObserver;
+    else globalThis.MutationObserver = previous;
+  });
+  const pending = popular();
+  cards.push(card("first"));
+  listening();
+  assert.equal(listening, null);
+  cards.push(card("second"));
+  const [[head, ...rows]] = await pending;
+  assert.equal(head.status, "ok");
+  assert.deepEqual(rows.map(row => row.id), ["t3_first", "t3_second"]);
+  assert.equal(subscriptions, 1);
+  assert.equal(listening, null);
+  cards.length = 0;
+  const stop = new AbortController();
+  const interrupted = popular(stop.signal);
+  stop.abort();
+  assert.equal(listening, null);
+  assert.deepEqual(await interrupted, []);
+  const signedIn = popular();
+  change({ "user-logged-in": "true", "logged-in-user-id": "person" });
+  listening();
+  cards.push(card("private"));
+  assert.deepEqual(await signedIn, []);
+  assert.equal(listening, null);
+});
