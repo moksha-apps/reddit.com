@@ -149,8 +149,13 @@ class Actions(private val session: Session, private val account: Account, privat
                                 }
                                 "answered" -> return@withLock Ended(Outcome.FAILED, ready.optString("message"))
                                 // Nothing was pressed, so preparing it again is safe.
-                                "failed" -> if (ready.optString("reason") == "unclear") return@withLock Ended(Outcome.FAILED, UNREAD)
-                                else if (ready.optString("reason") != "slow" || attempt > 0) return@withLock Ended(Outcome.FAILED)
+                                "failed" -> when (ready.optString("reason")) {
+                                    "slow" -> if (attempt > 0) return@withLock Ended(Outcome.FAILED)
+                                    "unclear" -> return@withLock Ended(Outcome.FAILED, UNREAD)
+                                    // A menu that belongs to no one can only be cleared with its page. The other page is opened anew by whoever asks next.
+                                    "mixed" -> { if (context == MAIN) account.renew(); if (context != MAIN || attempt > 0) return@withLock Ended(Outcome.FAILED, UNREAD) }
+                                    else -> return@withLock Ended(Outcome.FAILED)
+                                }
                                 else -> if (attempt > 0) return@withLock Ended(Outcome.FAILED)
                             }
                         } finally { lost.cancel() }
@@ -191,7 +196,9 @@ class Actions(private val session: Session, private val account: Account, privat
         val watch = Watch()
         try {
             session.observe(Query(MAIN, "stage", mapOf("feedKey" to JSONObject(ask.toString()).put("nonce", count.incrementAndGet()).toString()), "account", emptyList(), "private"), Bounds(0, 1), watch::hear).use {
-                when (withTimeoutOrNull(20_000) { watch.ready.await() }?.optString("phase")) { "already" -> true; "ready" -> false; else -> null }
+                val now = withTimeoutOrNull(20_000) { watch.ready.await() }
+                if (now?.optString("reason") == "mixed") account.renew()
+                when (now?.optString("phase")) { "already" -> true; "ready" -> false; else -> null }
             }
         } catch (_: ClientFailure) { null }
     }

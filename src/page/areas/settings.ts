@@ -1,5 +1,5 @@
 import type { Area, Ready, Result, Row } from "../area.ts";
-import { bring, cards, flip, fresh, need, Unready } from "../controls.ts";
+import { bring, flip, need, question, Unready } from "../controls.ts";
 import { all, attr, deep, link, until, wait, within, words } from "../dom.ts";
 import { html, Refused } from "../transport.ts";
 
@@ -17,20 +17,14 @@ async function place(page: string, mark: string, signal: AbortSignal): Promise<H
 }
 
 /** The question a row opens. */
-async function question(row: HTMLElement, signal: AbortSignal): Promise<HTMLElement> {
+async function asked(row: HTMLElement, signal: AbortSignal): Promise<HTMLElement> {
   const button = await need(() => row.matches("button") ? row : within<HTMLElement>(row, "button"), signal);
-  const asked = fresh(cards);
-  for (let pass = 0; pass < 5; pass++) {
-    button.click();
-    const card = await until(() => asked().at(-1), signal, 1200);
-    if (card) return card;
-  }
-  throw new Unready("slow");
+  return question(button, () => button.click(), signal, 5, 1200);
 }
 
 /** The Save button after one account is taken off the list of blocked accounts. */
 export async function unblock(name: string, signal: AbortSignal): Promise<HTMLElement | null> {
-  const card = await question(await place("privacy", "blocked-accounts", signal), signal);
+  const card = await asked(await place("privacy", "blocked-accounts", signal), signal);
   const wish = `unblock ${name}`.toLowerCase();
   const remove = await until(() => [...card.querySelectorAll<HTMLElement>('[data-testid="unset-button"]')].find(one => words(one).toLowerCase() === wish), signal, 1500);
   if (!remove) return null;
@@ -51,7 +45,7 @@ export const settings: Area = {
       const ready = (target: HTMLElement | null, field?: HTMLElement) => ({ target, field, answers: ANSWERS, names: "" });
       const turn = (control: HTMLElement) => ({ ...ready(null), ...flip(control, "aria-checked", value === true) });
       if (typeof value === "boolean" && !part) return turn(await need(() => within(row, "faceplate-switch-input"), signal));
-      const open = await question(row, signal);
+      const open = await asked(row, signal);
       if (part && typeof value !== "boolean") throw new Unready("missing");
       if (part) return turn(await need(() => within(open, `faceplate-switch-input[aria-label="${CSS.escape(String(part))}"]`), signal));
       const save = await need(() => open.querySelector<HTMLElement>('button[slot="primary-button"]'), signal);

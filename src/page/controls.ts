@@ -4,13 +4,13 @@ import { html } from "./transport.ts";
 
 /** Why a control could not be prepared, in a word the applet knows. */
 export class Unready extends Error {
-  constructor(readonly reason: "missing" | "refused" | "slow" | "unclear") { super(`The control is ${reason}`); }
+  constructor(readonly reason: "missing" | "refused" | "slow" | "unclear" | "mixed") { super(`The control is ${reason}`); }
 }
 
 const HOST = "mk-stage";
 
 /** The questions Reddit has open now. Reddit moves an open question to the end of the document. */
-export const cards = () => [...document.querySelectorAll<HTMLElement>("rpl-modal-card")].filter(card => card.offsetHeight > 0);
+const cards = () => [...document.querySelectorAll<HTMLElement>("rpl-modal-card")].filter(card => card.offsetHeight > 0);
 
 /** Takes the last prepared part off the page, with any question it left open. */
 export function clear() {
@@ -57,31 +57,77 @@ function choices(): HTMLElement[] {
   return found;
 }
 
-/** What [all] finds beyond what was open already. A menu or question of the last press can take a moment to go. */
-export function fresh(all: () => HTMLElement[]): () => HTMLElement[] {
-  let old = new Set(all());
-  return () => {
-    const now = all();
-    old = new Set(now.filter(one => old.has(one)));
-    return now.filter(one => !old.has(one));
-  };
+const shown = (one: HTMLElement) => one.isConnected && one.offsetHeight > 0;
+const inside = (node: Node, outer: Node): boolean => {
+  for (let at: Node | null = node; at; at = at.parentNode ?? (at as ShadowRoot).host ?? null) if (at === outer) return true;
+  return false;
+};
+
+/**
+ * Whether what opened surely belongs to [opener]. Each prepared part gets a box of its own and takes the last one
+ * away, so nothing older can appear in it. Elsewhere it has to be in the same component, or named by the opener.
+ */
+function owns(opener: HTMLElement, one: HTMLElement): boolean {
+  const box = document.getElementById(HOST);
+  if (box && inside(opener, box) && inside(one, box)) return true;
+  const home = (opener.getRootNode() as ShadowRoot).host;
+  const named = attr(opener, "aria-controls");
+  return !!home && inside(one, home) || !!named && !!one.closest(`#${CSS.escape(named)}`);
+}
+
+/** What the last opener showed, and whether an opener may still show something nobody waits for anymore. */
+let last: HTMLElement[] = [];
+let owed = false;
+
+/**
+ * Presses an opener until its menu or question is there, and gives a look at what it holds now. A late one of an
+ * earlier opener would look the same, so when it cannot be told whose it is, this stops. The page is loaded again
+ * then, which is the only way to be rid of a menu that is still on its way.
+ */
+async function open(opener: HTMLElement, press: () => void, all: () => HTMLElement[], signal: AbortSignal, times: number, ms: number): Promise<() => HTMLElement[]> {
+  await until(() => !last.some(shown), signal, 1500);
+  if (last.some(shown)) throw new Unready("mixed");
+  // Some pages always show a menu. It was there before, so it is not the answer.
+  const old = new Set(all());
+  const opened = () => all().filter(one => !old.has(one));
+  const doubtful = owed;
+  owed = true;
+  for (let pass = 0; pass < times && !signal.aborted; pass++) {
+    press();
+    if (!await until(() => opened().length, signal, ms)) continue;
+    last = opened();
+    const own = last.every(one => owns(opener, one));
+    if (!own && doubtful) break;
+    owed = doubtful || !own && pass > 0;
+    return () => {
+      const now = opened();
+      if (own && !now.every(one => owns(opener, one))) throw new Unready("mixed");
+      return last = now;
+    };
+  }
+  throw new Unready("mixed");
+}
+
+/** The one question [opener] asks. */
+export async function question(opener: HTMLElement, press: () => void, signal: AbortSignal, times = 1, ms = 8000): Promise<HTMLElement> {
+  const asked = (await open(opener, press, cards, signal, times, ms))();
+  if (asked.length !== 1) throw new Unready("mixed");
+  return asked[0]!;
 }
 
 /** Opens a menu and finds one of its items by its words. */
 export async function choose(trigger: () => HTMLElement | null, label: RegExp, signal: AbortSignal): Promise<HTMLElement> {
   const button = await need(trigger, signal);
-  const opened = fresh(choices);
-  const find = () => opened().find(item => label.test(words(item)));
   // The button is drawn a moment before it listens.
-  for (let pass = 0; pass < 5; pass++) {
-    button.click();
-    const found = await until(find, signal, 1200);
-    // Some items listen on the element inside them.
-    if (found) return found.localName === "li" ? found.querySelector<HTMLElement>("div") ?? found : found;
-    if (opened().length) throw new Unready("missing");
-    if (signal.aborted) break;
-  }
-  throw new Unready("slow");
+  const items = await open(button, () => button.click(), choices, signal, 5, 1200);
+  const fits = () => items().filter(item => label.test(words(item)));
+  if (!await until(() => fits().length, signal, 1200)) throw new Unready("missing");
+  // An entry can hold a second one with the same words, which is still one entry.
+  const found = fits().filter((item, _, every) => !every.some(other => other !== item && inside(item, other)));
+  if (found.length !== 1) throw new Unready("mixed");
+  const item = found[0]!;
+  // Some items listen on the element inside them.
+  return item.localName === "li" ? item.querySelector<HTMLElement>("div") ?? item : item;
 }
 
 /** Whether a control says "true" or "false" in the attribute [name]. Anything else is not an answer, and stops the press. */
@@ -127,14 +173,13 @@ export async function editor(root: ParentNode, signal: AbortSignal): Promise<{ f
 }
 
 /** Opens one of Reddit's own questions and gives the button that answers it. */
-export async function confirm(address: string, tag: string, open: (modal: HTMLElement & Record<string, any>) => void, button: (all: HTMLElement[]) => HTMLElement | undefined, signal: AbortSignal): Promise<HTMLElement> {
+export async function confirm(address: string, tag: string, ask: (modal: HTMLElement & Record<string, any>) => void, button: (all: HTMLElement[]) => HTMLElement | undefined, signal: AbortSignal): Promise<HTMLElement> {
   const host = await bring(address, signal);
   const modal = await need(() => {
     const found = host.querySelector<HTMLElement>(tag);
     return found && customElements.get(tag) && found.shadowRoot?.childElementCount ? found : null;
   }, signal);
   await wait(200);
-  const asked = fresh(cards);
-  open(modal);
-  return need(() => button(asked().flatMap(card => [...card.querySelectorAll<HTMLElement>("button")])), signal);
+  const card = await question(modal, () => ask(modal), signal);
+  return need(() => button([...card.querySelectorAll<HTMLElement>("button")]), signal);
 }

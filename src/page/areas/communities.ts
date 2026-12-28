@@ -1,5 +1,5 @@
 import type { Area, Ask, Result, Row } from "../area.ts";
-import { bring, cards, choose, confirm, fresh, need, toggle, told, Unready } from "../controls.ts";
+import { bring, choose, confirm, need, question, toggle, told, Unready } from "../controls.ts";
 import { attr, all, deep, has, link, number, wait, unwrap, words } from "../dom.ts";
 import { rich } from "../rich.ts";
 import { html, json, Refused } from "../transport.ts";
@@ -95,9 +95,8 @@ export const communities: Area = {
       const path = folder(ask.id);
       const host = await bring(path, signal, 'faceplate-loader[name^="CustomFeed"]', "custom-feed-header");
       const press = await choose(() => deep(host, 'button[aria-haspopup="true"]'), /^delete/i, signal);
-      const asked = fresh(cards);
-      press.click();
-      const target = await need(() => asked().flatMap(card => all<HTMLElement>(card, "button")).find(one => /^(yes, )?delete/i.test(words(one))), signal);
+      const card = await question(press, () => press.click(), signal);
+      const target = await need(() => all<HTMLElement>(card, "button").find(one => /^(yes, )?delete/i.test(words(one))), signal);
       return { target, answers: ["CustomFeedDelete"], names: path };
     },
   },
