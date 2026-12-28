@@ -1,14 +1,21 @@
 package applet
 
+import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.Job
 
 /**
- * Every duration, curve and spring in the app. Compose scales these with the phone's animation setting,
- * so with animations turned off each of them ends on its first frame.
+ * Every duration, curve and spring in the app. Compose scales these with the phone's animation setting, and
+ * [Pace] does so for what moves outside a composition. With animations turned off each of them ends on its first frame.
  */
 object Motion {
     /** Quick to start and slow to rest, for what comes in or changes in place. */
@@ -49,12 +56,30 @@ object Motion {
     fun swap(): ContentTransform = fadeIn(quick()) togetherWith fadeOut(press())
 }
 
+/** The phone's animation setting, for a scope that moves things without a composition around it. */
+class Pace : MotionDurationScale {
+    override var scaleFactor by mutableFloatStateOf(1f)
+        private set
+
+    /** Follows the setting until [life] ends. */
+    fun follow(context: Context, life: Job) {
+        val resolver = context.contentResolver
+        fun read() { scaleFactor = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }
+        val watch = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(self: Boolean) = read()
+        }
+        resolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, watch)
+        life.invokeOnCompletion { resolver.unregisterContentObserver(watch) }
+        read()
+    }
+}
+
 /** A small bounce each time [mark] changes, such as a vote being cast. Nothing moves when it first shows. */
 @Composable
 fun Modifier.pops(mark: Any?): Modifier {
-    val size = androidx.compose.runtime.remember { Animatable(1f) }
-    val seen = androidx.compose.runtime.remember { arrayOf(mark) }
-    androidx.compose.runtime.LaunchedEffect(mark) {
+    val size = remember { Animatable(1f) }
+    val seen = remember { arrayOf(mark) }
+    LaunchedEffect(mark) {
         if (seen[0] == mark) return@LaunchedEffect
         seen[0] = mark
         size.snapTo(.78f)

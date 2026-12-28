@@ -28,8 +28,9 @@ import kotlinx.coroutines.*
 
 /** Draws the applet, opens its session and passes on what happens to the website and the account. */
 class MainActivity : ComponentActivity() {
-    // Compose's own dispatcher, because the pages animate from here.
-    private val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.Main)
+    private val pace = Pace()
+    // Compose's own dispatcher and the phone's animation setting, because the pages animate from here.
+    private val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.Main + pace)
     private lateinit var app: App
     private var requestingFor: String? = null
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
         val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
         app = App(this, appearance, scope)
         watchNetwork(appearance)
+        pace.follow(applicationContext, scope.coroutineContext.job)
         app.incoming = incomingLink(intent)
         app.alert = intent.getStringExtra(Alerts.OPEN)
         intent.removeExtra(Alerts.OPEN)
