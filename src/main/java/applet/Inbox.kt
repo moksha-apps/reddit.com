@@ -1,36 +1,37 @@
 package applet
 
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.*
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** What happened to the reader's posts and comments, and the messages they got. */
 class InboxScreen : Screen {
     override val key = "inbox"
     override val address = "/notifications"
-    private enum class Side(val label: String) { ACTIVITY("Activity"), MESSAGES("Messages"), CHAT("Chat") }
-    private var side by mutableStateOf(Side.ACTIVITY)
-    private enum class Folder(val label: String, val route: String) {
-        RECEIVED("Received", "inbox"), UNREAD("Unread", "unread"), SENT("Sent", "sent")
-    }
-    private var folder by mutableStateOf(Folder.RECEIVED)
+    private enum class Side(val label: String) { NOTICES("Notifications"), MESSAGES("Messages"), CHAT("Chat") }
+    private var side by mutableStateOf(Side.NOTICES)
+    private enum class Folder(val label: String, val route: String) { ALL("All messages", "messages"), UNREAD("Unread", "unread"), SENT("Sent", "sent") }
+    private var folder by mutableStateOf(Folder.ALL)
     private val lists = HashMap<String, Pair<Listing, LazyListState>>()
 
-    private fun held(live: Live) = lists.getOrPut(if (side == Side.ACTIVITY) "activity" else folder.route) {
-        val list = if (side == Side.ACTIVITY) Listing(live, "activity", Site.NOTIFICATIONS, arrange = { split(it) { row -> (row as? Notice)?.fresh == true } })
-        else Listing(live, "messages", "/message/${folder.route}.json", arrange = { split(it) { row -> (row as? Message)?.fresh == true } })
-        list to LazyListState()
+    private fun held(live: Live) = lists.getOrPut(if (side == Side.NOTICES) "notices" else folder.route) {
+        (if (side == Side.NOTICES) Listing(live, "activity", Site.NOTIFICATIONS) else Listing(live, "messages", "/message/${folder.route}.json")) to LazyListState()
     }
 
-    /** New ones stand above the ones that were read. Later parts of the list only add to the end. */
-    private fun split(rows: List<applet.Row>, fresh: (applet.Row) -> Boolean): List<applet.Row> {
-        val (now, before) = rows.partition(fresh)
-        return if (now.isEmpty()) before else listOf(Heading("heading:unread", "Unread")) + now + if (before.isEmpty()) emptyList() else listOf(Heading("heading:earlier", "Earlier")) + before
+    private val byDay = { rows: List<applet.Row> ->
+        val midnight = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val (today, earlier) = rows.partition { it is Notice && it.at >= midnight }
+        (if (today.isEmpty()) today else listOf(Heading("heading:today", "Today")) + today) + if (earlier.isEmpty()) earlier else listOf(Heading("heading:earlier", "Earlier")) + earlier
+    }
+
+    private fun readAll(app: App, live: Live, listing: Listing) = live.marks.readAll {
+        app.tell("Everything marked as read")
+        live.inbox.clear()
+        listing.refresh()
     }
 
     @Composable
@@ -40,29 +41,45 @@ class InboxScreen : Screen {
             return
         }
         val (listing, state) = held(live)
+        val notices = side == Side.NOTICES
         LaunchedEffect(live.inbox.count) { live.inbox.opened() }
         Framed(app, {
-            Row(Modifier.fillMaxWidth().height(BarHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Label("Inbox", Modifier.weight(1f).semantics { heading() }, 20, colors.text, FontWeight.Bold)
-                Tap(Icons.Edit, "Write a message", tint = colors.quiet) { app.open(MessageScreen()) }
-                Tap(Icons.Dots, "More options", tint = colors.quiet) {
-                    app.show {
-                        SheetRow("Notification settings", Icons.Settings) { app.open(notificationSettings()) }
-                        SheetRow("Write a message", Icons.Edit) { app.open(MessageScreen()) }
-                        if (side == Side.ACTIVITY) SheetRow("Mark all as read", Icons.Check) { app.hide(); live.marks.readAll { listing.refresh() } }
-                    }
-                }
+            Crown(app, "Inbox", lead = { Tap(Icons.Menu, "Your communities") { app.drawer = true } }) {
+                Tap(Icons.Edit, "New message") { app.open(MessageScreen()) }
+                Tap(Icons.Dots, "More options") { app.show { Menu(app, live, listing) } }
             }
-            Tabs(Side.entries, side, { it.label }) { if (it == Side.CHAT) app.reveal("/chat/", "Chat and requests") else side = it }
+            Tabs(Side.entries, side, { it.label }, fit = true) { if (it == Side.CHAT) app.reveal("/chat/", "Chat") else { side = it; app.bars.show() } }
         }) {
-            Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = if (side == Side.ACTIVITY) Bare("You don’t have any activity yet", "Replies, votes and mentions show here.", Art.BLOOM, "Find a community") { app.choose(Tab.DISCOVER) } else Bare("No messages yet", "Messages from people and communities show here."),
+            val hidden = live.data.list(HIDDEN)
+            val fresh = notices && listing.rows.any { it is Notice && it.fresh }
+            val first = if (fresh) byDay(listing.rows.filter { it.id !in hidden }).firstOrNull()?.id else null
+            Rows(app, live, listing, state, topInset(BarHeight + TabsHeight),
+                empty = if (notices) Bare("You don’t have any activity yet", "Replies, votes and mentions show here.", Art.BLOOM, "Find a community") { app.choose(Tab.DISCOVER) }
+                    else Bare(if (folder == Folder.UNREAD) "No unread messages" else "No messages yet", "Messages from people and moderators show here.", Art.STILL, "New message") { app.open(MessageScreen()) },
+                none = Bare("Everything here is hidden", "You hid these notifications on this phone.", Art.STILL, "Show them again") { live.data.save(HIDDEN, emptyList()) },
                 refresh = { live.inbox.clear(); live.inbox.look() },
-                header = {
-                    if (side == Side.MESSAGES) item("folders") {
-                        Tabs(Folder.entries, folder, { it.label }) { folder = it; app.bars.show() }
-                    }
+                include = if (notices && hidden.isNotEmpty()) ({ it.id !in hidden }) else null,
+                header = if (!notices && folder != Folder.ALL) ({ item("folder") { Chip(folder.label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), on = true, close = true) { folder = Folder.ALL } } }) else null,
+                group = if (notices) byDay else null,
+                // Only the first heading offers to read everything, and only while something is new.
+                row = { row ->
+                    if (row is Heading && row.id == first) { Eyebrow(row.title, link = "Mark all read") { readAll(app, live, listing) }; true } else false
                 })
         }
+    }
+
+    @Composable
+    private fun Menu(app: App, live: Live, listing: Listing) {
+        SheetRow("New message", Icons.Mail) { app.open(MessageScreen()) }
+        if (side == Side.NOTICES) SheetRow("Mark all as read", Icons.Check) { app.hide(); readAll(app, live, listing) }
+        else SheetRow("Show", Icons.Filter, value = folder.label) { app.show { Folders(app) } }
+        SheetRow("Notification settings", Icons.Settings) { app.open(notificationSettings()) }
+    }
+
+    @Composable
+    private fun Folders(app: App) {
+        SheetTitle("Show")
+        for (one in Folder.entries) SheetChoice(one.label, one == folder) { folder = one; app.hide(); app.bars.show() }
     }
 
     override suspend fun top(app: App) {
@@ -70,3 +87,6 @@ class InboxScreen : Screen {
         if (state.firstVisibleItemIndex == 0) listing.refresh() else state.toTop()
     }
 }
+
+/** Where this phone keeps the notifications the reader hid. */
+const val HIDDEN = "hiddenNotices"

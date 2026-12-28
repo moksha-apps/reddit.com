@@ -59,11 +59,14 @@ class MessageScreen(private val to: String = "", title: String = "", private val
                     Label("All moderators can read this.", Modifier.padding(top = 8.dp), 13, colors.quiet)
                     return@Column
                 }
-                if (to.isEmpty()) Field(name, { name = it.trim() }, "To: u/name or r/community", Modifier.padding(bottom = 12.dp), one = true, enabled = !busy, capitals = false)
-                else Label("To $to", Modifier.padding(bottom = 12.dp), 15, colors.quiet, FontWeight.Bold)
-                Field(title, { title = it.replace('\n', ' ').take(100) }, "Subject", size = 19, weight = FontWeight.Bold, plain = true, enabled = !busy)
-                Divider(Modifier.padding(vertical = 8.dp))
-                Field(text, { text = it }, "Message", Modifier.heightIn(min = 160.dp), size = 16, plain = true, enabled = !busy)
+                if (to.isEmpty()) Entry("To") {
+                    Column {
+                        Field(name, { name = it.trim() }, "u/name", one = true, enabled = !busy, capitals = false)
+                        Label("A username, or r/ and a community for its mods", Modifier.padding(top = 6.dp), 13, colors.quiet)
+                    }
+                } else Label("To $to", size = 15, weight = FontWeight.Bold)
+                Entry("Subject", modifier = Modifier.padding(top = 16.dp)) { Field(title, { title = it.replace('\n', ' ').take(100) }, "", one = true, enabled = !busy) }
+                Entry("Message", modifier = Modifier.padding(top = 16.dp)) { Field(text, { text = it }, "", Modifier.heightIn(min = 140.dp), enabled = !busy) }
             }
         }
     }

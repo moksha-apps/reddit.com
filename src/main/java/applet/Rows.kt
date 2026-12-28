@@ -42,9 +42,9 @@ fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
         is Tiles -> TileRow(app, live, row, 150.dp)
         is Custom -> Line(row.name, "Custom feed", row.icon, Icons.Folder) { app.open(CustomScreen(row.path, row.name)) }
         is Topic -> Line(row.name, "", "", Icons.Tag) { app.open(TopicScreen(row.path, row.name)) }
-        is Heading -> Head(row.title)
-        is Notice -> NoticeRow(app, row)
-        is Message -> MessageRow(app, row)
+        is Heading -> Eyebrow(row.title, Modifier.background(colors.card))
+        is Notice -> NoticeRow(app, live, row)
+        is Message -> MessageRow(app, live, row)
         is Body -> Box(Modifier.fillMaxWidth().background(colors.card).padding(16.dp)) { Prose(row.body, open = app::follow, show = { app.show(it) }) }
         is Trophy -> Line(row.name, row.text, row.icon, Icons.Star, null)
         else -> Unit
@@ -163,30 +163,4 @@ private fun PersonRow(app: App, row: Person) = ListRow({ app.open(ProfileScreen(
     Label("u/${row.name}", size = 15, weight = FontWeight.Bold, lines = 1)
     val words = row.role.ifEmpty { if (row.karma > 0) "${short(row.karma)} karma" else "" }
     if (words.isNotEmpty()) Label(words, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 1)
-}
-
-@Composable
-private fun NoticeRow(app: App, row: Notice) =
-    Row(Modifier.fillMaxWidth().background(if (row.fresh) colors.unread else colors.card).ruled().clickable(role = Role.Button) { app.follow(row.path) }.padding(16.dp).semantics { if (row.fresh) stateDescription = "Unread" }) {
-        Avatar(row.icon, 36.dp, Modifier.padding(end = 12.dp), row.title)
-        Column(Modifier.weight(1f)) {
-            Label(row.title, size = 15, weight = if (row.fresh) FontWeight.Bold else FontWeight.Medium, lines = 3)
-            if (row.text.isNotEmpty()) Label(row.text, Modifier.padding(top = 2.dp), 14, colors.quiet, lines = 3)
-            Label(ago(row.at), Modifier.padding(top = 4.dp), 13, if (row.fresh) colors.danger else colors.quiet, if (row.fresh) FontWeight.Medium else FontWeight.Normal, mono = true)
-        }
-    }
-
-@Composable
-private fun MessageRow(app: App, row: Message) {
-    var open by remember { mutableStateOf(false) }
-    val sent = row.author.equals(app.live?.account?.self?.name, true)
-    val who = if (sent && row.to.isNotEmpty()) "To " + row.to else if (row.author.isEmpty()) "" else "u/" + row.author
-    val whom = if (row.author.isNotEmpty()) "u/${row.author}" else row.sub
-    Column(Modifier.fillMaxWidth().background(if (row.fresh) colors.unread else colors.card).ruled().clickable(role = Role.Button) { if (row.path.isNotEmpty()) app.follow(row.path) else open = !open }.padding(16.dp).semantics { if (row.fresh) stateDescription = "Unread" }) {
-        Label(row.title, size = 16, weight = if (row.fresh) FontWeight.Bold else FontWeight.Bold, lines = 2)
-        Label(listOf(who, row.sub, ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 2.dp, bottom = 6.dp), 13, colors.quiet)
-        if (open || row.path.isEmpty() && row.body.size < 3) Prose(row.body, size = 15, open = app::follow) else Label(glance(row.body), size = 15, lines = 3, height = 21f)
-        // Only a message can be answered with one. A reply to a comment belongs in its thread.
-        if (row.path.isEmpty() && whom.isNotEmpty() && !sent) Pill("Reply", Modifier.padding(top = 8.dp), quiet = true) { app.open(MessageScreen(whom, if (row.title.startsWith("re:", true)) row.title else "re: ${row.title}")) }
-    }
 }

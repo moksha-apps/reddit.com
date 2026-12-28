@@ -24,7 +24,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.node.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
@@ -258,6 +260,8 @@ fun date(at: Long): String = java.text.DateFormat.getDateInstance(java.text.Date
 /** A row of choices of which one is on. The line glides to a new choice, and [fit] shares the width between them. */
 @Composable
 fun <T> Tabs(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifier = Modifier, fit: Boolean = false, choose: (T) -> Unit) {
+    // Large words need more than a share of the width, so then the row scrolls.
+    val even = fit && LocalDensity.current.fontScale < 1.4f
     val places = remember(all) { mutableStateMapOf<Int, Pair<Float, Float>>() }
     val left = remember(all) { Animatable(-1f) }
     val width = remember(all) { Animatable(0f) }
@@ -269,20 +273,22 @@ fun <T> Tabs(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifier = 
         if (left.value < 0f) { left.snapTo(place.first); width.snapTo(place.second); return@LaunchedEffect }
         launch { left.animateTo(place.first, Motion.quick()) }
         launch { width.animateTo(place.second, Motion.quick()) }
-        if (!fit) scroll.animateScrollTo((place.first + place.second / 2 - scroll.viewportSize / 2).toInt().coerceAtLeast(0), Motion.quick())
+        if (!even) scroll.animateScrollTo((place.first + place.second / 2 - scroll.viewportSize / 2).toInt().coerceAtLeast(0), Motion.quick())
     }
     val mark = colors.accent
-    Row(modifier.fillMaxWidth().height(TabsHeight).then(if (fit) Modifier else Modifier.horizontalScroll(scroll)).selectableGroup().padding(horizontal = if (fit) 0.dp else 5.dp).drawBehind {
+    Row(modifier.fillMaxWidth().height(TabsHeight).then(if (even) Modifier else Modifier.horizontalScroll(scroll)).selectableGroup().padding(horizontal = if (even) 0.dp else 5.dp).drawBehind {
         if (left.value >= 0f) { val line = 2.dp.toPx(); drawRect(mark, Offset(left.value, size.height - line), Size(width.value, line)) }
     }) {
         all.forEachIndexed { index, one ->
             val on = index == at
-            Box((if (fit) Modifier.weight(1f) else Modifier).fillMaxHeight().selectable(on, role = Role.Tab) { choose(one) }, Alignment.Center) {
-                Label(name(one), Modifier.padding(horizontal = if (fit) 4.dp else 11.dp).onPlaced { words ->
-                    val spot = words.parentLayoutCoordinates?.parentLayoutCoordinates?.takeIf { it.isAttached } ?: return@onPlaced
-                    val next = spot.localPositionOf(words, Offset.Zero).x to words.size.width.toFloat()
-                    if (places[index] != next) places[index] = next
-                }, 15, if (on) colors.accent else colors.quiet, if (on) FontWeight.Bold else FontWeight.Medium, 1)
+            // The line is as wide as the word, or as the share of the width.
+            fun mark(part: LayoutCoordinates, row: LayoutCoordinates?) {
+                if (row?.isAttached != true) return
+                val next = row.localPositionOf(part, Offset.Zero).x to part.size.width.toFloat()
+                if (places[index] != next) places[index] = next
+            }
+            Box((if (even) Modifier.weight(1f).onPlaced { mark(it, it.parentLayoutCoordinates) } else Modifier).fillMaxHeight().selectable(on, role = Role.Tab) { choose(one) }, Alignment.Center) {
+                Label(name(one), Modifier.padding(horizontal = if (even) 4.dp else 11.dp).then(if (even) Modifier else Modifier.onPlaced { mark(it, it.parentLayoutCoordinates?.parentLayoutCoordinates) }), 15, if (on) colors.accent else colors.quiet, if (on) FontWeight.Bold else FontWeight.Medium, 1)
             }
         }
     }

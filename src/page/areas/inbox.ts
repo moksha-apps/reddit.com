@@ -46,18 +46,35 @@ export const inbox: Area = {
       return { rows, next: following(root) };
     },
 
-    /** Messages and replies as the website's own JSON lists them. */
+    /** Messages and replies as the website's own JSON lists them. An exchange shows its latest message. */
     async messages({ at }, signal): Promise<Result> {
       const answer = await json(String(at), signal);
       if (!Array.isArray(answer.data?.children)) throw new Error("No mail listing");
-      const rows: Row[] = answer.data.children.map(({ kind, data }: any) => ({
-        k: "message", id: data.name, kind, title: plain(data.link_title || data.subject), subject: plain(data.subject), author: data.author ?? "", to: data.dest ?? "", sub: data.subreddit ? `r/${data.subreddit}` : "", at: data.created_utc * 1000, fresh: !!data.new,
-        path: String(data.context ?? "").split("?")[0], body: page(data.body_html), reply: kind === "t1",
-      }));
+      const rows = answer.data.children.map((one: any) => {
+        const latest = said(one).at(-1);
+        return { ...letter(latest), id: one.data.name, thread: one.data.first_message_name || one.data.name, title: plain(one.data.link_title || one.data.subject) };
+      });
       const after = answer.data?.after;
       const url = new URL(String(at), location.origin);
       if (after) url.searchParams.set("after", after);
       return { rows, next: after ? url.pathname + url.search : "" };
     },
+
+    /** Every message of one exchange, oldest first. */
+    async exchange({ id }, signal): Promise<Result> {
+      const mark = /^t4_(\w+)$/.exec(String(id))?.[1];
+      if (!mark) throw new Error("No such exchange");
+      const answer = await json(`/message/messages/${mark}.json`, signal);
+      if (!Array.isArray(answer.data?.children)) throw new Error("No mail listing");
+      return { rows: answer.data.children.flatMap(said).map(letter) };
+    },
   },
 };
+
+/** A message and the answers it carries, oldest first. */
+const said = (one: any): any[] => [one, ...(one.data.replies?.data?.children ?? []).filter((reply: any) => reply?.data?.name)].sort((a, b) => a.data.created_utc - b.data.created_utc);
+
+const letter = ({ kind, data }: any): Row => ({
+  k: "message", id: data.name, kind, thread: data.first_message_name || data.name, title: plain(data.link_title || data.subject), subject: plain(data.subject), author: data.author ?? "", to: data.dest ?? "", sub: data.subreddit ? `r/${data.subreddit}` : "", at: data.created_utc * 1000, fresh: !!data.new,
+  path: String(data.context ?? "").split("?")[0], body: page(data.body_html), reply: kind === "t1",
+});
