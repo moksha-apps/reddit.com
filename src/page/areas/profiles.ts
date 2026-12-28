@@ -1,5 +1,5 @@
 import type { Area, Result, Row } from "../area.ts";
-import { bring, need, Unready } from "../controls.ts";
+import { bring, mine, need, Unready } from "../controls.ts";
 import { deep, has, link, wait } from "../dom.ts";
 import { json, Refused } from "../transport.ts";
 import { unblock } from "./settings.ts";
@@ -10,7 +10,7 @@ export const profiles: Area = {
     async follow({ name, id, value }, signal) {
       // The card leaves its mark out both when nobody is followed and when it does not know, so the account itself is asked.
       const [host, about] = await Promise.all([bring(`/svc/shreddit/user-hover-card/${encodeURIComponent(String(name))}`, signal), json(`/user/${encodeURIComponent(String(name))}/about.json`, signal).catch(() => null)]);
-      const control = await need(() => host.querySelector("follow-button"), signal, 3000).catch(() => { throw new Unready("missing"); });
+      const control = await need(() => mine([...host.querySelectorAll<HTMLElement>("follow-button")], String(id), `u/${name}`), signal, 3000).catch(error => { throw error instanceof Unready && error.reason === "unclear" ? error : new Unready("missing"); });
       const now = about?.data?.subreddit?.user_is_subscriber;
       if (typeof now !== "boolean" || about.data.id && `t2_${about.data.id}` !== id && about.data.subreddit.name !== id) throw new Unready("unclear");
       if (now !== has(control, "is-followed")) { control.toggleAttribute("is-followed", now); await wait(150); }
@@ -28,9 +28,9 @@ export const profiles: Area = {
         return { ...answer, target };
       }
       const host = await bring(`/user/${encodeURIComponent(String(name))}/`, signal, 'shreddit-async-loader[bundlename="user_blocking"]');
-      const control = await need(() => host.querySelector<HTMLElement>("user-blocking"), signal, 3000).catch(() => { throw new Unready("missing"); });
+      const control = await need(() => mine([...host.querySelectorAll<HTMLElement>("user-blocking")], String(id), `u/${name}`), signal, 3000).catch(error => { throw error instanceof Unready && error.reason === "unclear" ? error : new Unready("missing"); });
       const target = await need(() => { const found = deep<HTMLElement>(control, "li div"); return found && customElements.get("user-blocking") ? found : null; }, signal);
-      return { ...answer, target };
+      return { ...answer, target, holds: () => target.isConnected };
     },
   },
 

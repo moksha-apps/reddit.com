@@ -1,5 +1,5 @@
 import type { Ready } from "./area.ts";
-import { all as every, attr, deep, until, unwrap, wait, words } from "./dom.ts";
+import { all as every, attr, deep, inside, until, unwrap, wait, words } from "./dom.ts";
 import { html } from "./transport.ts";
 
 /** Why a control could not be prepared, in a word the applet knows. */
@@ -58,10 +58,50 @@ function choices(): HTMLElement[] {
 }
 
 const shown = (one: HTMLElement) => one.isConnected && one.offsetHeight > 0;
-const inside = (node: Node, outer: Node): boolean => {
-  for (let at: Node | null = node; at; at = at.parentNode ?? (at as ShadowRoot).host ?? null) if (at === outer) return true;
-  return false;
-};
+
+/** The names a thing on Reddit goes by: an ID, the path of a custom feed, or the name of a community or a person. */
+const KINDS = [/^(t\d)_[a-z0-9]+$/, /^\/user\/[\w-]+\/m\/\w+\/?$/, /^r\/[\w-]+$/i, /^u\/[\w-]+$/i];
+const kind = (name: string) => { const at = KINDS.findIndex(one => one.test(name)); return at === 0 ? name.slice(0, 2) : String(at); };
+/** What stands above a thing, or where it came from, is named beside it and is another thing. */
+const OTHER = /parent|cross|source/i;
+
+/** The names of these [kinds] that one element carries, in its attributes and in the fields its own code gave it. */
+function claims(node: Element, kinds: Set<string>): string[] {
+  const own = node as unknown as Record<string, unknown>;
+  const fields = [...Object.keys(node), ...((node.constructor as { elementProperties?: Map<string, unknown> }).elementProperties?.keys() ?? [])];
+  const said = [...[...node.attributes].map(one => [one.name, one.value] as const), ...fields.map(name => [String(name), own[String(name)]] as const)];
+  return said.flatMap(([name, value]) => typeof value === "string" && !OTHER.test(name) && kinds.has(kind(value)) ? [value.replace(/\/$/, "").toLowerCase()] : []);
+}
+
+/**
+ * Whether [part] belongs to what goes by these [ids]. The closest element around it that names anything of the same
+ * kind decides, and everything it names has to be that. Null when nothing around it names anything.
+ */
+function owned(part: Element, ids: string[]): boolean | null {
+  const wanted = new Set(ids.map(id => id.replace(/\/$/, "").toLowerCase()));
+  const kinds = new Set(ids.map(kind));
+  kinds.delete("-1");
+  for (let at: Node | null = part; at; at = at.parentNode ?? (at as ShadowRoot).host ?? null) {
+    if (!(at instanceof Element)) continue;
+    if (at.id === HOST || at.localName === "shreddit-app" || at === document.body) return null;
+    const said = claims(at, kinds);
+    if (said.length) return said.every(one => wanted.has(one));
+  }
+  return null;
+}
+/** A part that names nothing belongs to nobody known. */
+export const names = (part: Element, ...ids: string[]) => owned(part, ids) === true;
+
+/**
+ * The control for these [ids] in a part that Reddit was asked for by exactly that name. It is the one that names them,
+ * or the only one there when it names nothing. One that names something else is never taken.
+ */
+export function mine<T extends Element>(found: T[], ...ids: string[]): T | null {
+  if (!found.length) return null;
+  const own = found.find(one => names(one, ...ids)) ?? (found.length === 1 && owned(found[0]!, ids) === null ? found[0]! : null);
+  if (!own) throw new Unready("unclear");
+  return own;
+}
 
 /** What the last opener showed, and the parts of the page it came from. */
 let last: { shows: HTMLElement[]; homes: Element[] } = { shows: [], homes: [] };
@@ -99,8 +139,8 @@ async function open(opener: HTMLElement, press: () => void, all: () => HTMLEleme
   };
   const watch = new MutationObserver(left);
   for (const part of homes) for (const root of [part, part.shadowRoot]) if (root) watch.observe(root, { childList: true, subtree: true });
-  const named = attr(opener, "aria-controls");
-  const owns = (one: HTMLElement) => moved.has(one) || homes.some(part => inside(one, part)) || !!named && !!one.closest(`#${CSS.escape(named)}`);
+  // An opener that names its popup means that one and no other in the same part.
+  const owns = (one: HTMLElement) => { const panel = popup(opener); return moved.has(one) || (panel ? inside(one, panel) : homes.some(part => inside(one, part))); };
   // Some pages always show a menu. It was there before, so it is not the answer.
   const old = new Set(all());
   const opened = () => {
@@ -120,16 +160,39 @@ async function open(opener: HTMLElement, press: () => void, all: () => HTMLEleme
   throw new Unready("mixed");
 }
 
-/** The one question [opener] asks. */
-export async function question(opener: HTMLElement, press: () => void, signal: AbortSignal, times = 1, ms = 8000): Promise<HTMLElement> {
-  const asked = (await open(opener, press, cards, signal, times, ms))();
-  if (asked.length !== 1) throw new Unready("mixed");
-  return asked[0]!;
+/** The popup that [opener] names as its own, when it is there. */
+function popup(opener: HTMLElement): Element | null {
+  const named = attr(opener, "aria-controls");
+  return named ? (opener.getRootNode() as Document | ShadowRoot).getElementById(named) ?? document.getElementById(named) : null;
 }
 
-/** Opens a menu and finds one of its items by its words. */
-export async function choose(trigger: () => HTMLElement | null, label: RegExp, signal: AbortSignal): Promise<HTMLElement> {
+/** Whether the open menu can only be [opener]'s: no other opener stands in the same part, or this one says that it is the open one. */
+function sole(opener: HTMLElement, items: HTMLElement[]): boolean {
+  const own = home(opener);
+  if (!own || own === opener || popup(opener)) return true;
+  const rivals = every<HTMLElement>(own, "[aria-haspopup], [aria-expanded]").concat(own.shadowRoot ? every<HTMLElement>(own.shadowRoot, "[aria-haspopup], [aria-expanded]") : [])
+    .filter(one => one !== opener && !items.some(item => inside(one, item)));
+  return !rivals.length || attr(opener, "aria-expanded") === "true" && !rivals.some(one => attr(one, "aria-expanded") === "true");
+}
+
+/** The one question [opener] asks, and whether it is still the only one open. */
+export async function question(opener: HTMLElement, press: () => void, signal: AbortSignal, times = 1, ms = 8000): Promise<{ card: HTMLElement; holds: () => boolean }> {
+  const asked = await open(opener, press, cards, signal, times, ms);
+  const [card, more] = asked();
+  if (!card || more) throw new Unready("mixed");
+  return { card, holds: () => sure(() => { const now = asked(); return now.length === 1 && now[0] === card; }) };
+}
+
+/** A look at the page right before a press. When it cannot be made, the press is not made either. */
+function sure(look: () => boolean): boolean { try { return look(); } catch { return false; } }
+
+/**
+ * Opens the menu of what goes by these [ids] and finds one of its items by its words. An opener that does not name
+ * them opens nothing. The item [holds] while the opener, its menu and the item are still the same.
+ */
+export async function choose(trigger: () => HTMLElement | null, label: RegExp, ids: string[], signal: AbortSignal): Promise<{ item: HTMLElement; holds: () => boolean }> {
   const button = await need(trigger, signal);
+  if (!names(button, ...ids)) throw new Unready("unclear");
   // The button is drawn a moment before it listens.
   const items = await open(button, () => button.click(), choices, signal, 5, 1200);
   const fits = () => items().filter(item => label.test(words(item)));
@@ -138,8 +201,11 @@ export async function choose(trigger: () => HTMLElement | null, label: RegExp, s
   const found = fits().filter((item, _, every) => !every.some(other => other !== item && inside(item, other)));
   if (found.length !== 1) throw new Unready("mixed");
   const item = found[0]!;
+  if (button.hasAttribute("aria-expanded")) await until(() => attr(button, "aria-expanded") === "true", signal, 600);
+  const holds = () => sure(() => { const now = items(); return button.isConnected && names(button, ...ids) && now.includes(item) && sole(button, now); });
+  if (!holds()) throw new Unready("mixed");
   // Some items listen on the element inside them.
-  return item.localName === "li" ? item.querySelector<HTMLElement>("div") ?? item : item;
+  return { item: item.localName === "li" ? item.querySelector<HTMLElement>("div") ?? item : item, holds };
 }
 
 /** Whether a control says "true" or "false" in the attribute [name]. Anything else is not an answer, and stops the press. */
@@ -157,11 +223,11 @@ export const flip = (control: HTMLElement, name: string, value: boolean): Pick<R
  * An item that turns something on or off, for the wish [value]. A menu words its item by what a press will do, so
  * "Remove from saved" means saved now. Words that say neither are never guessed.
  */
-export function toggle(item: HTMLElement, value: unknown): Pick<Ready, "target" | "holds"> {
+export function toggle({ item, holds }: { item: HTMLElement; holds: () => boolean }, value: unknown): Pick<Ready, "target" | "holds"> {
   const said = words(item);
   const undoes = /^(remove|un|stop|turn off|disable|don.t)|\bnot\b/i.test(said);
   if (typeof value !== "boolean" || !undoes && !/^(add|save|hide|follow|favorite|mark|mute|turn on|enable|get|receive|send|start)/i.test(said)) throw new Unready("unclear");
-  return undoes === value ? { target: null } : { target: item, holds: () => item.isConnected && words(item) === said };
+  return undoes === value ? { target: null } : { target: item, holds: () => holds() && words(item) === said };
 }
 
 /** Waits for Reddit's comment editor to open and gives its text field and its Send button. */
@@ -208,14 +274,16 @@ export async function empty(field: HTMLElement) {
   throw new Unready("slow");
 }
 
-/** Opens one of Reddit's own questions and gives the button that answers it. */
-export async function confirm(address: string, tag: string, ask: (modal: HTMLElement & Record<string, any>) => void, button: (all: HTMLElement[]) => HTMLElement | undefined, signal: AbortSignal): Promise<HTMLElement> {
+/** Opens one of Reddit's own questions and gives the button that answers it, once the question [shows] what it is about. */
+export async function confirm(address: string, tag: string, ask: (modal: HTMLElement & Record<string, any>) => void, shows: (modal: HTMLElement, card: HTMLElement) => boolean, button: (all: HTMLElement[]) => HTMLElement | undefined, signal: AbortSignal): Promise<{ target: HTMLElement; holds: () => boolean }> {
   const host = await bring(address, signal);
   const modal = await need(() => {
     const found = host.querySelector<HTMLElement>(tag);
     return found && customElements.get(tag) && found.shadowRoot?.childElementCount ? found : null;
   }, signal);
   await wait(200);
-  const card = await question(modal, () => ask(modal), signal);
-  return need(() => button([...card.querySelectorAll<HTMLElement>("button")]), signal);
+  const { card, holds } = await question(modal, () => ask(modal), signal);
+  const target = await need(() => button([...card.querySelectorAll<HTMLElement>("button")]), signal);
+  if (!shows(modal, card)) throw new Unready("unclear");
+  return { target, holds: () => holds() && inside(target, card) && shows(modal, card) };
 }

@@ -85,6 +85,9 @@ const outdated = (ask: Ask) => { const last = recent.get(same(ask)); return !!la
 
 interface Press { target: string; submissionId: string; attemptId: string; key: string; text?: string }
 
+/** Whether everything else on the form still stands as wanted. What cannot be read does not. */
+function sound({ ready }: Prepared): boolean { try { return ready.holds?.() !== false; } catch { return false; } }
+
 /** Presses the prepared control once. The attempt is noted right before the press and at no other time. */
 export const press: Command<Press> = (_, args) => {
   const prepared = current;
@@ -110,7 +113,12 @@ export const press: Command<Press> = (_, args) => {
     ],
     guard: (element: Element | null, completed: number) => {
       if (current !== prepared || element !== (completed < typed ? field : target)) return false;
-      if (completed === last && prepared.ready.holds?.() === false) return false;
+      if (completed === last && !sound(prepared)) {
+        // Nothing was pressed, and the applet hears so. The person can do it on Reddit's page.
+        note(args, false);
+        prepared.feed.set({ phase: "handed" });
+        return false;
+      }
       if (completed === last) active = { target: args.target, submissionId: args.submissionId, attemptId: args.attemptId, startedAt: Date.now(), prepared };
       return true;
     },

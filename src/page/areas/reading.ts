@@ -1,6 +1,6 @@
 import type { Area, Ask, Read, Ready, Result, Row, Stage } from "../area.ts";
-import { bring, choose, confirm, editor, need, toggle, told, Unready } from "../controls.ts";
-import { attr, deep, has, link, number, pause, time, until, unwrap, wait, within, words } from "../dom.ts";
+import { bring, choose, confirm, editor, names, need, toggle, told, Unready } from "../controls.ts";
+import { all, attr, deep, has, inside, link, number, pause, time, until, unwrap, wait, within, words } from "../dom.ts";
 import { following, post, posts } from "../posts.ts";
 import { rich } from "../rich.ts";
 import { html, publicHtml } from "../transport.ts";
@@ -74,10 +74,10 @@ const body = (root: Document): ParentNode => {
 const POST = /^t3_[a-z0-9]+$/;
 const COMMENT = /^t1_[a-z0-9]+$/;
 
-/** The card Reddit's own feeds show for one post. */
 /** A part of the page that shows one post or comment, and the elements in it that carry its ID. */
 interface Part { id: string; host: HTMLElement; own: HTMLElement[] }
 
+/** The card Reddit's own feeds show for one post. */
 async function card(ask: Ask, signal: AbortSignal): Promise<Part & { node: HTMLElement }> {
   const id = String(ask.id);
   if (!POST.test(id)) throw new Unready("missing");
@@ -98,17 +98,12 @@ async function said(ask: Ask, signal: AbortSignal): Promise<Part> {
   return { id, host, own };
 }
 
-/** The button that opens the menu of exactly this post or comment. */
+/** The button that opens the menu of exactly this post or comment. A crosspost can hold the menu of another one. */
 function opener({ id, own }: Part, selector: string): HTMLElement | null {
-  for (const one of own) {
-    const button = within<HTMLElement>(one, selector);
-    if (!button) continue;
-    const menu = button.closest("[post-id], [comment-id], [thingid]") ?? (button.getRootNode() as ShadowRoot).host;
-    const names = ["comment-id", "thingid", "post-id"].map(name => attr(menu, name)).filter(name => name.startsWith(id.slice(0, 3)));
-    if (names.some(name => name !== id)) throw new Unready("mixed");
-    return button;
-  }
-  return null;
+  const found = own.flatMap(one => [...one.shadowRoot ? all<HTMLElement>(one.shadowRoot, selector) : [], ...all<HTMLElement>(one, selector)]);
+  const mine = found.find(button => names(button, id));
+  if (found.length && !mine) throw new Unready("unclear");
+  return mine ?? null;
 }
 
 /** The arrow to press for a wish of 1, -1 or 0. Pressing a lit arrow takes the vote back. */
@@ -129,7 +124,7 @@ async function arrow(root: () => ParentNode | null | undefined, wish: unknown, s
 const item = (part: (ask: Ask, signal: AbortSignal) => Promise<Part>, trigger: string, label: RegExp, operation: string): Stage =>
   async (ask, signal): Promise<Ready> => {
     const found = await part(ask, signal);
-    const entry = await choose(() => opener(found, trigger), label, signal);
+    const entry = await choose(() => opener(found, trigger), label, [found.id], signal);
     return { ...toggle(entry, ask.value), answers: [operation], names: found.id };
   };
 const POST_MENU = "shreddit-post-overflow-menu button";
@@ -140,8 +135,8 @@ async function deletion(ask: Ask, signal: AbortSignal, kind: "post" | "comment")
   const id = String(ask.id);
   if (!(kind === "post" ? POST : COMMENT).test(id)) throw new Unready("missing");
   const part = `${kind}-deletion-modal`;
-  const target = await confirm(`/svc/shreddit/${part}`, `shreddit-${part}`, modal => modal[kind === "post" ? "openModalForPost" : "openModalForComment"](id), all => all.find(button => button.id === "deleteBtn"), signal);
-  return { target, answers: [kind === "post" ? "DeletePost" : "DeleteComment"], names: id };
+  const ready = await confirm(`/svc/shreddit/${part}`, `shreddit-${part}`, modal => modal[kind === "post" ? "openModalForPost" : "openModalForComment"](id), modal => names(modal, id), all => all.find(button => button.id === "deleteBtn"), signal);
+  return { ...ready, answers: [kind === "post" ? "DeletePost" : "DeleteComment"], names: id };
 }
 
 /** The new comment in Reddit's reply, when it stands under what was answered. */
@@ -227,7 +222,8 @@ export const reading: Area = {
       const menu = await need(() => found.node.querySelector<HTMLElement>("shreddit-post-overflow-menu"), signal);
       menu.setAttribute("is-recommended-post", "");
       menu.setAttribute("recommendation-source", String(ask.source));
-      return { target: await choose(() => opener(found, POST_MENU), /fewer/i, signal), answers: ["UpdateRecommendationPreferences"], names: String(ask.sub) };
+      const { item: target, holds } = await choose(() => opener(found, POST_MENU), /fewer/i, [found.id], signal);
+      return { target, holds, answers: ["UpdateRecommendationPreferences"], names: String(ask.sub) };
     },
     followPost: item(card, POST_MENU, /follow/i, "UpdatePostFollowState"),
     repliesPost: item(card, POST_MENU, /reply notifications/i, "UpdatePostSendRepliesState"),
@@ -262,9 +258,14 @@ export const reading: Area = {
     },
     async editComment(ask, signal) {
       const found = await said(ask, signal);
-      const { id } = found;
-      (await choose(() => opener(found, COMMENT_MENU), /^edit comment/i, signal)).click();
-      return { ...await editor(found.host, signal), answers: ["UpdateComment", "/edit-comment", "/svc/shreddit/comment"], names: id };
+      const { id, host } = found;
+      (await choose(() => opener(found, COMMENT_MENU), /^edit comment/i, [id], signal)).item.click();
+      const form = await editor(host, signal);
+      // The part that was brought here holds this one comment, and the form that opened in it can only be for that one.
+      const holds = () => [form.field, form.target].every(one => inside(one, host)) &&
+        found.own.some(one => one.isConnected) && ["thingid", "comment-id"].every(name => all(host, `[${name}]`).every(one => attr(one, name) === id));
+      if (!holds()) throw new Unready("unclear");
+      return { ...form, holds, answers: ["UpdateComment", "/edit-comment", "/svc/shreddit/comment"], names: id };
     },
   },
 

@@ -68,6 +68,12 @@ export function all<T extends Element = HTMLElement>(root: ParentNode, selector:
   return found;
 }
 
+/** Whether [node] stands in [outer], also through shadow roots. */
+export function inside(node: Node, outer: Node): boolean {
+  for (let at: Node | null = node; at; at = at.parentNode ?? (at as ShadowRoot).host ?? null) if (at === outer) return true;
+  return false;
+}
+
 /** Reddit wraps parts it draws late in a template. This puts their content in place. */
 export function unwrap(root: ParentNode) {
   for (let pass = 0; pass < 5; pass++) {

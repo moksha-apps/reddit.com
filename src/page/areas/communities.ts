@@ -1,6 +1,6 @@
 import type { Area, Ask, Result, Row } from "../area.ts";
-import { bring, choose, confirm, need, question, toggle, told, Unready } from "../controls.ts";
-import { attr, all, deep, has, link, number, wait, unwrap, words } from "../dom.ts";
+import { bring, choose, confirm, mine, names, need, question, toggle, told, Unready } from "../controls.ts";
+import { attr, all, deep, has, inside, link, number, wait, unwrap, words } from "../dom.ts";
 import { rich } from "../rich.ts";
 import { html, json, Refused } from "../transport.ts";
 
@@ -26,6 +26,10 @@ const header = (ask: Ask, signal: AbortSignal) => bring(`/r/${name(ask.name)}/`,
 /** The reader's custom feeds, as the website lists them when a community or a person is to be put into one. */
 const FOLDERS = "/svc/shreddit/custom-feed-add-modal?subredditId=";
 const folder = (path: unknown) => { if (!/^\/user\/[\w-]+\/m\/\w+\/$/.test(String(path))) throw new Unready("missing"); return String(path); };
+/** Both names of a community. Its header can carry either. */
+const both = (ask: Ask) => [String(ask.id), `r/${name(ask.name)}`];
+/** The button of the menu with this [tag] in a community's header. */
+const button = (host: HTMLElement, tag: string) => () => deep<HTMLElement>(deep(host, tag)?.shadowRoot ?? document.createElement("i"), "button");
 const LEVELS: Record<string, RegExp> = { FREQUENT: /^all new posts/i, LOW: /^popular posts/i, OFF: /^off/i };
 
 export const communities: Area = {
@@ -33,33 +37,35 @@ export const communities: Area = {
     async join(ask, signal) {
       // The page can be an old copy for a while after a change, and its button would then do the opposite.
       const [host, about] = await Promise.all([header(ask, signal), json(`/r/${name(ask.name)}/about.json`, signal).catch(() => null)]);
-      const control = await need(() => { const found = deep(host, "shreddit-join-button"); return found?.shadowRoot?.querySelector("button") ? found : null; }, signal);
+      const control = await need(() => { const found = mine(all<HTMLElement>(host, "shreddit-join-button"), ...both(ask)); return found?.shadowRoot?.querySelector("button") ? found : null; }, signal);
       const joined = about?.data?.user_is_subscriber;
       if (typeof joined !== "boolean") throw new Unready("unclear");
       if (joined !== has(control, "subscribed")) { control.toggleAttribute("subscribed", joined); await wait(150); }
-      return { holds: () => has(control, "subscribed") === joined, target: joined === ask.value ? null : control.shadowRoot!.querySelector<HTMLElement>("button"), answers: ["UpdateSubredditSubscriptions"], names: String(ask.id) };
+      return { holds: () => has(control, "subscribed") === joined && mine([control], ...both(ask)) === control, target: joined === ask.value ? null : control.shadowRoot!.querySelector<HTMLElement>("button"), answers: ["UpdateSubredditSubscriptions"], names: String(ask.id) };
     },
     async favorite(ask, signal) {
       const host = await header(ask, signal);
-      const found = await choose(() => deep(deep(host, "shreddit-subreddit-overflow-control")?.shadowRoot ?? document.createElement("i"), "button"), /favorite/i, signal);
+      const found = await choose(button(host, "shreddit-subreddit-overflow-control"), /favorite/i, both(ask), signal);
       return { ...toggle(found, ask.value), answers: ["UpdateSubredditFavoriteState"], names: String(ask.id) };
     },
     async mute(ask, signal) {
       const answers = ["UpdateSubredditMuteSettings", "DeleteSubredditMuteSettings"];
       if (ask.value) {
         const modal = { subredditId: ask.id, prefixedName: `r/${ask.name}` };
-        const target = await confirm("/svc/shreddit/subreddit-mute-modal", "shreddit-subreddit-mute-modal", open => open.openModal(modal), all => all.find(button => /^yes/i.test(words(button))), signal);
-        return { target, answers, names: String(ask.id) };
+        // The question says which community it is about, in its words or in its own fields.
+        const shows = (open: HTMLElement, card: HTMLElement) => { const said = words(card).match(/\br\/[\w-]+/gi) ?? []; return said.length ? said.every(one => one.toLowerCase() === modal.prefixedName.toLowerCase()) : names(open, ...both(ask)); };
+        const ready = await confirm("/svc/shreddit/subreddit-mute-modal", "shreddit-subreddit-mute-modal", open => open.openModal(modal), shows, all => all.find(button => /^yes/i.test(words(button))), signal);
+        return { ...ready, answers, names: String(ask.id) };
       }
       const host = await header(ask, signal);
-      const found = await choose(() => deep(deep(host, "shreddit-subreddit-overflow-control")?.shadowRoot ?? document.createElement("i"), "button"), /mute/i, signal);
+      const found = await choose(button(host, "shreddit-subreddit-overflow-control"), /mute/i, both(ask), signal);
       return { ...toggle(found, false), answers, names: String(ask.id) };
     },
     async level(ask, signal) {
       const host = await header(ask, signal);
-      const found = await choose(() => deep(deep(host, "shreddit-notification-frequency-control")?.shadowRoot ?? document.createElement("i"), "button"), LEVELS[String(ask.value)] ?? /^$/, signal);
-      const said = words(found);
-      return { target: found, holds: () => found.isConnected && words(found) === said, answers: ["UpdateSubredditMuteAndNotificationLevelSettings"], names: String(ask.id) };
+      const { item, holds } = await choose(button(host, "shreddit-notification-frequency-control"), LEVELS[String(ask.value)] ?? /^$/, both(ask), signal);
+      const said = words(item);
+      return { target: item, holds: () => holds() && words(item) === said, answers: ["UpdateSubredditMuteAndNotificationLevelSettings"], names: String(ask.id) };
     },
     /** Puts a community or a person into a custom feed, or takes them out. */
     async folder(ask, signal) {
@@ -96,10 +102,11 @@ export const communities: Area = {
     async deleteFolder(ask, signal) {
       const path = folder(ask.id);
       const host = await bring(path, signal, 'faceplate-loader[name^="CustomFeed"]', "custom-feed-header");
-      const press = await choose(() => deep(host, 'button[aria-haspopup="true"]'), /^delete/i, signal);
-      const card = await question(press, () => press.click(), signal);
+      const opener = await need(() => deep<HTMLElement>(host, 'button[aria-haspopup="true"]'), signal);
+      const { item } = await choose(() => opener, /^delete/i, [path], signal);
+      const { card, holds } = await question(item, () => item.click(), signal);
       const target = await need(() => all<HTMLElement>(card, "button").find(one => /^(yes, )?delete/i.test(words(one))), signal);
-      return { target, answers: ["CustomFeedDelete"], names: path };
+      return { target, holds: () => holds() && inside(target, card) && opener.isConnected && names(opener, path), answers: ["CustomFeedDelete"], names: path };
     },
   },
 

@@ -44,6 +44,8 @@ class Held(val id: String) {
     var touched by mutableStateOf(false)
     var waiting by mutableIntStateOf(0)
     internal var at = 0L
+    /** Its address on Reddit, for what only Reddit's own page can do. */
+    internal var path = ""
 }
 
 /** What the reader has with a community or a person. */
@@ -75,16 +77,17 @@ class Marks(private val app: App, private val live: Live) {
         fun fresh(one: Tie) = one.waiting == 0 && now - one.at > 30_000
         for (row in rows) when (row) {
             is Post -> of(row.id).let {
+                it.path = row.path
                 // Only the owner's Hidden list establishes membership. Post.hidden refers to the score.
                 if (hiddenPosts && (!it.hideChanged || fresh(it))) it.hidden = true
                 it.warned(row.nsfw, row.spoiler, fresh(it))
                 row.cross?.let { first -> of(first.id).let { one -> one.warned(first.nsfw, first.spoiler, fresh(one)) } }
                 if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.flair = null; it.touched = false }
             }
-            is Remark -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false; it.edited = null } }
-            is Said -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score } }
+            is Remark -> of(row.id).let { it.path = row.path; if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false; it.edited = null } }
+            is Said -> of(row.id).let { it.path = row.path; if (fresh(it)) { it.vote = row.vote; it.score = row.score } }
             // Search does not say how the reader voted, and shows warnings only as icons, so what is already known stays.
-            is Found -> of(row.id).let { it.warned(row.nsfw, row.spoiler, fresh(it)); if (fresh(it)) it.score = row.score }
+            is Found -> of(row.id).let { it.path = row.path; it.warned(row.nsfw, row.spoiler, fresh(it)); if (fresh(it)) it.score = row.score }
             is About -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite; it.muted = row.muted; it.level = row.level } }
             // A list that does not say whether the reader is a member changes nothing here. The switch itself asks Reddit first.
             is Community -> community(row.name).let { if (fresh(it) && row.joined != null) { it.joined = row.joined; it.favorite = row.favorite } }
@@ -121,12 +124,19 @@ class Marks(private val app: App, private val live: Live) {
 
     private fun <T : Any> post(one: Held, kind: String, from: T, to: T, word: String, sub: String = "", done: (Outcome) -> Unit = {}, show: (T) -> Unit): Unit = app.member(word) {
         live.actions.wish("$kind ${one.id}", from, to, { one.waiting += if (it) 1 else -1; one.at = System.currentTimeMillis() }, show,
-            { live.actions.turn(ask(kind, one.id, it, "sub" to sub)) }, done) { ended, last -> settle(ended, word, { post(one, kind, last, to, word, sub, done, show) }) { show(last) } }
+            { live.actions.turn(ask(kind, one.id, it, "sub" to sub)) }, done) { ended, last -> settle(ended, word, one.path, { post(one, kind, last, to, word, sub, done, show) }) { show(last) } }
     }
 
-    /** Puts back what was shown. Only a write Reddit surely refused is offered again. */
-    private fun settle(ended: Ended, word: String, again: (() -> Unit)? = null, back: () -> Unit) {
-        if (ended.outcome == Outcome.FAILED) {
+    /**
+     * Puts back what was shown. Only a write Reddit surely refused is offered again. When it was not certain that a
+     * control belongs to this very thing, it was not pressed, and Reddit's own page at [path] is offered instead.
+     */
+    private fun settle(ended: Ended, word: String, path: String = "", again: (() -> Unit)? = null, back: () -> Unit) {
+        if (ended.message == Actions.UNREAD && path.isNotEmpty()) {
+            back()
+            app.tell("Couldn’t $word from here. Nothing was changed.", "Open on Reddit") { app.reveal(path, "Reddit") }
+        }
+        else if (ended.outcome == Outcome.FAILED) {
             back()
             val text = ended.message.ifEmpty { if (word == "vote") "Reddit didn’t take that vote. Put back as it was." else "Couldn’t $word. Nothing was changed." }
             if (again == null) app.tell(text) else app.tell(text, "Try again", run = again)
@@ -166,7 +176,7 @@ class Marks(private val app: App, private val live: Live) {
     /** Asks Reddit to suggest less from this community. It keeps no state that could be shown. */
     fun fewer(post: Post) = app.member("change your suggestions") {
         live.actions.wish("fewerPost ${post.id}", false, true, {}, {}, { live.actions.turn(ask("fewerPost", post.id, it, "sub" to post.subId, "source" to post.suggested)) },
-            { if (it.stands) app.tell("Reddit was asked to show fewer posts like this") }) { ended, _ -> settle(ended, "change your suggestions") {} }
+            { if (it.stands) app.tell("Reddit was asked to show fewer posts like this") }) { ended, _ -> settle(ended, "change your suggestions", post.path) {} }
     }
     fun adult(id: String) = of(id).let { one -> warn(one, "adultPost", one.nsfw) { one.nsfw = it } }
     fun spoiler(id: String) = of(id).let { one -> warn(one, "spoilerPost", one.spoiler) { one.spoiler = it } }
@@ -190,7 +200,7 @@ class Marks(private val app: App, private val live: Live) {
 
     private fun <T : Any> tie(tie: Tie, kind: String, id: String, from: T, to: T, word: String, done: (Outcome) -> Unit = {}, show: (T) -> Unit) = app.member(word) {
         live.actions.wish("$kind ${tie.name}", from, to, { tie.waiting += if (it) 1 else -1; tie.at = System.currentTimeMillis() }, show,
-            { live.actions.turn(ask(kind, id, it, "name" to tie.name)) }, done) { ended, last -> settle(ended, word) { show(last) } }
+            { live.actions.turn(ask(kind, id, it, "name" to tie.name)) }, done) { ended, last -> settle(ended, word, if (kind == "follow" || kind == "block") "/user/${tie.name}/" else "/r/${tie.name}/") { show(last) } }
     }
 
     fun join(name: String, id: String) {
@@ -262,7 +272,7 @@ class Marks(private val app: App, private val live: Live) {
         live.actions.go {
             val ended = live.actions.press("send", JSONObject().put("kind", "deleteFolder").put("id", path))
             if (ended.outcome == Outcome.DONE) { app.tell("Deleted"); live.mine.remove(path); live.mine.stale(); if (app.visits.top.key == "custom:$path") app.leave() }
-            else settle(ended, "delete this") {}
+            else settle(ended, "delete this", path) {}
         }
     }
 
@@ -279,7 +289,7 @@ class Marks(private val app: App, private val live: Live) {
                 // The counts stay unknown until Reddit tells them.
                 else if (ended.outcome == Outcome.DONE) one.poll = poll.copy(options = poll.options.map { it.copy(id = "", chosen = it.id == option.id, votes = -1) })
                 if (ended.outcome == Outcome.DONE || ended.outcome == Outcome.SEEN && now != null) return@go
-                if (now != null) app.tell("You already voted here, or the poll is over") else settle(ended, "vote") {}
+                if (now != null) app.tell("You already voted here, or the poll is over") else settle(ended, "vote", post.path) {}
             } finally { one.voting = false }
         }
     }
@@ -297,7 +307,7 @@ class Marks(private val app: App, private val live: Live) {
             live.desk.left()
             one.waiting--
             one.at = System.currentTimeMillis()
-            if (!ended.outcome.stands) settle(ended, "change the flair") { one.flair = before }
+            if (!ended.outcome.stands) settle(ended, "change the flair", post.path) { one.flair = before }
         }
     }
 
@@ -313,7 +323,7 @@ class Marks(private val app: App, private val live: Live) {
                 if ((app.visits.top as? ThreadScreen)?.id == id) { app.leave(); app.choose(Tab.ME) }
                 app.tell(if (id.startsWith("t3_")) "Post deleted" else "Comment deleted")
             }
-            else settle(ended, "delete this") {}
+            else settle(ended, "delete this", one.path) {}
         }
     }
 

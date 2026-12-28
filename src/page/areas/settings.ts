@@ -19,7 +19,7 @@ async function place(page: string, mark: string, signal: AbortSignal): Promise<H
 /** The question a row opens. */
 async function asked(row: HTMLElement, signal: AbortSignal): Promise<HTMLElement> {
   const button = await need(() => row.matches("button") ? row : within<HTMLElement>(row, "button"), signal);
-  return question(button, () => button.click(), signal, 5, 1200);
+  return (await question(button, () => button.click(), signal, 5, 1200)).card;
 }
 
 /** The Save button after one account is taken off the list of blocked accounts. */

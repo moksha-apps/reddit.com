@@ -140,8 +140,9 @@ class Actions(private val session: Session, private val account: Account, privat
                                     val outcome = sent.outcome
                                     ended = Ended(outcome)
                                     // Reddit's own reply counts, even when its page moved before the host could confirm.
-                                    val said = if (outcome == Outcome.FAILED && !watch.answer.isCompleted) null else withTimeoutOrNull(if (outcome == Outcome.DONE) 1_500 else 6_000) { watch.answer.await() }
+                                    val said = withTimeoutOrNull(when (outcome) { Outcome.FAILED -> 300; Outcome.DONE -> 1_500; else -> 6_000 }) { watch.answer.await() }
                                     val result = when {
+                                        said?.optString("phase") == "handed" -> Ended(Outcome.FAILED, UNREAD)
                                         said != null -> Ended(if (said.optBoolean("accepted")) Outcome.DONE else Outcome.FAILED, said.optString("message"), said.optString("result"))
                                         outcome == Outcome.UNSURE && kind == "post" -> made(before)?.let { Ended(Outcome.DONE, result = it) } ?: Ended(outcome)
                                         else -> Ended(outcome)
@@ -188,7 +189,7 @@ class Actions(private val session: Session, private val account: Account, privat
             val value = JSONObject(json).optJSONObject("value") ?: return json
             when (value.optString("phase")) {
                 "ready", "already", "failed" -> ready.complete(value)
-                "answered" -> { answer.complete(value); ready.complete(value) }
+                "answered", "handed" -> { answer.complete(value); ready.complete(value) }
             }
             return json
         }

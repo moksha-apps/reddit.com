@@ -1,11 +1,12 @@
 import type { Command } from "@moksha/page";
 import type { Area, Result, Row } from "../area.ts";
-import { choose, empty, need, Unready } from "../controls.ts";
-import { all, attr, deep, has, until, wait, words, within } from "../dom.ts";
+import { choose, empty, names, need, Unready } from "../controls.ts";
+import { all, attr, deep, has, inside, until, wait, words, within } from "../dom.ts";
 import { note } from "../record.ts";
 import { html } from "../transport.ts";
 
 const FLAIRS = "r-post-flairs-modal";
+const POST = /^t3_[a-z0-9]+$/;
 
 interface Tags { flair: string; adult: boolean; spoiler: boolean; affiliate: boolean }
 const SWITCHES = [["isNsfw", "adult"], ["isSpoiler", "spoiler"], ["isBrandAffiliate", "affiliate"]] as const;
@@ -107,11 +108,8 @@ export const attach: Command<{ files: string[]; video?: boolean; target: string;
 /** The words of a flair without its picture codes, such as ":logo:", unless it has nothing else. */
 const plain = (text: string) => text.replace(/:[\w-]+:/g, " ").replace(/\s+/g, " ").trim() || text;
 
-/** Stops when what opened names another post. */
-function belongs(opened: Element, id: string) {
-  const named = attr(opened, "post-id") || attr(opened, "thing-id");
-  if (named && named !== id || document.querySelectorAll(opened.localName).length !== 1) throw new Unready("mixed");
-}
+/** Whether what opened is the only one of its kind and names the post [id]. */
+const belongs = (opened: Element, id: string) => opened.isConnected && document.querySelectorAll(opened.localName).length === 1 && names(opened, id);
 
 export const writing: Area = {
   stages: {
@@ -178,11 +176,13 @@ export const writing: Area = {
     },
 
     /** Another flair for a post, or none, on the page of that post. */
-    async flair({ id, value }, signal) {
-      await need(() => document.querySelector(`shreddit-post[id="${CSS.escape(String(id))}"]`), signal, 12_000);
-      (await choose(() => deep(document, `shreddit-post-overflow-menu[post-id="${CSS.escape(String(id))}"] button`), /^(add|edit|change) post flair/i, signal)).click();
+    async flair(ask, signal) {
+      const [id, value] = [String(ask.id), ask.value];
+      if (!POST.test(id)) throw new Unready("missing");
+      await need(() => document.querySelector(`shreddit-post[id="${id}"]`), signal, 12_000);
+      (await choose(() => deep(document, `shreddit-post-overflow-menu[post-id="${id}"] button`), /^(add|edit|change) post flair/i, [id], signal)).item.click();
       const modal = await need(() => document.querySelector("shreddit-update-post-flair-modal"), signal, 12_000);
-      belongs(modal, String(id));
+      if (!belongs(modal, id)) throw new Unready("unclear");
       const find = () => modal.querySelector<HTMLElement>(`faceplate-radio-input[value="${CSS.escape(String(value) || "remove-flair")}"]`);
       const choice = await need(find, signal);
       const chosen = () => {
@@ -194,21 +194,21 @@ export const writing: Area = {
       if (!chosen()) choice.click();
       await need(chosen, signal);
       const target = await need(() => within<HTMLElement>(modal, 'button[slot="primaryButton"]:not([disabled])'), signal);
-      return { target, answers: ["UpdatePostFlair", "ClearPostFlair"], names: String(id), holds: chosen };
+      return { target, answers: ["UpdatePostFlair", "ClearPostFlair"], names: id, holds: () => belongs(modal, id) && chosen() };
     },
 
     /** New words for a post, on the page of that post. Its phone layout keeps the menu beside the post and not in it. */
     async editPost(ask, signal) {
       const id = String(ask.id);
-      if (!/^t3_[a-z0-9]+$/.test(id)) throw new Unready("missing");
+      if (!POST.test(id)) throw new Unready("missing");
       await need(() => document.querySelector(`shreddit-post[id="${id}"]`), signal, 12_000);
-      (await choose(() => deep(document, `shreddit-post-overflow-menu[post-id="${id}"] button`), /^edit post/i, signal)).click();
+      (await choose(() => deep(document, `shreddit-post-overflow-menu[post-id="${id}"] button`), /^edit post/i, [id], signal)).item.click();
       const form = await need(() => document.querySelector("edit-post-form"), signal, 12_000);
-      belongs(form, id);
+      if (!belongs(form, id)) throw new Unready("unclear");
       const field = await need(() => { const found = deep<HTMLElement>(form, "[contenteditable]"); return found?.offsetHeight ? found : null; }, signal, 12_000);
       const target = await need(() => deep<HTMLElement>(form, '[slot="submit-button"]'), signal);
       await wait(300);
-      return { target, field, answers: ["/edit-post"], names: id };
+      return { target, field, answers: ["/edit-post"], names: id, holds: () => belongs(form, id) && inside(field, form) && inside(target, form) };
     },
   },
 

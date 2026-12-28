@@ -176,6 +176,7 @@ class EditScreen(private val id: String, private val sub: String, private val li
                 val ended = if (!whole) live.actions.press("send", JSONObject().put("kind", "editComment").put("id", id).put("sub", sub), words)
                     else if (live.desk.open(path)) live.actions.press("post", JSONObject().put("kind", "editPost").put("id", id), words) else Ended(Outcome.FAILED)
                 if (whole) live.desk.left()
+                if (ended.message == Actions.UNREAD) app.tell("Couldn’t save this from here. Your words are kept.", "Edit on Reddit") { app.reveal(link, "Edit") }
                 if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@go }
                 live.drafts.remove(key)
                 live.marks.of(id).let { it.edited = words; it.at = System.currentTimeMillis() }
