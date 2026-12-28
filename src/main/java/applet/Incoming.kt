@@ -34,8 +34,7 @@ fun Incoming(app: App, live: Live) {
             }
             for (profile in app.profiles.ready) if (profile != app.profiles.current) {
                 SheetRow("Switch to " + app.profiles.name(profile), Icons.Person) {
-                    app.context.intent.data = android.net.Uri.parse(Site.ORIGIN + link)
-                    app.profiles.select(app, profile)
+                    app.profiles.select(app, profile, link)
                 }
             }
             SheetRow("Cancel", Icons.Close) { app.hide() }

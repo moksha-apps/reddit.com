@@ -2,6 +2,7 @@ package applet
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
 import androidx.compose.runtime.*
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.sdk.Session
@@ -51,7 +52,7 @@ class Profiles(private val context: Context) {
     fun name(id: String) = face(id)?.let { "u/" + it.name } ?: label(id)
     fun drafts(id: String) = context.getSharedPreferences("local.$id", Context.MODE_PRIVATE).all.keys.count { ".draft." in it }
 
-    /** The account that was left for this one, said once. */
+    /** The account that was left for this one, said once. It is forgotten when this one turns out to be signed out. */
     fun left() = prefs.getString("left", null)?.takeIf { it in order }.also { prefs.edit().remove("left").apply() }
     /** A new slot whose sign-in page the reader saw, and where nobody has been proven since. Only the reader removes it. */
     fun unfinished(id: String) = prefs.getBoolean("unfinished.$id", false)
@@ -115,7 +116,7 @@ class Profiles(private val context: Context) {
 
     val pending get() = prefs.getStringSet("pending", emptySet()).orEmpty().isNotEmpty()
 
-    fun select(app: App, id: String) = change(app) { edit, order ->
+    fun select(app: App, id: String, link: String? = null) = change(app, link) { edit, order ->
         if (id != current) edit.putString("left", current)
         id.takeIf { it in order }
     }
@@ -162,7 +163,7 @@ class Profiles(private val context: Context) {
     }
 
     /** Lets pending writes end, settles a sign-in that is left, stores what [plan] changes and opens the slot it names. Without a name nothing is stored. */
-    private fun change(app: App, plan: (SharedPreferences.Editor, MutableList<String>) -> String?) {
+    private fun change(app: App, link: String? = null, plan: (SharedPreferences.Editor, MutableList<String>) -> String?) {
         if (switching) return
         app.hide()
         switching = true
@@ -192,6 +193,8 @@ class Profiles(private val context: Context) {
                 if (!saved) { app.tell("Couldn’t save the account choice."); return@launch }
                 app.end()
                 live?.session?.close()
+                // A link goes along only with the change it was chosen for.
+                link?.let { app.context.intent.data = Uri.parse(Site.ORIGIN + it) }
                 app.context.recreate()
             } finally { switching = false }
         }

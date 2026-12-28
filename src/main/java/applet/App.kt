@@ -149,7 +149,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
                 bars.show()
                 if (phase == Phase.SIGN_IN) {
                     // Only a page that offers to sign in says so. One that is still being drawn says nothing.
-                    if (out) profiles.lapse()
+                    if (out) { profiles.lapse(); profiles.left() }
                     if (profiles.attempt?.shown == false) signIn()
                 }
                 if (phase == Phase.READY) {
