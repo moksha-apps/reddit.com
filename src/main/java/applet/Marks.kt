@@ -156,7 +156,7 @@ class Marks(private val app: App, private val live: Live) {
         val tie = person(name)
         val to = !tie.blocked
         fun go() = tie(tie, "block", id, tie.blocked, to, if (to) "block u/$name" else "unblock u/$name", { if (it == Outcome.DONE) app.tell(if (to) "u/$name is blocked" else "u/$name is no longer blocked") }) { tie.blocked = it }
-        if (to) app.ask("Block u/$name?", "They won’t be able to see your posts or comments, and you won’t see theirs.", "Block") { go() } else go()
+        if (to) app.ask("Block u/$name?", "You won’t see each other’s posts and comments. They aren’t told.", "Block", danger = true) { go() } else go()
     }
 
     /** What went into a custom feed or out of it since the start. Reddit never says that a person is in one. */

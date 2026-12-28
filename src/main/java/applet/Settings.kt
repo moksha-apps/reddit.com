@@ -27,7 +27,7 @@ class SettingsScreen : Screen {
         Column(Modifier.weight(1f).verticalScroll(scroll).navigationBarsPadding().padding(bottom = BarHeight + 16.dp)) {
             val look = app.appearance
             Head("This app")
-            Line("Theme", look.look.label, glyph = Icons.Sun) { app.show { LookSheet(app) } }
+            Line("Theme", look.look.label, glyph = Icons.Theme) { app.show { LookSheet(app) } }
             Line("Moksha Settings", "Browser and diagnostics", glyph = Icons.Settings) { MokshaSettings.show(app.context) }
             Line("How posts look", look.density.label, glyph = Icons.Card) { app.show { DensitySheet(app) } }
             Line("Text size", look.textSize.label, glyph = Icons.Text) {
@@ -38,8 +38,11 @@ class SettingsScreen : Screen {
             }
             Toggle("Tap to load media", "Skip post previews until you choose to load them", look.tapMedia) { look.tapMedia = it }
             Toggle("Play videos by themselves", "Without sound, while they are in view", look.autoplay) { look.autoplay = it }
-            Toggle("Post and comment swipes", "Swipe left to upvote. Swipe right to " + if (look.swipeSave) "save or unsave." else "reply.", look.swipes) { look.swipes = it }
-            if (look.swipes) Toggle("Swipe right to save", "Turn off to reply instead", look.swipeSave) { look.swipeSave = it }
+            Toggle("Swipe a post to vote or save", "Comments too. With this on, swiping no longer changes the feed.", look.swipes) { look.swipes = it }
+            if (look.swipes) {
+                Line("Swipe right", look.swipeRight.label) { app.show { SheetTitle("Swipe right"); for (one in Swipe.entries) SheetChoice(one.label, one == look.swipeRight, one.glyph) { look.swipeRight = one; app.hide() } } }
+                Line("Swipe left", look.swipeLeft.label) { app.show { SheetTitle("Swipe left"); for (one in Swipe.entries) SheetChoice(one.label, one == look.swipeLeft, one.glyph) { look.swipeLeft = one; app.hide() } } }
+            }
             Toggle("Cover adult pictures", "Tap one to see it", look.blur) { look.blur = it }
             Head("Reading")
             val feeds = if (live.account.phase == Phase.GUEST) listOf(Feed.POPULAR, Feed.NEWS) else Feed.entries
@@ -195,7 +198,7 @@ class SettingsPage(private val page: Page) : Screen {
         TopBar(app, page.label) { Tap(Icons.Globe, "Open on Reddit", tint = colors.quiet) { app.reveal(address, "Reddit settings") } }
         Divider()
         LazyColumn(Modifier.weight(1f), state, PaddingValues(bottom = BarHeight + 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (phase == "failed") item { Blank("Couldn’t load your settings", "Check the connection, then try again.", action = "Try again") { live.scope.launch { read(live) } } }
+            if (phase == "failed") item { Failure("Your settings didn’t load", "Check the connection, then try again.") { live.scope.launch { read(live) } } }
             else if (phase != "loaded") item { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { Ring() } }
             else {
                 for ((title, items) in ITEMS[page].orEmpty()) {

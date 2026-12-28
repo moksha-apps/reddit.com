@@ -1,6 +1,8 @@
 package applet
 
+import androidx.compose.animation.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -11,16 +13,25 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-enum class Order(val label: String) { CONFIDENCE("Best"), TOP("Top"), NEW("New"), CONTROVERSIAL("Controversial"), OLD("Old"), QA("Q&A"), LIVE("Live") }
+enum class Order(val label: String, val detail: String = "") {
+    CONFIDENCE("Best"), TOP("Top"), NEW("New"), CONTROVERSIAL("Controversial"), OLD("Old"), QA("Q&A", "Replies from the author first"), LIVE("Live", "New comments appear as they’re written")
+}
 
 /** A post with its conversation. [comment] shows only one comment and what is under it. */
 class ThreadScreen(val id: String, sub: String = "", private val comment: String = "", start: Post? = null) : Screen {
@@ -47,6 +58,8 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private var job: Job? = null
     private val branches = mutableSetOf<Job>()
     private val state = LazyListState()
+    /** What the reader wrote here since the thread was read. */
+    private val own = mutableStateMapOf<String, Unit>()
 
     private val parents by derivedStateOf { rows.filterIsInstance<Remark>().associateBy { it.id } }
     private class Shown(val row: Branch, val under: Int)
@@ -144,12 +157,21 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
 
     override fun close(app: App) { job?.cancel(); drop() }
 
+    override val steady get() = search
+    override fun back(app: App): Boolean {
+        if (!search) return false
+        search = false
+        query = ""
+        return true
+    }
+
     /** Puts what the reader just wrote under what it answers. */
     fun added(remark: Remark) {
         val at = rows.indexOfFirst { it.id == remark.parent }
         val depth = if (at < 0) 0 else rows[at].depth + 1
         if (rows.any { it.id == remark.id }) return
         rows.add(at + 1, remark.copy(depth = depth))
+        own[remark.id] = Unit
         post = post?.let { it.copy(comments = it.comments + 1) }
         folded.remove(remark.parent)
     }
@@ -185,7 +207,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             }
         }
         val scope = rememberCoroutineScope()
-        val pull = remember { Pull(scope) { load(live, true).join() } }
+        val pull = rememberPull { load(live, true).join() }
         val reels = remember { Reels() }
         reels.Watch(app, state)
         val top = topInset()
@@ -194,12 +216,17 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                 CompositionLocalProvider(LocalReels provides reels) {
                     LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         val post = post
-                        if (missing) item { Blank("This post isn’t here", "It may have been deleted, or it is in a community you can’t see.") }
+                        if (missing) item { Blank("This post isn’t here", "It may have been deleted, or it is in a community you can’t see.", art = Art.STRATA, action = "Go back") { app.back() } }
                         else if (post == null && !failed) item { Bones(count = 1) }
-                        post?.let { item("post", "post") { Wide { Head(app, live, it) } } }
-                        if (post != null) item("sort", "sort") { Wide { Order(app, live, post) } }
-                        items(shown, { it.row.id }, { it.row.javaClass }) { one ->
-                            Wide {
+                        if (search) item("found") {
+                            Wide { if (query.isNotBlank()) Eyebrow(counted(shown.size.toLong(), "comment")) else Label("Type a word to find it in the comments that are loaded.", Modifier.padding(16.dp), 15, colors.quiet) }
+                        } else {
+                            if (comment.isNotEmpty()) item("single") { Wide { Banner("You’re looking at one thread.", glyph = Icons.Comment, action = "All comments") { app.open(ThreadScreen(id, sub, start = this@ThreadScreen.post)) } } }
+                            post?.let { item("post", "post") { Wide { Head(app, live, it) } } }
+                            if (post != null) item("sort", "sort") { Wide { Order(app, live, post) } }
+                        }
+                        if (!search || query.isNotBlank()) items(shown, { it.row.id }, { it.row.javaClass }) { one ->
+                            Box(Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.press()).widthIn(max = 720.dp).fillMaxWidth()) {
                                 when (val row = one.row) {
                                     is Remark -> Comment(app, live, row, one.under)
                                     is More -> Link(row, if (taking[row.id] == true) "Loading…" else if (row.count > 0) "${row.count} more ${if (row.count == 1) "reply" else "replies"}" else "More replies") { take(app, live, row) }
@@ -207,75 +234,97 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                                 }
                             }
                         }
-                        if (post != null || failed) item("foot", "foot") {
+                        if ((post != null || failed) && !(search && query.isBlank())) item("foot", "foot") {
                             when {
-                                failed -> Blank("Couldn’t load the comments", "Check the connection, then try again.", action = "Try again") { load(live) }
+                                failed -> Failure("The comments didn’t load", "Check your connection, then try again.", open = if (address.isEmpty()) null else ({ app.reveal(address, "Reddit") })) { load(live) }
                                 !loaded -> Bones(count = 4, pictures = false)
-                                shown.isEmpty() && (authorOnly || query.isNotBlank()) -> Blank("No matching comments", "Search covers loaded comments. Clear the filters to load more.", action = "Clear filters") { authorOnly = false; query = ""; search = false }
-                                rows.isEmpty() -> Blank("No comments yet", if (closed) "" else "Be the first to say something.")
+                                shown.isEmpty() && (authorOnly || query.isNotBlank()) -> Blank("No comments match", "Only comments that are already loaded are searched.", art = Art.STRATA, action = "Show all comments") { authorOnly = false; query = ""; search = false }
+                                rows.isEmpty() -> Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 26.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+                                    Label("No comments yet", size = 17, weight = FontWeight.Bold)
+                                    if (!closed) Label("Say the first thing.", size = 15, color = colors.quiet)
+                                }
                             }
                         }
                     }
                 }
                 PullRing(pull, top)
                 val many by remember { derivedStateOf { shown.count { it.row.depth == 0 && it.row is Remark } > 1 } }
-                // It must not cover the choice of order.
-                val clear by remember { derivedStateOf { state.layoutInfo.run { visibleItemsInfo.none { it.key == "sort" && it.offset + it.size > viewportEndOffset - afterContentPadding * 5 / 4 } } } }
-                if (many && clear && live.data.read("jump") != "false") Box(Modifier.align(Alignment.BottomEnd).padding(12.dp).shadow(4.dp, CircleShape).background(colors.card, CircleShape)) {
-                    Tap(Icons.NextRoot, "Next comment", tint = colors.strong) { scope.launch { next() } }
+                val past by remember { derivedStateOf { state.firstVisibleItemIndex > 0 } }
+                val touch = LocalHapticFeedback.current
+                androidx.compose.animation.AnimatedVisibility(many && past && !search && live.data.read("jump") != "false", Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                    fadeIn(Motion.quick()) + scaleIn(Motion.quick(), .85f), fadeOut(Motion.press()) + scaleOut(Motion.press(), .85f)) {
+                    Box(Modifier.size(52.dp).clip(colors.button).background(Brush.verticalGradient(0f to colors.gold[0], .48f to colors.gold[1], 1f to colors.gold[2])).border(1.dp, colors.goldEdge, colors.button)
+                        .combinedClickable(role = Role.Button, onClickLabel = "Next top comment", onLongClickLabel = "Previous top comment", onLongClick = { touch.performHapticFeedback(HapticFeedbackType.LongPress); scope.launch { next(-1) } }) { scope.launch { next(1) } }
+                        .semantics { contentDescription = "Next top comment" }, Alignment.Center) { Icon(Icons.Down, colors.onChip) }
                 }
             }
-            Bar(app)
+            if (!search) Bar(app, live)
         }
-        Column(Modifier.background(colors.page)) {
-            TopBar(app, post?.subName.orEmpty()) {
-                Tap(Icons.Search, "Search comments") {
-                    search = !search
-                    if (!search) query = ""
-                    scope.launch { if (post != null) state.scrollToItem(1) }
+        AnimatedContent(search, transitionSpec = { Motion.swap() }, label = "bar") { on ->
+            if (on) Row(Modifier.fillMaxWidth().background(colors.bar).ruled().statusBarsPadding().height(BarHeight).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tap(Icons.Back, "Close search") { back(app) }
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                Field(query, { query = it }, "Search comments", Modifier.weight(1f).focusRequester(focus), one = true, glyph = Icons.Search) {
+                    if (query.isNotEmpty()) Tap(Icons.Close, "Clear", tint = colors.quiet, size = 18.dp) { query = "" }
                 }
-                Tap(Icons.Dots, "Discussion options") { app.show {
-                    SheetTitle("Discussion")
-                    SheetRow(if (authorOnly) "Show all authors" else "Post author only", Icons.Person) {
-                        authorOnly = !authorOnly
-                        app.hide()
-                        scope.launch { if (post != null) state.scrollToItem(1) }
-                    }
-                    SheetRow("Fold all threads", Icons.Down) {
-                        query = ""; search = false; authorOnly = false
-                        rows.filterIsInstance<Remark>().filter { it.depth == 0 }.forEach { folded[it.id] = true }
-                        app.hide()
-                    }
-                    SheetRow("Expand all threads", Icons.Up) { folded.clear(); app.hide() }
-                    SheetRow("Reload comments") { app.hide(); load(live, true) }
-                    if (address.isNotEmpty()) SheetRow("Open on Reddit", Icons.Globe) { app.reveal(address, "Reddit") }
-                } }
+            } else Row(Modifier.fillMaxWidth().background(colors.bar).ruled().statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tap(Icons.Back, "Back") { app.back() }
+                val post = post
+                if (comment.isNotEmpty() || post == null) Label(if (comment.isNotEmpty()) "Single thread" else "Post", Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, colors.text, FontWeight.Bold, 1)
+                else Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = if (post.personal) "Open profile" else "Open community") { app.open(if (post.personal) ProfileScreen(post.author) else CommunityScreen(post.sub)) }, verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(post.icon, 26.dp, Modifier.padding(end = 9.dp), if (post.personal) post.author else post.sub, square = !post.personal)
+                    Label(post.subName, size = 16, weight = FontWeight.Bold, lines = 1)
+                }
+                if (post != null && !post.personal) Tap(Icons.Search, "Search in community") { app.open(SearchScreen("", post.sub)) }
             }
-            Divider()
         }
+    }
+
+    private fun options(app: App, live: Live) = app.show {
+        val post = post
+        SheetRow("Fold all replies", Icons.Minus) {
+            authorOnly = false
+            rows.filterIsInstance<Remark>().filter { it.depth == 0 }.forEach { folded[it.id] = true }
+            app.hide()
+        }
+        if (folded.any { it.value }) SheetRow("Open all replies", Icons.Plus) { folded.keys.toList().forEach { folded[it] = false }; app.hide() }
+        if (post != null && !post.gone) SheetRow(if (authorOnly) "Show everyone’s comments" else "Show only u/${post.author}’s comments", Icons.Person) { authorOnly = !authorOnly; app.hide() }
+        val held = live.marks.of(id)
+        SheetRow(if (held.followed) "Stop following new comments" else "Follow new comments", if (held.followed) Icons.BellOff else Icons.Bell) { app.hide(); live.marks.follow(id, sub) }
+        SheetRow("Reload comments", Icons.Reload) { app.hide(); load(live, true) }
+        if (address.isNotEmpty()) SheetRow("Open original page", Icons.Globe) { app.reveal(address, "Reddit") }
     }
 
     @Composable
     private fun Wide(content: @Composable () -> Unit) = Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { content() }
 
-    /** Moves to the next comment that answers the post itself. */
-    private suspend fun next() {
-        val before = if (post == null) 0 else 2
-        val inset = state.layoutInfo.beforeContentPadding
+    /** Moves to the next comment that answers the post itself, or back to the one before. */
+    private suspend fun next(way: Int) {
+        val before = (if (post == null) 0 else 2) + if (comment.isEmpty()) 0 else 1
         // The first row under the bar is where the reader is now.
-        val now = state.layoutInfo.visibleItemsInfo.firstOrNull { it.offset + it.size > 4 }?.index ?: 0
-        val at = shown.withIndex().firstOrNull { (index, one) -> index + before > now && one.row.depth == 0 }?.index ?: return
-        if (inset >= 0) state.animateScrollToItem(at + before)
+        val now = state.layoutInfo.visibleItemsInfo.firstOrNull { it.offset + it.size > 4 }
+        val index = now?.index ?: 0
+        val tops = shown.indices.filter { shown[it].row.depth == 0 }.map { it + before }
+        val at = if (way > 0) tops.firstOrNull { it > index } else tops.lastOrNull { it < index || it == index && (now?.offset ?: 0) < -4 }
+        if (at != null) state.animateScrollToItem(at) else if (way < 0) state.animateScrollToItem(before - 1)
+    }
+
+    /** Folds a comment. One that starts above the screen comes into view, so the reader sees what closed. */
+    private fun fold(app: App, id: String) {
+        folded[id] = true
+        val at = shown.indexOfFirst { it.row.id == id } + (if (post == null) 0 else 2) + if (comment.isEmpty()) 0 else 1
+        if (at <= state.firstVisibleItemIndex) app.scope.launch { state.animateScrollToItem(at) }
     }
 
     @Composable
     private fun Head(app: App, live: Live, post: Post) {
         val held = live.marks.of(id)
         val covered = app.covers(post, held)
-        Column(Modifier.fillMaxWidth().background(colors.card).padding(top = 8.dp, bottom = 4.dp)) {
+        Column(Modifier.fillMaxWidth().background(colors.card).ruled().padding(top = 4.dp)) {
             PostHead(app, live, post, "", { app.show { PostSheet(app, live, post) } }, detail = true)
-            Flags(post, held, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            androidx.compose.foundation.text.BasicText(post.title, Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp).semantics { heading() }, style = style(23, colors.text, FontWeight.SemiBold, height = 30f))
+            androidx.compose.foundation.text.BasicText(post.title, Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 8.dp).semantics { heading() }, style = style(21, colors.text, FontWeight.Bold, height = 28f))
+            Flags(post, held, Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp))
             if (post.removed.isNotEmpty()) Label(post.removed, Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), 15, colors.danger)
             MediaBox(app, post, held, Modifier.padding(horizontal = 16.dp))
             val edited = held.edited
@@ -289,116 +338,143 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             if (!covered) post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
             if (!covered) post.cross?.let { CrossBox(app, it, Modifier.padding(horizontal = 16.dp)) }
             if (post.ratio > 0) Label("${(post.ratio * 100).toInt()}% upvoted", Modifier.padding(start = 16.dp, top = 8.dp), 13, colors.quiet)
-            PostBar(app, live, post) { app.scope.launch { state.animateScrollToItem(1) } }
+            PostBar(app, live, post) { if (!closed && !post.locked && !post.archived && post.comments == 0L) answer(app) else app.scope.launch { state.animateScrollToItem(if (comment.isEmpty()) 1 else 2) } }
         }
     }
 
     @Composable
     private fun Order(app: App, live: Live, post: Post) = Column {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(counted(post.comments, "comment"), Modifier.weight(1f).semantics { heading() }, 15, colors.text, FontWeight.Bold)
-            if (comment.isEmpty()) Chip((order ?: applet.Order.CONFIDENCE).label, glyph = Icons.Sort, more = true) {
-                app.show { SheetTitle("Sort comments by"); for (one in applet.Order.entries) SheetChoice(one.label, one == (order ?: applet.Order.CONFIDENCE)) { app.hide(); if (order != one) { order = one; rows.clear(); loaded = false; load(live) } } }
-            }
+        Row(Modifier.fillMaxWidth().background(colors.unread).ruled().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val now = order ?: applet.Order.CONFIDENCE
+            if (comment.isEmpty()) Chip(now.label, glyph = Icons.Sort, more = true) {
+                app.show { SheetTitle("Sort comments"); for (one in applet.Order.entries) SheetChoice(one.label, one == now, detail = one.detail) { app.hide(); if (order != one) { order = one; rows.clear(); loaded = false; load(live) } } }
+            } else Label(counted(post.comments, "comment"), size = 15, weight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Tap(Icons.Search, "Search comments", tint = colors.quiet) { authorOnly = false; search = true }
+            Tap(Icons.Dots, "Thread options", tint = colors.quiet) { options(app, live) }
         }
-        if (search) Field(query, { query = it }, "Search loaded comments", Modifier.fillMaxWidth().padding(horizontal = 16.dp), one = true) {
-            Tap(Icons.Close, "Close search") { query = ""; search = false }
-        }
-        if (authorOnly || query.isNotBlank()) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label("${shown.size} " + (if (shown.size == 1) "match" else "matches") + if (authorOnly) " · Post author" else "", Modifier.weight(1f), 14)
-            Pill("Clear filters", quiet = true) { authorOnly = false; query = ""; search = false }
-        }
-        if (order == applet.Order.LIVE) Label("Checks for new comments every 30 seconds near the top.", Modifier.padding(16.dp), 14, colors.quiet)
-        if (comment.isNotEmpty()) Row(Modifier.fillMaxWidth().background(colors.unread).clickable(role = Role.Button) { app.open(ThreadScreen(id, sub, start = this@ThreadScreen.post)) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label("You’re seeing one conversation", Modifier.weight(1f), 14); Label("View all comments", size = 14, color = colors.strong, weight = FontWeight.Bold)
+        if (authorOnly) Banner("Only u/${post.author}’s comments", glyph = Icons.Person, action = "Show all") { authorOnly = false }
+        if (order == applet.Order.LIVE) Row(Modifier.fillMaxWidth().background(colors.unread).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.size(9.dp).background(colors.danger, CircleShape))
+            Label("Live · checks for new comments near the top", Modifier.padding(start = 8.dp), 14, weight = FontWeight.Bold)
         }
     }
 
-    private val Branch.inset get() = 16 + depth.coerceAtMost(6) * 12
+    private val Branch.level get() = depth.coerceAtMost(6)
+    private val Branch.inset get() = 16 + level * 16
 
     @Composable
     private fun Modifier.rails(row: Branch): Modifier {
-        val line = colors.line
-        return drawBehind { repeat(row.depth.coerceAtMost(6)) { drawRect(line, Offset((16 + it * 12).dp.toPx(), 0f), Size(1.5.dp.toPx(), size.height)) } }
+        val line = colors.edge
+        val top = colors.line
+        return drawBehind {
+            if (row.depth == 0) drawRect(top, Offset.Zero, Size(size.width, 1.dp.toPx()))
+            repeat(row.level) { drawRect(line, Offset((16 + it * 16).dp.toPx(), 0f), Size(1.dp.toPx(), size.height)) }
+        }
     }
 
     @Composable
     private fun Link(row: Branch, text: String, act: () -> Unit) =
-        Row(Modifier.fillMaxWidth().background(colors.card).rails(row).clickable(role = Role.Button, onClick = act).padding(start = row.inset.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Down, colors.strong, Modifier.padding(end = 8.dp), 16.dp)
-            Label(text, size = 14, color = colors.strong, weight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth().background(colors.card).rails(row).clickable(role = Role.Button, onClick = act).padding(start = (row.inset + if (row.depth > 0) 2 else 0).dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Down, colors.accent, Modifier.padding(end = 6.dp), 16.dp)
+            Label(text, size = 14, color = colors.accent, weight = FontWeight.Bold)
         }
+
+    private fun answer(app: App) { post?.let { app.member("comment") { app.open(ReplyScreen(id, id, it.path, sub, it.title)) } } }
 
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun Comment(app: App, live: Live, row: Remark, under: Int) {
         val held = live.marks.of(row.id)
-        val shut = folded[row.id] == true && query.isBlank() && !authorOnly
+        val flat = search || authorOnly
+        val shut = folded[row.id] == true && !flat
         val gone = row.gone || held.gone
-        val menu = { app.show { RemarkSheet(app, live, row, sub, id) } }
-        val fold = { if (shut) folded[row.id] = false else folded[row.id] = true }
-        val reply = { if (gone || row.locked || post?.locked == true || post?.archived == true) app.tell("Replies are closed") else app.member("reply") { app.open(ReplyScreen(row.id, id, row.path, sub, glance(row.body), row.author)) } }
-        Column(Modifier.fillMaxWidth()) {
-            if (row.depth > 0 && (authorOnly || query.isNotBlank() || row.parent !in parents)) {
-                Line("View conversation", glyph = Icons.Reply) { app.follow(row.path) }
-            }
-            if (row.depth == 0) Spacer(Modifier.height(8.dp))
-            Swipes(app, { live.marks.vote(row.id, sub, 1) }, reply, { live.marks.save(row.id, sub) }) {
-                Box {
-                Column(Modifier.fillMaxWidth().background(if (comment.isNotEmpty() && row.id.removePrefix("t1_") == comment.removePrefix("t1_")) colors.unread else colors.card).rails(row)
-                    .combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "More options", onLongClick = menu, onClick = fold).semantics { stateDescription = if (shut) "Collapsed" else "Expanded" }.padding(start = row.inset.dp)) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(top = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(if (gone) "" else row.avatar, 24.dp, Modifier.padding(end = 8.dp).clip(CircleShape).clickable(enabled = !gone, onClickLabel = "Open profile") { app.open(ProfileScreen(row.author)) }, if (gone) "" else row.author)
-                        Label(if (gone) "[deleted]" else row.author, Modifier.weight(1f, false), 13, if (row.author == live.account.self?.name) colors.accent else colors.text, FontWeight.SemiBold, 1)
-                        if (row.op) Mini("OP", colors.down, colors.page)
-                        if (row.mod) Mini("Mod", colors.strong, colors.onStrong)
-                        if (row.admin) Mini("Admin", colors.danger, colors.page)
+        val still = row.locked || post?.locked == true || post?.archived == true
+        val touch = LocalHapticFeedback.current
+        val menu = { touch.performHapticFeedback(HapticFeedbackType.LongPress); app.show { RemarkSheet(app, live, row, sub, id, shut) { if (shut) folded[row.id] = false else fold(app, row.id) } } }
+        val turn = { if (shut) folded[row.id] = false else fold(app, row.id) }
+        val reply = { if (gone || still) app.tell("Replies are closed") else app.member("reply") { app.open(ReplyScreen(row.id, id, row.path, sub, glance(row.body), row.author)) } }
+        val lit = row.id in own || comment.isNotEmpty() && row.id.removePrefix("t1_") == comment.removePrefix("t1_")
+        val start = if (flat) 16 else row.inset + if (row.depth > 0) 2 else 0
+        Swipes(app, { swipe -> when (swipe) {
+            Swipe.UPVOTE -> live.marks.vote(row.id, sub, 1)
+            Swipe.DOWNVOTE -> live.marks.vote(row.id, sub, -1)
+            Swipe.SAVE -> live.marks.save(row.id, sub)
+            Swipe.REPLY -> reply()
+            Swipe.OFF -> Unit
+        } }) {
+            Box {
+                Column(Modifier.fillMaxWidth().background(if (lit) colors.unread else colors.card).then(if (flat) Modifier.ruled() else Modifier.rails(row)).padding(top = 8.dp)) {
+                    Row(Modifier.fillMaxWidth().combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClickLabel = if (shut) "Open thread" else "Fold thread", onLongClickLabel = "Comment options", onLongClick = menu, onClick = { if (flat) app.follow(row.path) else turn() })
+                        .semantics { if (!flat) stateDescription = if (shut) "Folded" else "Open" }.padding(start = start.dp, end = 16.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (gone) Icon(Icons.PersonOff, colors.quiet, Modifier.padding(end = 7.dp), 20.dp)
+                        else Avatar(row.avatar, 24.dp, Modifier.padding(end = 7.dp).clip(CircleShape).clickable(onClickLabel = "Open profile") { app.open(ProfileScreen(row.author)) }, row.author)
+                        Label(if (gone) "[deleted]" else row.author, Modifier.weight(1f, false), 14, if (gone) colors.quiet else if (row.author == live.account.self?.name) colors.accent else colors.text, FontWeight.Bold, 1)
+                        if (row.op) Mini("OP", colors.down)
+                        if (row.mod) Mini("MOD", colors.accent)
+                        if (row.admin) Mini("Admin", colors.danger)
+                        if (row.flair.isNotEmpty() && !gone) Label(row.flair, Modifier.padding(start = 6.dp).weight(1f, false).background(colors.field, RoundedCornerShape(2.dp)).padding(horizontal = 6.dp, vertical = 2.dp), 12, weight = FontWeight.Medium, lines = 1)
                         if (row.pinned) Icon(Icons.Pin, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Pinned")
                         if (row.locked) Icon(Icons.Lock, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Locked")
-                        Label(" · ${ago(row.at)}" + (if (row.edited || held.edited != null) " · edited" else "") + if (shut && under > 0) " · $under hidden" else "", size = 13, color = colors.quiet, lines = 1)
-                        // A folded comment keeps its first words, so one that Reddit folds itself is not a mystery.
-                        if (shut && !gone) Label(" · " + glance(row.body).take(120).replace('\n', ' '), Modifier.weight(1f), 13, colors.quiet, lines = 1)
+                        Label("· ${ago(row.at)}" + if (row.edited || held.edited != null) " · edited" else "", Modifier.padding(start = 6.dp), 13, colors.quiet, lines = 1)
                     }
-                    if (!shut) {
-                        if (row.flair.isNotEmpty()) Label(row.flair, Modifier.padding(bottom = 4.dp, end = 16.dp), 12, colors.quiet, lines = 1)
-                        when {
-                            held.gone -> Label("You deleted this comment", Modifier.padding(bottom = 12.dp), 15, colors.quiet)
-                            held.edited != null -> Prose(remember(held.edited) { paragraphs(held.edited.orEmpty()) }, Modifier.padding(end = 16.dp), 15, open = app::follow, show = { app.show(it) })
-                            else -> Prose(row.body, Modifier.padding(end = 16.dp, bottom = if (gone) 12.dp else 0.dp), 15, open = app::follow, show = { app.show(it) })
-                        }
-                        if (row.cut) Pill("Read the rest on Reddit", quiet = true) { app.reveal(row.path, "Reddit") }
-                        if (!gone) Row(Modifier.fillMaxWidth().padding(end = 4.dp), Arrangement.End, Alignment.CenterVertically) {
-                            if (held.waiting > 0) Spacer(Modifier.size(6.dp).background(colors.quiet, CircleShape).semantics { contentDescription = "Waiting for Reddit" })
-                            Tap(Icons.Dots, "More options", tint = colors.quiet, size = 20.dp, action = menu)
-                            if (!row.locked && post?.locked != true && post?.archived != true) Tap(Icons.Reply, "Reply", tint = colors.quiet, size = 20.dp, action = reply)
-                            Votes(held, row.hidden, { live.marks.vote(row.id, sub, it) })
+                    // A folded comment keeps its first words, so one that Reddit folds itself is not a mystery.
+                    AnimatedVisibility(shut, enter = Motion.unfold(), exit = Motion.fold()) {
+                        val first = if (gone) "" else glance(row.body).replace('\n', ' ').let { if (it.length > 90) it.take(90).trimEnd() + "…" else it }
+                        val low = row.folded && !row.mod && held.score < -5
+                        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open thread", onClick = turn).padding(start = (start + if (row.depth > 0) 31 else 31).dp, end = 16.dp, bottom = 10.dp)) {
+                            Label(listOfNotNull(if (first.isEmpty()) null else "“$first”", if (under > 0) "$under ${if (under == 1) "reply" else "replies"} folded" else null).joinToString(" · ").ifEmpty { "Folded" }, size = 14, color = colors.quiet, lines = 2)
+                            if (low) Label("Show anyway", Modifier.padding(top = 6.dp), 14, colors.accent, FontWeight.Bold)
                         }
                     }
-                }
-                if (row.depth > 0 && !authorOnly && query.isBlank()) {
-                    val parent = parents[row.parent]
-                    if (parent != null) Box(Modifier.matchParentSize()) {
-                        Spacer(Modifier.width((row.inset - 2).dp).fillMaxHeight().clickable(
-                            role = Role.Button, onClickLabel = "Collapse parent branch"
-                        ) { folded[parent.id] = true }.semantics { contentDescription = "Collapse parent branch" })
+                    AnimatedVisibility(!shut, enter = Motion.unfold(), exit = Motion.fold()) {
+                        Column(Modifier.fillMaxWidth().padding(start = start.dp)) {
+                            val find = if (search) query.trim() else ""
+                            when {
+                                held.gone -> Label("Comment deleted by its author.", Modifier.padding(bottom = 12.dp), 15, colors.quiet)
+                                held.edited != null -> Prose(remember(held.edited) { paragraphs(held.edited.orEmpty()) }, Modifier.padding(end = 16.dp), 15, find = find, open = app::follow, show = { app.show(it) })
+                                row.gone && row.body.isEmpty() -> Label("This comment is no longer here.", Modifier.padding(bottom = 12.dp), 15, colors.quiet)
+                                else -> Prose(row.body, Modifier.padding(end = 16.dp, bottom = if (gone) 12.dp else 0.dp), 15, if (gone) colors.quiet else colors.text, find, app::follow, { app.show(it) })
+                            }
+                            if (row.cut) TextButton("Read the rest on Reddit") { app.reveal(row.path, "Reddit") }
+                            if (!gone) Row(Modifier.fillMaxWidth().padding(end = 12.dp), Arrangement.End, Alignment.CenterVertically) {
+                                if (held.waiting > 0) Spacer(Modifier.size(6.dp).background(colors.quiet, CircleShape).semantics { contentDescription = "Waiting for Reddit" })
+                                Tap(Icons.Dots, "Comment options", tint = colors.quiet, size = 20.dp, action = menu)
+                                if (!still) Row(Modifier.clip(colors.button).clickable(role = Role.Button, onClick = reply).heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Reply, colors.text, Modifier.padding(end = 6.dp), 17.dp)
+                                    Label("Reply", size = 14, weight = FontWeight.Bold)
+                                }
+                                Votes(held, row.hidden, { live.marks.vote(row.id, sub, it) }, height = 36.dp)
+                            }
+                        }
                     }
                 }
-                }
+                // Each line at the side belongs to one comment above, and a tap on it folds that one.
+                if (row.depth > 0 && !flat) Spacer(Modifier.matchParentSize().padding(end = 0.dp).wrapContentWidth(Alignment.Start).width(row.inset.dp).pointerInput(row.id, row.depth) {
+                    detectTapGestures { at ->
+                        val level = ((at.x - 8.dp.toPx()) / 16.dp.toPx()).toInt().coerceIn(0, row.level - 1)
+                        var above = parents[row.parent]
+                        while (above != null && above.depth > level && parents[above.parent] != null) above = parents[above.parent]
+                        above?.let { fold(app, it.id) }
+                    }
+                }.semantics { contentDescription = "Fold the thread above"; role = Role.Button; onClick { parents[row.parent]?.let { fold(app, it.id) }; true } })
             }
         }
     }
 
     @Composable
-    private fun Mini(text: String, fill: androidx.compose.ui.graphics.Color, ink: androidx.compose.ui.graphics.Color) =
-        Label(text, Modifier.padding(start = 6.dp).background(fill, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp), 11, ink, FontWeight.Bold, 1)
+    private fun Mini(text: String, fill: Color) =
+        Label(text, Modifier.padding(start = 6.dp).background(fill, RoundedCornerShape(2.dp)).padding(horizontal = 6.dp, vertical = 2.dp), 11, colors.page, FontWeight.Bold, 1)
 
     @Composable
-    private fun Bar(app: App) = Column(Modifier.fillMaxWidth().background(colors.page)) {
-        Divider()
-        val post = post
-        val shut = when { post == null -> ""; post.locked -> "Comments are locked"; post.archived -> "This post is archived"; else -> null }
-        Box(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(colors.field)
-            .clickable(enabled = shut == null, role = Role.Button) { app.member("comment") { app.open(ReplyScreen(id, id, post!!.path, sub, post.title)) } }.padding(horizontal = 16.dp), Alignment.CenterStart) {
+    private fun Bar(app: App, live: Live) {
+        val post = post ?: return
+        val shut = when { post.locked -> "Moderators have locked this post. No new comments."; post.archived || closed -> "This post is archived. No new comments."; else -> null }
+        val edge = colors.line
+        Row(Modifier.fillMaxWidth().background(colors.page).drawBehind { drawRect(edge, size = Size(size.width, 1.dp.toPx())) }.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 44.dp)
+            .then(if (shut != null) Modifier else Modifier.clip(colors.box).background(colors.card).border(1.dp, colors.edge, colors.box).clickable(role = Role.Button) { answer(app) }.padding(horizontal = 12.dp)), verticalAlignment = Alignment.CenterVertically) {
+            if (shut != null) Icon(Icons.Lock, colors.quiet, Modifier.padding(end = 9.dp), 19.dp)
+            else Avatar(live.mine.picture, 26.dp, Modifier.padding(end = 10.dp), live.account.self?.name.orEmpty())
             Label(shut ?: "Add a comment", size = 15, color = colors.quiet)
         }
     }
@@ -410,19 +486,24 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
 fun App.show(block: Block) = open(if (block.type == "film") ViewerScreen(video = Video(block.poster, emptyList(), block.url, "", block.ratio, 0, false)) else ViewerScreen(listOf(Still(block.url, block.poster, block.url, 0, 0, block.words.text))))
 
 @Composable
-private fun RemarkSheet(app: App, live: Live, row: Remark, sub: String, postId: String) {
+private fun RemarkSheet(app: App, live: Live, row: Remark, sub: String, postId: String, shut: Boolean, fold: () -> Unit) {
     val held = live.marks.of(row.id)
     fun act(run: () -> Unit) { app.hide(); run() }
     val own = row.author == live.account.self?.name
-    SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { act { live.marks.save(row.id, sub) } }
+    SheetTitle(if (own) "Your comment" else "u/${row.author}")
     if (own) {
         SheetRow("Edit", Icons.Edit) { act { app.open(EditScreen(row.id, sub, row.path, row.body, row.cut, held.edited, postId)) } }
-        SheetRow(if (held.replies) "Turn reply notifications off" else "Turn reply notifications on", Icons.Bell) { act { live.marks.replies(row.id, sub) } }
-    } else SheetRow(if (held.followed) "Stop following comment" else "Follow comment", Icons.Bell) { act { live.marks.follow(row.id, sub) } }
+        SheetRow(if (held.replies) "Turn off reply notifications" else "Turn on reply notifications", if (held.replies) Icons.BellOff else Icons.Bell) { act { live.marks.replies(row.id, sub) } }
+    }
     SheetRow("Share", Icons.Share) { act { app.share(row.path) } }
-    SheetRow("Copy link", Icons.Copy) { act { app.copy(Site.ORIGIN + row.path, "Link") } }
-    SheetRow("Copy text", Icons.Text) { act { app.copy(held.edited ?: plain(row.body), "Text") } }
-    if (!row.gone) SheetRow("Open u/${row.author}", Icons.Person) { app.open(ProfileScreen(row.author)) }
-    if (!own) SheetRow("Report on Reddit", Icons.Flag, colors.danger) { app.reveal(row.path, "Report this comment") }
-    if (own) SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete this comment?", "It can’t be brought back.", "Delete") { live.marks.delete(row.id, sub) } }
+    SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { act { live.marks.save(row.id, sub) } }
+    SheetRow("Copy text", Icons.Copy) { act { app.copy(held.edited ?: plain(row.body), "Text") } }
+    SheetRow("Copy link", Icons.Link) { act { app.copy(Site.ORIGIN + row.path, "Link") } }
+    SheetRow(if (shut) "Open thread" else "Fold thread", if (shut) Icons.Plus else Icons.Minus) { act(fold) }
+    if (own) SheetRow("Delete", Icons.Trash, colors.danger) { act { app.ask("Delete this comment?", "Replies stay, with your name removed. This can’t be undone.", "Delete", danger = true) { live.marks.delete(row.id, sub) } } }
+    else {
+        SheetRow(if (held.followed) "Stop following replies" else "Follow replies", if (held.followed) Icons.BellOff else Icons.Bell) { act { live.marks.follow(row.id, sub) } }
+        SheetRow("See profile", Icons.Person) { app.open(ProfileScreen(row.author)) }
+        SheetRow("Report on Reddit", Icons.Flag, colors.danger) { app.reveal(row.path, "Report this comment") }
+    }
 }

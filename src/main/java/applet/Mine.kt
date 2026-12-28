@@ -121,8 +121,7 @@ class MineScreen : Screen {
     override fun Draw(app: App, live: Live) {
         val mine = live.mine
         LaunchedEffect(Unit) { mine.start() }
-        val scope = rememberCoroutineScope()
-        val pull = remember { Pull(scope) { if (!mine.refresh()) app.tell("Couldn’t refresh. Check the connection.") } }
+        val pull = rememberPull { if (!mine.refresh()) app.tell("Couldn’t refresh. Check the connection.") }
         val found = mine.communities.filter { it.name.contains(filter.trim(), true) }
         val (starred, others) = found.partition { live.marks.community(it.name).favorite }
         Column(Modifier.fillMaxSize().imePadding()) {
@@ -147,10 +146,10 @@ class MineScreen : Screen {
                     items(others, { it.id }) { wide { CommunityRow(app, live, it, star = true) } }
                     item("foot") {
                         when {
-                            mine.failed && !mine.loaded -> Blank("Couldn’t load your communities", "Check the connection, then try again.", action = "Try again") { mine.stale() }
+                            mine.failed && !mine.loaded -> Failure("Your communities didn’t load", "Check the connection, then try again.") { mine.stale() }
                             !mine.loaded -> Bones(posts = false)
-                            mine.communities.isEmpty() -> Blank("No communities yet", "Join one and it shows up here.", action = "Discover communities") { app.choose(Tab.DISCOVER) }
-                            found.isEmpty() -> Blank("No community matches", "")
+                            mine.communities.isEmpty() -> Blank("No communities yet", "Join one and it shows up here.", art = Art.BLOOM, action = "Discover communities") { app.choose(Tab.DISCOVER) }
+                            found.isEmpty() -> Blank("No community matches", "Check the spelling.", art = Art.DUNES)
                         }
                     }
                 }

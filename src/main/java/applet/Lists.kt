@@ -1,5 +1,9 @@
 package applet
 
+import androidx.compose.ui.hapticfeedback.*
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -136,7 +140,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
 
 /** Pull down at the top of a list to run [refresh]. */
 @Stable
-class Pull(private val scope: CoroutineScope, private val refresh: suspend () -> Unit) : NestedScrollConnection {
+class Pull(private val scope: CoroutineScope, private val threshold: Float, private val touch: HapticFeedback, private val refresh: suspend () -> Unit) : NestedScrollConnection {
     var offset by mutableFloatStateOf(0f)
         private set
     private var running = false
@@ -157,7 +161,7 @@ class Pull(private val scope: CoroutineScope, private val refresh: suspend () ->
 
     override suspend fun onPreFling(available: Velocity): Velocity {
         if (running || offset <= 0f) return Velocity.Zero
-        if (offset > THRESHOLD) run() else glide(0f)
+        if (offset > threshold) run() else glide(0f)
         return available
     }
 
@@ -165,24 +169,35 @@ class Pull(private val scope: CoroutineScope, private val refresh: suspend () ->
         if (running) return
         running = true
         scope.launch {
-            try { glide(THRESHOLD); refresh() } finally { running = false; glide(0f) }
+            try { glide(threshold); refresh() } finally { running = false; glide(0f) }
         }
     }
 
-    private fun move(by: Float) { motion?.cancel(); offset = (offset + by).coerceIn(0f, THRESHOLD * 2.2f) }
+    private fun move(by: Float) {
+        motion?.cancel()
+        val before = offset
+        offset = (offset + by).coerceIn(0f, threshold * 2.2f)
+        if (before <= threshold && offset > threshold) touch.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+    }
     private fun glide(to: Float) {
         motion?.cancel()
-        motion = scope.launch { androidx.compose.animation.core.Animatable(offset).animateTo(to, Motion.quick()) { offset = value } }
+        motion = scope.launch { androidx.compose.animation.core.Animatable(offset).animateTo(to, Motion.settle()) { offset = value } }
     }
+}
 
-    companion object { const val THRESHOLD = 150f }
+@Composable
+fun rememberPull(key: Any? = Unit, refresh: suspend () -> Unit): Pull {
+    val scope = rememberCoroutineScope()
+    val far = with(LocalDensity.current) { 56.dp.toPx() }
+    val touch = LocalHapticFeedback.current
+    return remember(key) { Pull(scope, far, touch, refresh) }
 }
 
 @Composable
 fun BoxScope.PullRing(pull: Pull, top: Dp) {
     val shown by remember(pull) { derivedStateOf { pull.offset > 0f } }
-    if (shown) Box(Modifier.align(Alignment.TopCenter).padding(top = top).graphicsLayer { translationY = pull.offset - 48.dp.toPx(); alpha = (pull.offset / 80f).coerceIn(0f, 1f) }
-        .shadow(3.dp, CircleShape).background(colors.card, CircleShape).padding(8.dp)) { Ring(size = 24.dp) }
+    if (shown) Box(Modifier.align(Alignment.TopCenter).padding(top = top).graphicsLayer { translationY = pull.offset - 48.dp.toPx(); alpha = (pull.offset / 32.dp.toPx()).coerceIn(0f, 1f) }
+        .background(colors.card, CircleShape).border(1.dp, colors.edge, CircleShape).padding(8.dp)) { Ring(size = 24.dp) }
 }
 
 /**
@@ -190,7 +205,7 @@ fun BoxScope.PullRing(pull: Pull, top: Dp) {
  * part ahead of the reader, pulling to refresh, and the video in view.
  */
 @Composable
-fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp = 0.dp, bottom: Dp = BarHeight, empty: Pair<String, String> = "Nothing here yet" to "", inside: String = "",
+fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp = 0.dp, bottom: Dp = BarHeight, empty: Bare = Bare("Nothing here yet"), inside: String = "",
          refresh: (suspend () -> Unit)? = null, bones: Boolean = true, viewKey: String? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
     LaunchedEffect(listing) {
         if (!listing.failed && !listing.loaded) listing.tried = app.returns
@@ -211,13 +226,10 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
         slow = false
         if (listing.loading) { delay(4_000); slow = true }
     }
-    val scope = rememberCoroutineScope()
-    val pull = remember(listing) {
-        Pull(scope) {
-            if (listing.guestPage?.current(app, live) == false) return@Pull
-            refresh?.invoke()
-            if (!listing.refresh() && !listing.refused) app.tell("Couldn’t refresh. Check the connection.")
-        }
+    val pull = rememberPull(listing) {
+        if (listing.guestPage?.current(app, live) == false) return@rememberPull
+        refresh?.invoke()
+        if (!listing.refresh() && !listing.refused) app.tell("Couldn’t refresh. Check the connection.")
     }
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val reels = remember(listing) { Reels() }
@@ -234,30 +246,35 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
             .distinctUntilChanged().collect { if (it) listing.more() }
     }
     reels.Watch(app, state)
+    val density = LocalDensity.current
+    val room by remember(state, density) { derivedStateOf { with(density) { state.layoutInfo.run { viewportSize.height - beforeContentPadding - afterContentPadding }.coerceAtLeast(0).toDp() } } }
     Box(Modifier.fillMaxSize().nestedScroll(pull)) {
         val view = viewKey?.let { key -> Density.entries.find { it.name == live.data.read("view.$key") } }
         CompositionLocalProvider(LocalReels provides reels, LocalView provides view) {
             LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = bottom + inset + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 header?.invoke(this)
                 itemsIndexed(shown, { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
-                    Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                    // Rows glide to a new place and fade when they go. New ones just appear, so scrolling stays calm.
+                    Box(Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp).fillMaxWidth()) {
                         if (listing.hiddenPosts && one is Post) PostCard(app, live, one, inHidden = true)
                         else if (row?.invoke(one) != true) RowView(app, live, one, inside)
                     }
                 }
                 // The list stays with the row it shows, so the foot of a full list must not be the one that was waiting.
                 item(if (listing.loaded) "foot" else "wait", "foot") {
+                    // Words that stand alone sit in the middle of the page.
+                    val whole = if (header == null && shown.isEmpty()) Modifier.heightIn(min = room) else Modifier
                     when {
                         listing.popular && listing.rows.isEmpty() -> GuestStart(app, live, listing)
-                        listing.failed -> Recovery(app, live, listing) { listing.retry() }
-                        listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty())
-                        slow -> Recovery(app, live, listing, waiting = true) { pull.run() }
+                        listing.failed -> Recovery(app, live, listing, whole) { listing.retry() }
+                        listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty(), whole, Art.STRATA)
+                        slow -> Recovery(app, live, listing, whole, waiting = true) { pull.run() }
                         !listing.loaded -> if (bones) Bones(now = app.fresh, posts = listing.posts) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
-                        shown.isEmpty() && listing.rows.isNotEmpty() -> Blank("No matching posts", "Try another filter or change your hidden words in Settings.",
+                        shown.isEmpty() && listing.rows.isNotEmpty() -> Blank("No matching posts", "Try another filter or change your hidden words in Settings.", whole, Art.STRATA,
                             action = if (listing.next.isNotEmpty()) "Load more" else "") { listing.more() }
                         listing.next.isNotEmpty() && shown.size < listing.rows.size && !listing.loading -> Pill("Load more", quiet = true) { listing.more() }
                         listing.next.isNotEmpty() -> Box(Modifier.fillMaxWidth().height(88.dp), Alignment.Center) { Ring() }
-                        listing.rows.isEmpty() -> Blank(empty.first, empty.second)
+                        listing.rows.isEmpty() -> Blank(empty, whole)
                         listing.popular -> Pill("Continue on Reddit", Modifier.padding(16.dp), quiet = true) {
                             app.reveal(Site.POPULAR, "Popular on Reddit")
                         }
@@ -277,26 +294,18 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     }
 }
 
+/** A list that didn’t come, or takes long. */
 @Composable
-private fun Recovery(app: App, live: Live, listing: Listing, waiting: Boolean = false, retry: () -> Unit) {
+private fun Recovery(app: App, live: Live, listing: Listing, modifier: Modifier, waiting: Boolean = false, retry: () -> Unit) {
     val page = listing.guestPage
     val refused = !waiting && listing.refused
-    val detail = if (waiting) "You can wait or view the page on Reddit." else listing.problem
-    val action = if (waiting) "Refresh" else page?.retry ?: "Reload feed"
-    Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp)) {
-        Label(if (waiting) "Waiting for Reddit" else "Couldn’t load this page",
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite }, 20, colors.text)
-        Label(detail, Modifier.padding(vertical = 8.dp), 15, colors.quiet)
-        if (refused && page != null) {
-            Pill(page.label, wide = true, height = 48.dp, wrap = true) { page.open(app, live) }
-        }
-        Pill(action, quiet = refused, height = 44.dp, wrap = true, enabled = waiting || !listing.loading) {
-            if (page == null || page.current(app, live)) retry()
-        }
-        if (!refused) Pill(page?.label ?: "Open Reddit", quiet = true, wrap = true) {
-            if (page != null) page.open(app, live)
-            else app.reveal(app.visits.top.address.ifEmpty { "/" }, "Reddit")
-        }
-        Pill("Moksha Settings", quiet = true, wrap = true) { computer.nirvana.moksha.runtime.MokshaSettings.show(app.context) }
-    }
+    val again = { if (page == null || page.current(app, live)) retry() }
+    val open = { if (page != null) page.open(app, live) else app.reveal(app.visits.top.address.ifEmpty { "/" }, "Reddit") }
+    val other = page?.label ?: "Open original page"
+    Blank(when {
+        waiting -> Bare("Reddit is taking a while", "You can wait, or read its own page.", Art.ORBIT, "Try again", Icons.Reload, other, open, again)
+        // Asking a site again that has said no does not help, so its own page comes first.
+        refused && page != null -> Bare("Reddit didn’t show this", listing.problem, Art.PEAK, page.label, null, "Try again", again, open)
+        else -> Bare("Reddit didn’t answer", listing.problem, Art.PEAK, "Try again", Icons.Reload, other, open, again)
+    }, modifier)
 }

@@ -37,7 +37,7 @@ class DiscoverScreen : Screen {
                 Label("Search Reddit", size = 16, color = colors.quiet)
             }
         }) {
-            Rows(app, live, listing, state, topInset(), empty = "Nothing to suggest" to "Search for a community by name.", bones = false, header = {
+            Rows(app, live, listing, state, topInset(), empty = Bare("Nothing to suggest", "Search for a community by name.", Art.BLOOM), bones = false, header = {
                 item("answers") { Line("Reddit Answers", "Ask a question or review past questions on Reddit", glyph = Icons.Chat) { app.reveal("/answers/", "Reddit Answers") } }
                 item("interests") { Line("Pick interests", "Find communities by topic", glyph = Icons.Tag) { app.show { Interests(app, live) } } }
                 if (topics.isNotEmpty()) item("topics") {
@@ -66,7 +66,7 @@ class TopicScreen(private val path: String, private val name: String) : Screen {
     override fun Draw(app: App, live: Live) {
         val listing = remember { listing ?: Listing(live, "explore", path, arrange = { rows -> under = rows.filterIsInstance<Topic>().filter { it.path != path && it.path.startsWith(path.trimEnd('/') + "/") }; placed(rows) }).also { this.listing = it } }
         Framed(app, { Crown(app, name) }) {
-            Rows(app, live, listing, state, topInset(), empty = "Nothing to suggest" to "", bones = false, header = {
+            Rows(app, live, listing, state, topInset(), empty = Bare("Nothing to suggest", art = Art.BLOOM), bones = false, header = {
                 if (under.isNotEmpty()) item("topics") {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) { for (one in under) Chip(one.name) { app.open(TopicScreen(one.path, one.name)) } }
                 }
@@ -155,7 +155,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
             if (writing) Ideas(app, live) { focus.clearFocus(); go(live, it) }
             else {
                 val (listing, state) = held(live)
-                Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = "Nothing found" to "Try other words, or fewer of them.", bones = find != Find.COMMUNITIES && find != Find.PEOPLE, header = {
+                Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = Bare("Nothing found", "Check the spelling, or use fewer words.", Art.STRATA), bones = find != Find.COMMUNITIES && find != Find.PEOPLE, header = {
                     val page = listing.guestPage
                     if (page != null && listing.rows.isEmpty() && !listing.failed)
                         item("website") { Line(page.label, glyph = Icons.Globe) { page.open(app, live) } }
@@ -220,7 +220,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
 @Composable
 private fun Large(app: App, row: Found) = Column(Modifier.padding(bottom = 8.dp).fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.follow(row.path) }.padding(16.dp)) {
     Label(if (row.at > 0) "${row.subName} · ${ago(row.at)}" else row.subName, size = 13, color = colors.quiet, lines = 1)
-    Label(row.title, Modifier.padding(vertical = 6.dp), 16, weight = FontWeight.SemiBold, lines = 2)
+    Label(row.title, Modifier.padding(vertical = 6.dp), 16, weight = FontWeight.Bold, lines = 2)
     val box = Modifier.fillMaxWidth().aspectRatio(row.ratio.coerceIn(.8f, 2f))
     if (row.spoiler || row.nsfw && app.appearance.blur) Box(box.background(colors.field, RoundedCornerShape(12.dp)), Alignment.Center) { Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture") }
     else Picture(row.image, 640, box, RoundedCornerShape(12.dp), row.title)

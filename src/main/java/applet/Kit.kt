@@ -18,11 +18,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.node.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
@@ -36,14 +38,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // Pieces every screen shares. Colours come from Theme.kt.
-
-object Motion {
-    val ease = CubicBezierEasing(.2f, 0f, 0f, 1f)
-    fun <T> page(): TweenSpec<T> = tween(320, easing = ease)
-    fun <T> rise(): TweenSpec<T> = tween(240, easing = ease)
-    fun <T> fall(): TweenSpec<T> = tween(180, easing = ease)
-    fun <T> quick(): TweenSpec<T> = tween(160, easing = ease)
-}
 
 /** A soft tint on press and focus. Clip the target before making it clickable. */
 object Press : IndicationNodeFactory {
@@ -67,7 +61,7 @@ private class PressNode(private val source: InteractionSource) : Modifier.Node()
                     is FocusInteraction.Unfocus -> { focused--; invalidateDraw() }
                 }
                 val target = if (held.isEmpty()) 0f else 1f
-                launch { level.animateTo(target, tween(if (target > 0) 60 else 220)) }
+                launch { level.animateTo(target, if (target > 0) Motion.press() else Motion.release()) }
             }
         }
     }
@@ -100,32 +94,93 @@ fun Divider(modifier: Modifier = Modifier) {
 fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color = colors.text, size: Dp = 24.dp, action: () -> Unit) =
     Box(modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = action), Alignment.Center) { Icon(glyph, tint, size = size, label = label) }
 
-/** A button with words. A [quiet] one has only an outline, and a [wide] one fills its place. */
+/**
+ * A button with words. A [quiet] one has only an outline, a [wide] one fills its place,
+ * and [gold] is for the one main step of a screen.
+ */
 @Composable
 fun Pill(text: String, modifier: Modifier = Modifier, quiet: Boolean = false, fill: Color = colors.strong, ink: Color = colors.onStrong,
-         enabled: Boolean = true, height: Dp = 34.dp, wide: Boolean = false, wrap: Boolean = false, action: () -> Unit) =
-    Box(modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, enabled, role = Role.Button, onClick = action), Alignment.Center) {
-        val shape = if (colors === MokshaLight) RoundedCornerShape(3.dp) else RoundedCornerShape(50)
-        Box(Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).alpha(if (enabled) 1f else .5f).heightIn(min = height).clip(shape)
-            .then(if (quiet) Modifier.border(1.dp, colors.line, shape) else Modifier.background(fill)).padding(horizontal = 18.dp, vertical = 6.dp), Alignment.Center) {
-            Label(text, size = 15, color = if (quiet) colors.strong else ink, weight = FontWeight.Bold,
-                lines = if (wrap) Int.MAX_VALUE else 1, align = TextAlign.Center)
+         enabled: Boolean = true, height: Dp = 36.dp, wide: Boolean = false, wrap: Boolean = false, gold: Boolean = false, glyph: Glyph? = null, action: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val shape = colors.button
+    val tint = when { gold -> colors.onChip; quiet -> colors.text; else -> ink }
+    Box(modifier.heightIn(min = 48.dp).clickable(source, null, enabled, role = Role.Button, onClick = action), Alignment.Center) {
+        Row((if (wide) Modifier.fillMaxWidth() else Modifier).alpha(if (enabled) 1f else .5f).heightIn(min = height).clip(shape).indication(source, LocalIndication.current)
+            .then(when {
+                gold -> Modifier.background(Brush.verticalGradient(0f to colors.gold[0], .48f to colors.gold[1], 1f to colors.gold[2])).border(1.dp, colors.goldEdge, shape)
+                quiet -> Modifier.border(1.dp, colors.edge, shape)
+                else -> Modifier.background(fill)
+            }).padding(horizontal = if (height > 40.dp) 20.dp else 14.dp, vertical = 6.dp), Arrangement.Center, Alignment.CenterVertically) {
+            glyph?.let { Icon(it, tint, Modifier.padding(end = 8.dp), 18.dp) }
+            Label(text, size = 15, color = tint, weight = FontWeight.Bold, lines = if (wrap) Int.MAX_VALUE else 1, align = TextAlign.Center)
+        }
+    }
+}
+
+/** A few words that do something, without a box around them. */
+@Composable
+fun TextButton(text: String, modifier: Modifier = Modifier, color: Color = colors.accent, enabled: Boolean = true, size: Int = 15, action: () -> Unit) =
+    Box(modifier.heightIn(min = 48.dp).clip(colors.button).clickable(enabled = enabled, role = Role.Button, onClick = action).alpha(if (enabled) 1f else .5f).padding(horizontal = 12.dp), Alignment.Center) {
+        Label(text, size = size, color = color, weight = FontWeight.Bold, lines = 1)
+    }
+
+/** What a page says when it has nothing else: a small picture, a few words, and what to do next. */
+class Bare(val title: String, val detail: String = "", val art: Art = Art.STILL, val action: String = "", val glyph: Glyph? = null, val other: String = "", val also: () -> Unit = {}, val run: () -> Unit = {})
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Blank(bare: Bare, modifier: Modifier = Modifier) =
+    Column(modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 44.dp, bottom = 60.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center) {
+        Artwork(bare.art, Modifier.padding(bottom = 22.dp))
+        Label(bare.title, Modifier.semantics { heading() }, 23, colors.text, FontWeight.Bold, height = 29f)
+        if (bare.detail.isNotEmpty()) Label(bare.detail, Modifier.padding(top = 10.dp), 15, colors.quiet, height = 23f)
+        if (bare.action.isNotEmpty() || bare.other.isNotEmpty()) FlowRow(Modifier.padding(top = 20.dp), Arrangement.spacedBy(10.dp)) {
+            if (bare.action.isNotEmpty()) Pill(bare.action, height = 46.dp, wrap = true, glyph = bare.glyph, action = bare.run)
+            if (bare.other.isNotEmpty()) Pill(bare.other, quiet = true, height = 46.dp, wrap = true, action = bare.also)
         }
     }
 
-/** What a screen says when it has nothing to list, with the next step when there is one. */
 @Composable
-fun Blank(title: String, detail: String = "", modifier: Modifier = Modifier, action: String = "", run: () -> Unit = {}) =
-    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-        Label(title, size = 22, color = colors.text, weight = FontWeight.Bold, height = 28f)
-        if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 8.dp), 15, colors.quiet)
-        if (action.isNotEmpty()) Pill(action, Modifier.padding(top = 16.dp), height = 44.dp, wrap = true, action = run)
+fun Blank(title: String, detail: String = "", modifier: Modifier = Modifier, art: Art = Art.STILL, action: String = "", other: String = "", also: () -> Unit = {}, run: () -> Unit = {}) =
+    Blank(Bare(title, detail, art, action, null, other, also, run), modifier)
+
+/** Something didn’t load. It can be asked for again, or read on Reddit’s own page. */
+@Composable
+fun Failure(title: String, detail: String, modifier: Modifier = Modifier, open: (() -> Unit)? = null, again: () -> Unit) =
+    Blank(Bare(title, detail, Art.PEAK, "Try again", Icons.Reload, if (open == null) "" else "Open original page", open ?: {}, again), modifier)
+
+/** A strip under the bar that says something about the whole list, with a next step. */
+@Composable
+fun Banner(text: String, modifier: Modifier = Modifier, glyph: Glyph = Icons.Info, action: String = "", run: () -> Unit = {}) =
+    Row(modifier.fillMaxWidth().background(colors.unread).heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+        Icon(glyph, colors.danger, Modifier.padding(end = 12.dp), 19.dp)
+        Label(text, Modifier.weight(1f).padding(vertical = 10.dp), 14, colors.text)
+        if (action.isNotEmpty()) TextButton(action, size = 14, action = run)
     }
+
+/** The small heading over a group of rows. */
+@Composable
+fun Eyebrow(text: String, modifier: Modifier = Modifier, link: String = "", run: () -> Unit = {}) =
+    Row(modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label(text.uppercase(), Modifier.weight(1f).semantics { heading(); contentDescription = text }, 11, colors.danger, FontWeight.Medium, mono = true, spacing = 1.sp)
+        if (link.isNotEmpty()) TextButton(link, size = 14, action = run)
+    }
+
+/** A round mark that is filled in for the choice that is on. */
+@Composable
+fun Dot(on: Boolean) {
+    val at = animateFloatAsState(if (on) 1f else 0f, Motion.quick(), label = "dot")
+    val (rest, mark) = colors.quiet to colors.accent
+    Spacer(Modifier.size(22.dp).drawBehind {
+        val width = 1.5.dp.toPx() + 5.5.dp.toPx() * at.value
+        drawCircle(lerp(rest, mark, at.value), (size.minDimension - width) / 2, style = Stroke(width))
+    })
+}
 
 /** The turning ring, about 26 dp wide. It turns while drawing only, so nothing is laid out again. */
 @Composable
 fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp) {
-    val turn = rememberInfiniteTransition(label = "ring").animateFloat(0f, 360f, infiniteRepeatable(tween(750, easing = LinearEasing)), label = "ring")
+    val turn = rememberInfiniteTransition(label = "ring").animateFloat(0f, 360f, infiniteRepeatable(Motion.turn()), label = "ring")
     val color = colors.accent
     Spacer(modifier.size(size).semantics { contentDescription = "Loading" }.drawBehind {
         val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
@@ -139,10 +194,10 @@ fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp) {
 @Composable
 fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = true, now: Boolean = false, posts: Boolean = true) {
     val shown = remember { Animatable(if (now) 1f else 0f) }
-    LaunchedEffect(Unit) { delay(120); shown.animateTo(1f, tween(200)) }
-    val fill = colors.field
+    LaunchedEffect(Unit) { delay(Motion.patience); shown.animateTo(1f, Motion.quick()) }
+    val fill = colors.fog
     @Composable fun bar(width: Float, height: Dp, top: Dp) =
-        Spacer(Modifier.padding(top = top).fillMaxWidth(width).height(height).background(fill, RoundedCornerShape(4.dp)))
+        Spacer(Modifier.padding(top = top).fillMaxWidth(width).height(height).background(fill, RoundedCornerShape(2.dp)))
     Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }.graphicsLayer { alpha = shown.value }) {
         if (!posts) repeat(count * 2) {
             Row(Modifier.fillMaxWidth().background(colors.card).padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -150,16 +205,16 @@ fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = tru
                 Column(Modifier.weight(1f)) { bar(.5f, 14.dp, 0.dp); bar(.8f, 12.dp, 8.dp) }
             }
         } else repeat(count) { index ->
-            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(colors.card).padding(16.dp)) {
+            Column(Modifier.fillMaxWidth().background(colors.card)) { Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.padding(end = 8.dp).size(24.dp).background(fill, CircleShape))
+                    Spacer(Modifier.padding(end = 10.dp).size(30.dp).background(fill, colors.box))
                     bar(.4f, 12.dp, 0.dp)
                 }
                 bar(.95f, 16.dp, 14.dp)
                 bar(.6f, 16.dp, 8.dp)
-                if (pictures && index % 2 == 0) Spacer(Modifier.padding(top = 12.dp).fillMaxWidth().height(180.dp).background(fill, RoundedCornerShape(12.dp)))
-                bar(.5f, 24.dp, 14.dp)
-            }
+                if (pictures && index % 2 == 0) Spacer(Modifier.padding(top = 12.dp).fillMaxWidth().height(206.dp).background(fill, colors.box))
+                bar(.5f, 42.dp, 14.dp)
+            }; Divider() }
         }
     }
 }
@@ -186,47 +241,75 @@ fun ago(at: Long): String {
 
 fun date(at: Long): String = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(at))
 
-/** A row of choices of which one is on. */
+/** A row of choices of which one is on. The line glides to a new choice, and [fit] shares the width between them. */
 @Composable
-fun <T> Tabs(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifier = Modifier, choose: (T) -> Unit) =
-    Row(modifier.fillMaxWidth().height(TabsHeight).horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 8.dp)) {
-        for (one in all) {
-            val on = one == chosen
-            val line = colors.accent
-            Box(Modifier.fillMaxHeight().selectable(on, role = Role.Tab) { choose(one) }.drawBehind {
-                if (on) drawRoundRect(line, Offset(12.dp.toPx(), size.height - 3.dp.toPx()), Size(size.width - 24.dp.toPx(), 3.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
-            }.padding(horizontal = 14.dp), Alignment.Center) { Label(name(one), size = 15, color = if (on) colors.text else colors.quiet, weight = if (on) FontWeight.Bold else FontWeight.Medium, lines = 1) }
+fun <T> Tabs(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifier = Modifier, fit: Boolean = false, choose: (T) -> Unit) {
+    val places = remember(all) { mutableStateMapOf<Int, Pair<Float, Float>>() }
+    val left = remember(all) { Animatable(-1f) }
+    val width = remember(all) { Animatable(0f) }
+    val scroll = rememberScrollState()
+    val at = all.indexOf(chosen)
+    val place = places[at]
+    LaunchedEffect(place) {
+        place ?: return@LaunchedEffect
+        if (left.value < 0f) { left.snapTo(place.first); width.snapTo(place.second); return@LaunchedEffect }
+        launch { left.animateTo(place.first, Motion.quick()) }
+        launch { width.animateTo(place.second, Motion.quick()) }
+        if (!fit) scroll.animateScrollTo((place.first + place.second / 2 - scroll.viewportSize / 2).toInt().coerceAtLeast(0), Motion.quick())
+    }
+    val mark = colors.accent
+    Row(modifier.fillMaxWidth().height(TabsHeight).then(if (fit) Modifier else Modifier.horizontalScroll(scroll)).selectableGroup().padding(horizontal = if (fit) 0.dp else 5.dp).drawBehind {
+        if (left.value >= 0f) { val line = 2.dp.toPx(); drawRect(mark, Offset(left.value, size.height - line), Size(width.value, line)) }
+    }) {
+        all.forEachIndexed { index, one ->
+            val on = index == at
+            Box((if (fit) Modifier.weight(1f) else Modifier).fillMaxHeight().selectable(on, role = Role.Tab) { choose(one) }, Alignment.Center) {
+                Label(name(one), Modifier.padding(horizontal = if (fit) 4.dp else 11.dp).onPlaced { words ->
+                    val spot = words.parentLayoutCoordinates?.parentLayoutCoordinates?.takeIf { it.isAttached } ?: return@onPlaced
+                    val next = spot.localPositionOf(words, Offset.Zero).x to words.size.width.toFloat()
+                    if (places[index] != next) places[index] = next
+                }, 15, if (on) colors.accent else colors.quiet, if (on) FontWeight.Bold else FontWeight.Medium, 1)
+            }
         }
     }
+}
 
 /** A small button that opens a choice, such as the sort of a list. */
 @Composable
-fun Chip(text: String, modifier: Modifier = Modifier, glyph: Glyph? = null, on: Boolean = false, more: Boolean = false, action: () -> Unit) =
-    Box(modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = action), Alignment.Center) {
-        val ink = if (on) colors.onStrong else colors.text
-        val shape = if (colors === MokshaLight) RoundedCornerShape(3.dp) else RoundedCornerShape(50)
-        Row(Modifier.clip(shape).background(if (on) colors.strong else colors.field).heightIn(min = 34.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            glyph?.let { Icon(it, ink, Modifier.padding(end = 6.dp), 16.dp) }
-            Label(text, size = 14, color = ink, weight = FontWeight.SemiBold, lines = 1)
-            if (more) Icon(Icons.Down, ink, Modifier.padding(start = 4.dp), 14.dp)
+fun Chip(text: String, modifier: Modifier = Modifier, glyph: Glyph? = null, on: Boolean = false, more: Boolean = false, action: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val at by animateFloatAsState(if (on) 1f else 0f, Motion.quick(), label = "chip")
+    Box(modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClick = action).semantics { if (on) selected = true }, Alignment.Center) {
+        val ink = lerp(colors.text, colors.onStrong, at)
+        Row(Modifier.clip(colors.button).indication(source, LocalIndication.current).background(lerp(colors.well, colors.strong, at)).border(1.dp, lerp(colors.edge, colors.strong, at), colors.button)
+            .heightIn(min = 36.dp).padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            glyph?.let { Icon(it, ink, Modifier.padding(end = 7.dp), 17.dp) }
+            Label(text, size = 14, color = ink, weight = FontWeight.Medium, lines = 1)
+            if (more) Icon(Icons.Down, ink, Modifier.padding(start = 5.dp), 15.dp)
         }
     }
+}
 
 /** A number that rolls when the reader changes it, and simply shows otherwise. */
 @Composable
 fun Count(value: Long, color: Color, touched: Boolean, modifier: Modifier = Modifier, size: Int = 14) {
     val text = short(value)
-    if (!touched) Label(text, modifier, size, color, FontWeight.SemiBold, 1, mono = true)
-    else AnimatedContent(text, modifier, transitionSpec = {
-        (slideInVertically(Motion.quick()) { it } + fadeIn(Motion.quick())) togetherWith (slideOutVertically(Motion.quick()) { -it } + fadeOut(Motion.quick()))
-    }, label = "count") { Label(it, size = size, color = color, weight = FontWeight.SemiBold, lines = 1, mono = true) }
+    if (!touched) Label(text, modifier, size, color, FontWeight.Bold, 1)
+    else AnimatedContent(value, modifier, transitionSpec = {
+        // A bigger number comes up from below, and a smaller one down from above.
+        val way = if (targetState > initialState) 1 else -1
+        (slideInVertically(Motion.quick()) { it * way } + fadeIn(Motion.quick())) togetherWith (slideOutVertically(Motion.quick()) { -it * way } + fadeOut(Motion.quick()))
+    }, label = "count") { Label(short(it), size = size, color = color, weight = FontWeight.Bold, lines = 1) }
 }
 
 /** A box to write in. A [plain] one has no ground of its own, for a page that is all text. */
 @Composable
 fun Field(value: String, change: (String) -> Unit, hint: String, modifier: Modifier = Modifier, size: Int = 16, weight: FontWeight = FontWeight.Normal, one: Boolean = false, plain: Boolean = false,
           glyph: Glyph? = null, type: KeyboardType = KeyboardType.Text, act: ImeAction = ImeAction.Default, capitals: Boolean = true, enabled: Boolean = true, markdown: Boolean = false, done: () -> Unit = {}, end: @Composable () -> Unit = {}) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = colors.box
+    val source = remember { MutableInteractionSource() }
+    val focus = animateFloatAsState(if (source.collectIsFocusedAsState().value) 1f else 0f, Motion.quick(), label = "field")
+    val (rest, lit) = colors.edge to colors.danger
     // Writing goes on after the words that are there, also when they were put there from outside.
     var held by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val now = if (held.text == value) held else TextFieldValue(value, TextRange(value.length))
@@ -234,8 +317,11 @@ fun Field(value: String, change: (String) -> Unit, hint: String, modifier: Modif
     if (markdown && enabled) DraftTools(now, update)
     BasicTextField(now, update, modifier.fillMaxWidth().semantics { contentDescription = hint }, enabled, textStyle = style(size, colors.text, weight, height = size * 1.4f), singleLine = one,
         keyboardOptions = KeyboardOptions(if (capitals && type == KeyboardType.Text) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, keyboardType = type, imeAction = act),
-        keyboardActions = KeyboardActions { done() }, cursorBrush = SolidColor(colors.accent)) { inner ->
-        Row((if (plain) Modifier else Modifier.background(colors.field, shape).padding(start = 14.dp, end = 4.dp)).heightIn(min = 48.dp), verticalAlignment = if (one) Alignment.CenterVertically else Alignment.Top) {
+        keyboardActions = KeyboardActions { done() }, interactionSource = source, cursorBrush = SolidColor(colors.accent)) { inner ->
+        Row((if (plain) Modifier else Modifier.drawBehind {
+            val ring = 2.dp.toPx() * focus.value
+            if (ring > 0f) drawRoundRect(lit, Offset(-ring, -ring), Size(this.size.width + ring * 2, this.size.height + ring * 2), CornerRadius(5.dp.toPx()), alpha = .12f)
+        }.background(colors.well, shape).drawWithContent { drawContent(); drawOutline(shape.createOutline(this.size, layoutDirection, this), lerp(rest, lit, focus.value), style = Stroke(1.dp.toPx())) }.padding(start = 13.dp, end = 4.dp)).heightIn(min = 48.dp), verticalAlignment = if (one) Alignment.CenterVertically else Alignment.Top) {
             glyph?.let { Icon(it, colors.quiet, Modifier.padding(end = 10.dp), 20.dp) }
             Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
                 if (value.isEmpty()) Label(hint, Modifier.clearAndSetSemantics { }, size, colors.quiet, weight, if (one) 1 else 3, height = size * 1.4f)
@@ -249,18 +335,20 @@ fun Field(value: String, change: (String) -> Unit, hint: String, modifier: Modif
 /** A line with a switch. */
 @Composable
 fun Toggle(title: String, detail: String = "", on: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
-    val at by animateFloatAsState(if (on) 1f else 0f, Motion.quick(), label = "toggle")
-    Row(Modifier.fillMaxWidth().background(colors.card).toggleable(on, enabled, Role.Switch, onValueChange = change).alpha(if (enabled) 1f else .5f).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val at = animateFloatAsState(if (on) 1f else 0f, Motion.quick(), label = "toggle")
+    Row(Modifier.fillMaxWidth().toggleable(on, enabled, Role.Switch, onValueChange = change).alpha(if (enabled) 1f else .5f).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            Label(title, size = 16, weight = FontWeight.Medium)
+            Label(title, size = 15, weight = FontWeight.Medium)
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet)
         }
-        val (off, ground, edge) = Triple(colors.field, colors.accent, colors.line)
-        Spacer(Modifier.size(width = 46.dp, height = 28.dp).drawBehind {
-            val round = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
-            drawRoundRect(lerp(off, ground, at), cornerRadius = round)
-            if (at < 1f) drawRoundRect(edge, cornerRadius = round, style = Stroke(1.5.dp.toPx()), alpha = 1f - at)
-            drawCircle(Color.White, 10.dp.toPx(), Offset(14.dp.toPx() + at * 18.dp.toPx(), size.height / 2))
+        val (off, ground) = colors.edge to colors.accent
+        val square = colors.square
+        Spacer(Modifier.size(width = 46.dp, height = 26.dp).drawBehind {
+            val (outer, inner) = if (square) 4.dp.toPx() to 3.dp.toPx() else size.height / 2 to size.height / 2
+            val knob = 20.dp.toPx()
+            val inset = (size.height - knob) / 2
+            drawRoundRect(lerp(off, ground, at.value), cornerRadius = CornerRadius(outer))
+            drawRoundRect(Color.White, Offset(inset + at.value * (size.width - knob - inset * 2), inset), Size(knob, knob), CornerRadius(inner))
         })
     }
 }

@@ -1,0 +1,93 @@
+package applet
+
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.os.Build
+import android.provider.MediaStore
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** The ways a post can leave the applet. */
+@Composable
+fun ShareSheet(app: App, live: Live, post: Post) {
+    fun act(run: () -> Unit) { app.hide(); run() }
+    SheetTitle("Share post")
+    SheetRow("Copy link", Icons.Link) { act { app.copy(Site.ORIGIN + post.path, "Link") } }
+    if (post.crosspostable) SheetRow("Crosspost to a community", Icons.Cross) { act { app.member("crosspost") { app.open(ComposeScreen("", post)) } } }
+    if (Build.VERSION.SDK_INT >= 29) SheetRow("Save as a picture", Icons.Photo) { app.show { PictureOf(app, live, post) } }
+    if (!post.personal) SheetRow("Get embed code", Icons.Code) { act { app.copy(embed(post), "Embed code") } }
+    SheetRow("Share with another app", Icons.Open) { act { app.share(post.path) } }
+}
+
+private fun safe(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+/** The code Reddit’s own site gives to show a post on another page. */
+fun embed(post: Post) = "<blockquote class=\"reddit-embed-bq\"><a href=\"${safe(Site.ORIGIN + post.path)}\">${safe(post.title)}</a><br>by u/${safe(post.author)} in ${safe(post.subName)}</blockquote>" +
+    "<script async src=\"https://embed.reddit.com/widgets.js\" charset=\"UTF-8\"></script>"
+
+/** The post as it will look in the photos, before it is kept. */
+@Composable
+private fun PictureOf(app: App, live: Live, post: Post) {
+    val layer = rememberGraphicsLayer()
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val held = live.marks.of(post.id)
+    SheetTitle("Save as a picture")
+    Column(Modifier.padding(16.dp).border(1.dp, colors.edge, colors.box).drawWithContent {
+        layer.record { this@drawWithContent.drawContent() }
+        drawLayer(layer)
+    }.background(colors.card).padding(16.dp), Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(post.icon, 30.dp, Modifier.padding(end = 10.dp), post.sub, square = true)
+            Column { Label(post.subName, size = 14, weight = FontWeight.Bold, lines = 1); Label("u/${post.author} · ${ago(post.at)}", size = 13, color = colors.quiet, lines = 1) }
+        }
+        Label(post.title, size = 18, weight = FontWeight.Bold, lines = 6, height = 24f)
+        val still = (post.media as? Stills)?.items?.firstOrNull()?.takeUnless { held.nsfw || held.spoiler }
+        if (still != null) Picture(still.url, 1080, Modifier.fillMaxWidth().aspectRatio(still.ratio.takeIf { it > 0f }?.coerceIn(.75f, 2f) ?: 1.5f), label = "")
+        else if (post.text.isNotEmpty()) Label(post.text, size = 15, color = colors.quiet, lines = 8, height = 23f)
+        Label(listOfNotNull(if (post.hidden) null else "${short(held.score)} votes", counted(post.comments, "comment"), "reddit.com").joinToString(" · "), size = 13, color = colors.quiet)
+    }
+    Pill("Save to your photos", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), wide = true, enabled = !busy) {
+        busy = true
+        scope.launch {
+            val done = runCatching {
+                val map = layer.toImageBitmap().asAndroidBitmap()
+                val bytes = withContext(Dispatchers.Default) {
+                    ByteArrayOutputStream().also { out -> map.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, out) }.toByteArray()
+                }
+                toPhotos(app, bytes)
+            }.getOrDefault(false)
+            busy = false
+            if (done) app.hide()
+            app.tell(if (done) "Saved to your photos" else "The picture couldn’t be saved")
+        }
+    }
+}
+
+/** Puts a picture in the phone’s photos. Older phones would need a permission for this, so there it does nothing. */
+suspend fun toPhotos(app: App, bytes: ByteArray): Boolean = Build.VERSION.SDK_INT >= 29 && bytes.size > 4 && withContext(Dispatchers.IO) {
+    runCatching {
+        val type = when (bytes[0]) { 0x89.toByte() -> "image/png"; 'G'.code.toByte() -> "image/gif"; 'R'.code.toByte() -> "image/webp"; else -> "image/jpeg" }
+        val store = app.context.contentResolver
+        val place = store.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "reddit-${System.currentTimeMillis()}")
+            put(MediaStore.Images.Media.MIME_TYPE, type)
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Reddit")
+        })!!
+        runCatching { store.openOutputStream(place)!!.use { it.write(bytes) } }.onFailure { store.delete(place, null, null) }.getOrThrow()
+    }.isSuccess
+}

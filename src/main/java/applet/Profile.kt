@@ -66,7 +66,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL) : Screen {
                 app.reveal(address, "Profile")
             }
             else Rows(app, live, listing, state, topInset(), refresh = { live.scope.launch { read(live) } },
-                empty = (if (selected == Part.ALL || selected == Part.POSTS || selected == Part.COMMENTS) "Nothing to see here" else "Nothing here yet") to if (own) "" else "u/$name may keep their posts and comments private.", header = {
+                empty = Bare(if (selected == Part.ALL || selected == Part.POSTS || selected == Part.COMMENTS) "Nothing to see here" else "Nothing here yet", if (own) "" else "u/$name may keep their posts and comments private."), header = {
                     item("person", "person") { Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { Top(app, live, own) } }
                     item("parts", "parts") {
                         Tabs(parts, selected, { it.label }, Modifier.widthIn(max = 720.dp).background(colors.card)) { part = it }
@@ -110,7 +110,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL) : Screen {
             if (trophies.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
                 for (one in trophies) Row(Modifier.background(colors.field, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(one.icon, 24.dp, Modifier.padding(end = 6.dp), one.name)
-                    Column { Label(one.name, size = 13, weight = FontWeight.SemiBold, lines = 1); if (one.text.isNotEmpty()) Label(one.text, size = 11, color = colors.quiet, lines = 1) }
+                    Column { Label(one.name, size = 13, weight = FontWeight.Bold, lines = 1); if (one.text.isNotEmpty()) Label(one.text, size = 11, color = colors.quiet, lines = 1) }
                 }
             }
         }
@@ -149,7 +149,7 @@ class MeScreen : Screen {
             Line("Switch or add account", glyph = Icons.Person) { app.show { Accounts(app) } }
             Line("Opened on this phone", glyph = Icons.Clock) { app.open(HistoryScreen()) }
             Head("App")
-            Line("Theme", app.appearance.look.label, glyph = Icons.Sun) { app.show { LookSheet(app) } }
+            Line("Theme", app.appearance.look.label, glyph = Icons.Theme) { app.show { LookSheet(app) } }
             Line("Settings", glyph = Icons.Settings) { app.open(SettingsScreen()) }
             return@Column
         }
@@ -173,7 +173,7 @@ class MeScreen : Screen {
         Line("Hidden", glyph = Icons.EyeOff) { part(Part.HIDDEN) }
         Line("Communities", glyph = Icons.Communities) { app.open(MineScreen()) }
         Head("App")
-        Line("Theme", app.appearance.look.label, glyph = Icons.Sun) { app.show { LookSheet(app) } }
+        Line("Theme", app.appearance.look.label, glyph = Icons.Theme) { app.show { LookSheet(app) } }
         Line("Settings", glyph = Icons.Settings) { app.open(SettingsScreen()) }
         Head("On Reddit’s website")
         Line("Chat", glyph = Icons.Chat) { app.reveal("/chat/", "Chat") }

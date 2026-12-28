@@ -79,7 +79,7 @@ fun SaidCard(app: App, live: Live, row: Said) {
         Label(row.title, Modifier.padding(top = 6.dp), 15, colors.quiet, FontWeight.Medium, 2)
         Row(Modifier.padding(top = 8.dp)) {
             Column(Modifier.weight(1f)) {
-                Label(row.author, size = 13, weight = FontWeight.SemiBold)
+                Label(row.author, size = 13, weight = FontWeight.Bold)
                 Label(held.edited ?: row.text, Modifier.padding(top = 2.dp), 15, lines = 6, height = 22f)
                 Label(counted(held.score, "point"), Modifier.padding(top = 6.dp), 13, colors.quiet)
                 if (row.post.startsWith("t3_") && row.post.length > 3) Pill("Parent post", quiet = true) { app.open(ThreadScreen(row.post)) }
@@ -97,10 +97,10 @@ fun FoundCard(app: App, live: Live, row: Found) =
                 Label("${row.subName} · ${ago(row.at)}", size = 13, color = colors.quiet, lines = 1)
             }
             val opened = row.id in live.data.openedIds
-            if (opened) Badge("Previously opened", Icons.Clock)
-            Label(row.title, Modifier.padding(vertical = 6.dp), 16, if (opened) colors.quiet else colors.text, FontWeight.SemiBold, 3, height = 22f)
+            if (opened) Badge("Opened", Icons.Clock)
+            Label(row.title, Modifier.padding(vertical = 6.dp), 16, if (opened) colors.quiet else colors.text, FontWeight.Bold, 3, height = 22f)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (row.nsfw) Label("NSFW · ", size = 13, color = colors.danger, weight = FontWeight.SemiBold)
+                if (row.nsfw) Label("NSFW · ", size = 13, color = colors.danger, weight = FontWeight.Bold)
                 if (row.spoiler) Label("Spoiler · ", size = 13, color = colors.quiet)
                 Label("${counted(row.score, "vote")} · ${counted(row.comments, "comment")}", size = 13, color = colors.quiet)
             }
@@ -118,7 +118,7 @@ fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false) {
     Row(Modifier.fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.open(CommunityScreen(row.name)) }.heightIn(min = 60.dp).padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(row.icon, 36.dp, Modifier.padding(end = 12.dp), row.name, square = true)
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Label("r/${row.name}", size = 16, weight = FontWeight.SemiBold, lines = 1)
+            Label("r/${row.name}", size = 16, weight = FontWeight.Bold, lines = 1)
             if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), size = 13, color = colors.quiet, lines = 1)
             if (row.text.isNotEmpty()) Label(row.text, size = 13, color = colors.quiet, lines = 2)
         }
@@ -148,7 +148,7 @@ private fun MessageRow(app: App, row: Message) {
     val who = if (sent && row.to.isNotEmpty()) "To " + row.to else if (row.author.isEmpty()) "" else "u/" + row.author
     val whom = if (row.author.isNotEmpty()) "u/${row.author}" else row.sub
     Column(Modifier.padding(bottom = 1.dp).fillMaxWidth().background(if (row.fresh) colors.unread else colors.card).clickable(role = Role.Button) { if (row.path.isNotEmpty()) app.follow(row.path) else open = !open }.padding(16.dp).semantics { if (row.fresh) stateDescription = "Unread" }) {
-        Label(row.title, size = 16, weight = if (row.fresh) FontWeight.Bold else FontWeight.SemiBold, lines = 2)
+        Label(row.title, size = 16, weight = if (row.fresh) FontWeight.Bold else FontWeight.Bold, lines = 2)
         Label(listOf(who, row.sub, ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 2.dp, bottom = 6.dp), 13, colors.quiet)
         if (open || row.path.isEmpty() && row.body.size < 3) Prose(row.body, size = 15, open = app::follow) else Label(glance(row.body), size = 15, lines = 3, height = 21f)
         // Only a message can be answered with one. A reply to a comment belongs in its thread.
@@ -161,7 +161,7 @@ private fun RuleRow(app: App, row: Rule) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.padding(bottom = 1.dp).fillMaxWidth().background(colors.card).clickable(enabled = row.body.isNotEmpty(), role = Role.Button) { open = !open }.semantics { if (row.body.isNotEmpty()) stateDescription = if (open) "Expanded" else "Collapsed" }) {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label("${row.id.substringAfter(':').toIntOrNull()?.plus(1) ?: ""}. ${row.title}", Modifier.weight(1f), 15, weight = FontWeight.SemiBold)
+            Label("${row.id.substringAfter(':').toIntOrNull()?.plus(1) ?: ""}. ${row.title}", Modifier.weight(1f), 15, weight = FontWeight.Bold)
             if (row.body.isNotEmpty()) Icon(if (open) Icons.Up else Icons.Down, colors.quiet, size = 16.dp)
         }
         if (open) Prose(row.body, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), 15, open = app::follow)

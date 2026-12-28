@@ -55,7 +55,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         }
         Column(Modifier.fillMaxSize().background(colors.card).navigationBarsPadding()) {
             Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Label("Comments", Modifier.weight(1f), 17, weight = FontWeight.SemiBold)
+                Label("Comments", Modifier.weight(1f), 17, weight = FontWeight.Bold)
                 Pill("Full discussion", quiet = true) {
                     app.leave()
                     if ((app.visits.top as? ThreadScreen)?.id != post.id)
@@ -103,7 +103,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
                 if (chrome) {
                     Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .45f)).statusBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Tap(Icons.Close, "Close", tint = Color.White) { app.leave() }
-                        Label(if (items.size > 1) "${pager.currentPage + 1} of ${items.size}" else "", Modifier.weight(1f).padding(start = 8.dp), 15, Color.White, FontWeight.SemiBold)
+                        Label(if (items.size > 1) "${pager.currentPage + 1} of ${items.size}" else "", Modifier.weight(1f).padding(start = 8.dp), 15, Color.White, FontWeight.Bold)
                         if (video == null) Tap(Icons.Photo, "Save picture", tint = Color.White) { scope.launch { app.tell(if (keep(app, items[pager.currentPage])) "Saved to your pictures" else "Couldn’t save the picture") } }
                         Tap(Icons.Share, "Share", tint = Color.White) { app.share(post?.path ?: items.firstOrNull()?.full.orEmpty()) }
                         if (post != null) Tap(Icons.Comment, if (discussing) "Hide comments" else "Comments", tint = Color.White) { discussing = !discussing }

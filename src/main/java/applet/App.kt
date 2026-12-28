@@ -41,7 +41,7 @@ interface Screen {
 }
 
 /** Something to be sure about before it happens. */
-class Question(val title: String, val text: String, val yes: String, val no: String = "Cancel", val not: () -> Unit = {}, val run: () -> Unit)
+class Question(val title: String, val text: String, val yes: String, val no: String = "Cancel", val danger: Boolean = false, val not: () -> Unit = {}, val run: () -> Unit)
 
 class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: () -> Unit)
 
@@ -113,6 +113,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     var ended by mutableStateOf(false)
     var sheet by mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null)
         private set
+    /** The communities at the side of Home are open. */
+    var drawer by mutableStateOf(false)
     var question by mutableStateOf<Question?>(null)
         private set
     var incoming by mutableStateOf<String?>(null)
@@ -153,6 +155,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     }
 
     fun open(screen: Screen) {
+        drawer = false
         if (visits.top.key == screen.key) { sheet = null; return }
         sheet = null
         bars.show()
@@ -169,7 +172,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun choose(tab: Tab) {
         when {
             tab.make == null -> member("post") { open(ComposeScreen(visits.stack.filterIsInstance<CommunityScreen>().lastOrNull()?.name.orEmpty())) }
-            tab != visits.tab -> { bars.show(); playback.stop(); visits.select(tab); if (tab == Tab.INBOX) live?.inbox?.look() }
+            tab != visits.tab -> { drawer = false; bars.show(); playback.stop(); visits.select(tab); if (tab == Tab.INBOX) live?.inbox?.look() }
             visits.stack.size > 1 -> { bars.show(); visits.reset() }
             else -> scope.launch { bars.show(); visits.top.top(this@App) }
         }
@@ -179,6 +182,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun back(): Boolean = when {
         question != null -> { question = null; true }
         sheet != null -> { sheet = null; true }
+        drawer -> { drawer = false; true }
         visits.top.back(this) -> true
         else -> leave()
     }
@@ -186,16 +190,16 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** How far a sheet follows the finger of a Back gesture. */
     val lean = Animatable(0f)
     /** Nothing is left for Back to close, so the system may show what is behind the applet. */
-    val bottom get() = question == null && sheet == null && visits.tab == Tab.HOME && visits.stack.size == 1
+    val bottom get() = question == null && sheet == null && !drawer && visits.tab == Tab.HOME && visits.stack.size == 1
 
     /** Shows what Back would leave behind while the finger still moves. */
     fun peek(progress: Float) {
         if (question != null) return
-        if (sheet != null) scope.launch { lean.snapTo(progress) } else if (!visits.top.steady) visits.peek(progress)
+        if (sheet != null || drawer) scope.launch { lean.snapTo(progress) } else if (!visits.top.steady) visits.peek(progress)
     }
 
     /** The finger went back, or Back did something else than leave the page. */
-    fun settle() { scope.launch { lean.animateTo(0f, Motion.quick()) }; visits.settle() }
+    fun settle() { scope.launch { lean.animateTo(0f, Motion.settle()) }; visits.settle() }
 
     /** Leaves the page, whatever is open inside it. */
     fun leave(): Boolean {
@@ -207,7 +211,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     fun show(content: @Composable ColumnScope.() -> Unit) { sheet = content }
     fun hide() { sheet = null }
-    fun ask(title: String, text: String, yes: String, no: String = "Cancel", not: () -> Unit = {}, run: () -> Unit) { sheet = null; question = Question(title, text, yes, no, not, run) }
+    fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = false, not: () -> Unit = {}, run: () -> Unit) { sheet = null; question = Question(title, text, yes, no, danger, not, run) }
     fun answered() { question = null }
 
     fun tell(text: String, action: String? = null, glyph: Glyph? = null, run: () -> Unit = {}) { toast = Toast(text, action, glyph, run) }
@@ -299,6 +303,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         question = null
         toast = null
         bare.clear()
+        drawer = false
         visits.clear()
     }
 
@@ -314,7 +319,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 /** The five places in the bottom bar. The one without [make] opens over the page the reader is on. */
 enum class Tab(val label: String, val line: Glyph, val fill: Glyph, val make: (() -> Screen)?) {
     HOME("Home", Icons.Home, Icons.HomeFill, { HomeScreen() }),
-    DISCOVER("Explore", Icons.Search, Icons.SearchFill, { DiscoverScreen() }),
+    DISCOVER("Explore", Icons.Explore, Icons.ExploreFill, { DiscoverScreen() }),
     CREATE("Create", Icons.Plus, Icons.Plus, null),
     INBOX("Inbox", Icons.Bell, Icons.BellFill, { InboxScreen() }),
     ME("You", Icons.Person, Icons.PersonFill, { MeScreen() })
@@ -362,7 +367,7 @@ class Visits(private val scope: CoroutineScope) {
         peeking = false
         leaving = stack.removeAt(stack.lastIndex)
         motion = scope.launch {
-            cover.animateTo(0f, Motion.rise())
+            cover.animateTo(0f, if (leaving?.rises == true) Motion.fall() else Motion.pageAway())
             leaving = null
             cover.snapTo(1f)
         }
@@ -374,14 +379,14 @@ class Visits(private val scope: CoroutineScope) {
         if (stack.size < 2 || leaving != null) return
         peeking = true
         motion?.cancel()
-        motion = scope.launch(start = CoroutineStart.UNDISPATCHED) { cover.snapTo(1f - progress * .3f) }
+        motion = scope.launch(start = CoroutineStart.UNDISPATCHED) { cover.snapTo(1f - progress * .35f) }
     }
 
     fun settle() {
         if (!peeking) return
         peeking = false
         motion?.cancel()
-        motion = scope.launch { cover.animateTo(1f, Motion.quick()) }
+        motion = scope.launch { cover.animateTo(1f, Motion.settle()) }
     }
 
     fun reset() {
@@ -389,7 +394,21 @@ class Visits(private val scope: CoroutineScope) {
         pop()
     }
 
-    fun select(next: Tab) { leaving = null; tab = next }
+    /** How far the page of a newly chosen tab has come in, and from which side. */
+    val entry = Animatable(1f)
+    var way = 1
+        private set
+
+    fun select(next: Tab) {
+        leaving = null
+        way = if (next > tab) 1 else -1
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            cover.snapTo(1f)
+            entry.snapTo(0f)
+            tab = next
+            entry.animateTo(1f, Motion.tab())
+        }
+    }
 
     fun clear() {
         leaving = null

@@ -13,7 +13,9 @@ enum class TextSize(val label: String, val scale: Float) {
     NORMAL("Default", 1f), LARGE("Large", 1.15f), LARGER("Larger", 1.3f)
 }
 
-enum class Density(val label: String) { CARD("Card"), COMPACT("Compact"), CLASSIC("Classic") }
+enum class Density(val label: String, val detail: String) {
+    CARD("Card", "Full pictures and a text preview"), CLASSIC("Classic", "Title with a small picture"), COMPACT("Compact", "Titles only, most per screen")
+}
 
 /** How the applet looks and moves. These choices belong to this phone, not to an account. */
 class Appearance(private val store: SharedPreferences) {
@@ -21,9 +23,10 @@ class Appearance(private val store: SharedPreferences) {
     var density by choice("density", Density.CARD, Density.entries)
     var textSize by choice("textSize", TextSize.NORMAL, TextSize.entries)
     var tapMedia by switch("tapMedia", false)
-    var swipeSave by switch("swipeSave", false)
     var autoplay by switch("autoplay", true)
     var swipes by switch("swipes", false)
+    var swipeRight by choice("swipeRight", Swipe.UPVOTE, Swipe.entries)
+    var swipeLeft by choice("swipeLeft", Swipe.SAVE, Swipe.entries)
     /** Adult pictures stay covered until they are tapped. */
     var blur by switch("blur", true)
 

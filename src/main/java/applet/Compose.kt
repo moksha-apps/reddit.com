@@ -44,7 +44,7 @@ private fun WriteBar(app: App, title: String, word: String, ready: Boolean, busy
 private fun App.leaving(draft: String, text: String, changed: Boolean): Boolean {
     val live = live
     if (live == null || !changed) return false
-    ask("Keep this draft?", "Text stays on this phone for this account. Pick attachments again when you return.", "Keep", "Discard", { live.drafts.remove(draft); leave() }) { live.drafts[draft] = text; leave() }
+    ask("Keep this draft?", "Text stays on this phone for this account. Pick attachments again when you return.", "Keep draft", "Discard", not = { live.drafts.remove(draft); leave() }) { live.drafts[draft] = text; leave() }
     return true
 }
 
@@ -84,8 +84,8 @@ class ReplyScreen(private val id: String, private val post: String, private val 
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
             WriteBar(app, if (author == null) "Add a comment" else "Reply", "Send", text.isNotBlank(), busy) { send(app, live) }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
-                author?.let { Label("u/$it", Modifier.padding(bottom = 4.dp), 13, colors.quiet, FontWeight.SemiBold) }
-                Label(title, size = 15, color = colors.quiet, weight = if (author == null) FontWeight.SemiBold else FontWeight.Normal, lines = 8, height = 21f)
+                author?.let { Label("u/$it", Modifier.padding(bottom = 4.dp), 13, colors.quiet, FontWeight.Bold) }
+                Label(title, size = 15, color = colors.quiet, weight = if (author == null) FontWeight.Bold else FontWeight.Normal, lines = 8, height = 21f)
                 Divider(Modifier.padding(vertical = 12.dp))
                 Trouble(trouble, unsure) { send(app, live, true) }
                 Field(text, { text = it; live.drafts.saveDraft(key, it, post) }, if (author == null) "What do you think?" else "Your reply", Modifier.heightIn(min = 160.dp).focusRequester(field), size = 17, plain = true, enabled = !busy, markdown = true)
@@ -111,7 +111,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
                     it.added(Remark(new, id, post, self?.name.orEmpty(), "", System.currentTimeMillis(), false, 1, false, 0, 1, false, false, false, false, false, "", path, false, false, true, false, false, paragraphs(words), false))
                 }
                 if (app.visits.top === this@ReplyScreen) app.leave()
-                app.tell("Your comment is on Reddit")
+                app.tell("Comment posted")
             } finally { busy = false }
         }
     }
@@ -290,8 +290,8 @@ class MessageScreen(private val to: String = "", title: String = "") : Screen {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
                 Trouble(trouble, unsure) { send(app, live, true) }
                 if (to.isEmpty()) Field(name, { name = it.trim() }, "To: u/name or r/community", Modifier.padding(bottom = 12.dp), one = true, enabled = !busy, capitals = false)
-                else Label("To $to", Modifier.padding(bottom = 12.dp), 15, colors.quiet, FontWeight.SemiBold)
-                Field(title, { title = it.replace('\n', ' ').take(100) }, "Subject", size = 19, weight = FontWeight.SemiBold, plain = true, enabled = !busy)
+                else Label("To $to", Modifier.padding(bottom = 12.dp), 15, colors.quiet, FontWeight.Bold)
+                Field(title, { title = it.replace('\n', ' ').take(100) }, "Subject", size = 19, weight = FontWeight.Bold, plain = true, enabled = !busy)
                 Divider(Modifier.padding(vertical = 8.dp))
                 Field(text, { text = it }, "Message", Modifier.heightIn(min = 160.dp), size = 16, plain = true, enabled = !busy)
             }
@@ -445,7 +445,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                     else Label("Checking posting rules…", size = 14, color = colors.quiet)
                 }
                 Trouble(trouble, unsure && ready, Modifier.padding(top = 8.dp)) { send(app, live, true) }
-                Field(title, { title = it.replace('\n', ' ') }, "Title", Modifier.padding(top = 12.dp), size = 21, weight = FontWeight.SemiBold, plain = true, enabled = idle)
+                Field(title, { title = it.replace('\n', ' ') }, "Title", Modifier.padding(top = 12.dp), size = 21, weight = FontWeight.Bold, plain = true, enabled = idle)
                 if (title.length > titleLimit - 50) Label("${title.length} of $titleLimit", size = 13, color = if (title.length > titleLimit) colors.danger else colors.quiet)
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                     val flairs = rules?.rows.orEmpty().filterIsInstance<Flair>()

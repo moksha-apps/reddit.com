@@ -95,7 +95,7 @@ class CommunityScreen(val name: String) : Screen {
                     }
                 }
             }
-            else Rows(app, live, listing, state, topInset(), empty = "No posts to show" to if (guest) "Open r/$name on Reddit to check access." else "Try another sort or filter.", inside = name, viewKey = key, include = { row ->
+            else Rows(app, live, listing, state, topInset(), empty = Bare("No posts to show", if (guest) "Open r/$name on Reddit to check access." else "Try another sort or filter.", Art.BLOOM), inside = name, viewKey = key, include = { row ->
                 row is Post && (flair.isEmpty() || row.flair == flair) && when (section) {
                     Section.POSTS -> true
                     Section.MEDIA -> row.media is Stills || row.media is Video
@@ -204,7 +204,7 @@ class AboutScreen(private val name: String) : Screen {
             }).also { this.listing = it }
         }
         Framed(app, { Crown(app, "About r/$name") { Tap(Icons.Globe, "Open on Reddit", tint = colors.quiet) { app.reveal("/r/$name/", "r/$name") } } }) {
-            Rows(app, live, listing, state, topInset(), empty = "Nothing to read here" to "This community has not described itself.")
+            Rows(app, live, listing, state, topInset(), empty = Bare("Nothing to read here", "This community has not described itself."))
         }
     }
 
@@ -222,7 +222,7 @@ class WikiScreen(private val name: String, private val page: String = "index") :
     override fun Draw(app: App, live: Live) {
         val listing = remember { listing ?: Listing(live, "wiki", address).also { this.listing = it } }
         Framed(app, { Crown(app, "r/$name wiki") { Tap(Icons.Globe, "Open on Reddit", tint = colors.quiet) { app.reveal(address, "r/$name wiki") } } }) {
-            Rows(app, live, listing, state, topInset(), empty = "Nothing to read here" to "This community has no such page.")
+            Rows(app, live, listing, state, topInset(), empty = Bare("Nothing to read here", "This community has no such page."))
         }
     }
 
@@ -247,7 +247,7 @@ class CustomScreen(private val path: String, private val name: String) : Screen 
         Framed(app, {
             Crown(app, name) { Tap(Icons.Dots, "More", tint = colors.quiet) { app.show { Menu(app, live) } } }
         }) {
-            Rows(app, live, listing, state, topInset(), viewKey = key, empty = "No posts here" to "Open a community, then choose Add to a custom feed in its menu.", header = {
+            Rows(app, live, listing, state, topInset(), viewKey = key, empty = Bare("No posts here", "Open a community, then choose Add to a custom feed in its menu.", Art.WEAVE), header = {
                 item("sort", "sort") {
                     Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
                         ViewChip(app, live, key)

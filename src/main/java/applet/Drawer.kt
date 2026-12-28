@@ -1,0 +1,90 @@
+package applet
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+/** The panel at the side of Home. It follows the finger, and its content leaves with it. */
+@Composable
+fun DrawerHost(app: App, live: Live) {
+    val open = remember { Animatable(0f) }
+    LaunchedEffect(app.drawer) { if (app.drawer) open.animateTo(1f, Motion.rise()) else open.animateTo(0f, Motion.fall()) }
+    val there by remember { derivedStateOf { open.value > 0f } }
+    if (!there && !app.drawer) return
+    val scope = rememberCoroutineScope()
+    val edge = colors.edge
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val room = minOf(326.dp, maxWidth - 48.dp)
+        val width = with(androidx.compose.ui.platform.LocalDensity.current) { room.toPx() }
+        val drag = Modifier.draggable(rememberDraggableState { by -> scope.launch { open.snapTo((open.value + by / width).coerceIn(0f, 1f)) } }, Orientation.Horizontal,
+            onDragStopped = { speed -> if (speed < -900f || speed < 200f && open.value < .6f) app.drawer = false else open.animateTo(1f, Motion.settle(), speed / width) })
+        Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .4f * open.value) }.then(drag).pointerInput(Unit) { detectTapGestures { app.drawer = false } }
+            .semantics { contentDescription = "Close"; onClick { app.drawer = false; true } })
+        Column(Modifier.width(room).fillMaxHeight().graphicsLayer { translationX = (open.value * (1f - app.lean.value * .15f) - 1f) * size.width }.background(colors.card)
+            .drawBehind { drawRect(edge, Offset(size.width - 1.dp.toPx(), 0f), size.copy(width = 1.dp.toPx())) }.then(drag).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = "Communities" }.statusBarsPadding()) {
+            Side(app, live)
+        }
+    }
+}
+
+@Composable
+private fun Side(app: App, live: Live) {
+    val member = live.account.phase == Phase.READY
+    val mine = live.mine
+    fun go(run: () -> Unit) { app.drawer = false; run() }
+    Row(Modifier.fillMaxWidth().ruled().height(BarHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label("Communities", Modifier.weight(1f).semantics { heading() }, 20, colors.text, FontWeight.Bold)
+        Tap(Icons.Settings, "Settings") { go { app.open(SettingsScreen()) } }
+    }
+    val starred = mine.communities.filter { live.marks.community(it.name).favorite }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+        if (!member) {
+            item("guest") {
+                Column(Modifier.padding(16.dp)) {
+                    Label("Sign in to see the communities you joined and your custom feeds.", size = 15, color = colors.quiet, height = 23f)
+                    Pill("Sign in", Modifier.padding(top = 10.dp), height = 46.dp) { go { app.signIn() } }
+                }
+            }
+        } else {
+            item("make") { SheetRow("Create a community", Icons.Plus, detail = "Opens on Reddit") { go { app.reveal(Site.CREATE_COMMUNITY, "Create a community") } } }
+            if (starred.isNotEmpty()) item("head:star") { Eyebrow("Favourites") }
+            items(starred, { "star:${it.id}" }) { Place(app, live, it, Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.fade())) }
+            item("head:custom") { Eyebrow("Custom feeds", link = if (mine.custom.isEmpty()) "New" else "Manage") { go { if (mine.custom.isEmpty()) app.open(FolderScreen()) else app.open(MineScreen()) } } }
+            items(mine.custom, { "feed:${it.path}" }) { one -> SheetRow(one.name, Icons.Folder) { go { app.open(CustomScreen(one.path, one.name)) } } }
+            item("head:joined") { Eyebrow("Joined") }
+            items(mine.communities, { "joined:${it.id}" }) { Place(app, live, it, Modifier.animateItem(null, Motion.grow(), Motion.fade())) }
+            if (!mine.loaded) item("wait") {
+                if (mine.failed) Column(Modifier.padding(16.dp)) {
+                    Label("Your communities didn’t load.", size = 15, color = colors.quiet)
+                    Pill("Try again", Modifier.padding(top = 6.dp), quiet = true, glyph = Icons.Reload) { mine.stale() }
+                } else Bones(posts = false, count = 2)
+            } else if (mine.communities.isEmpty()) item("none") { Label("Communities you join show up here.", Modifier.padding(16.dp), 15, colors.quiet) }
+        }
+        item("all") { SheetRow("All communities", Icons.Communities) { go { app.choose(Tab.DISCOVER) } } }
+    }
+}
+
+@Composable
+private fun Place(app: App, live: Live, one: Community, modifier: Modifier) =
+    Row(modifier.fillMaxWidth().clickable(role = Role.Button) { app.open(CommunityScreen(one.name)) }.ruled().heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val tie = live.marks.community(one.name)
+        Avatar(one.icon, 28.dp, Modifier.padding(end = 12.dp), one.name, square = true)
+        Label("r/${one.name}", Modifier.weight(1f), 15, weight = FontWeight.Medium, lines = 1)
+        Tap(if (tie.favorite) Icons.StarFill else Icons.Star, if (tie.favorite) "Remove r/${one.name} from favourites" else "Add r/${one.name} to favourites", Modifier.pops(tie.favorite),
+            if (tie.favorite) colors.accent else colors.quiet, 21.dp) { live.marks.favorite(one.name, one.id) }
+    }

@@ -36,7 +36,7 @@ class InboxScreen : Screen {
     @Composable
     override fun Draw(app: App, live: Live) {
         if (live.account.phase == Phase.GUEST) {
-            Blank("Sign in to see your inbox", "Replies to your posts and comments show up here.", Modifier.statusBarsPadding().padding(top = 24.dp), "Sign in") { app.signIn() }
+            Blank("Sign in to see your inbox", "Replies to your posts and comments show up here.", Modifier.statusBarsPadding().padding(top = 24.dp), action = "Sign in") { app.signIn() }
             return
         }
         val (listing, state) = held(live)
@@ -55,7 +55,7 @@ class InboxScreen : Screen {
             }
             Tabs(Side.entries, side, { it.label }) { if (it == Side.CHAT) app.reveal("/chat/", "Chat and requests") else side = it }
         }) {
-            Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = if (side == Side.ACTIVITY) "No activity yet" to "Replies, mentions and news from your communities show up here." else "No messages" to "Messages from people and communities show up here.",
+            Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = if (side == Side.ACTIVITY) Bare("You don’t have any activity yet", "Replies, votes and mentions show here.", Art.BLOOM, "Find a community") { app.choose(Tab.DISCOVER) } else Bare("No messages yet", "Messages from people and communities show here."),
                 refresh = { live.inbox.clear(); live.inbox.look() },
                 header = {
                     if (side == Side.MESSAGES) item("folders") {

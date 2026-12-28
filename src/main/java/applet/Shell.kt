@@ -56,7 +56,10 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
         val pages = visits.stack.takeLast(if (leaving == null) 2 else 1) + listOfNotNull(leaving)
         Beneath(app) {
             if (wide && !bare) BottomBar(app, live, Modifier, rail = true)
-            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().nestedScroll(app.bars)) {
+            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().nestedScroll(app.bars).graphicsLayer {
+                alpha = visits.entry.value
+                translationX = (1f - visits.entry.value) * 28.dp.toPx() * visits.way
+            }) {
                 pages.forEachIndexed { index, page ->
                     key(page) {
                         val upper = index == pages.lastIndex && pages.size > 1
@@ -66,10 +69,14 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                         // Covered, it cannot be reached. It is still drawn when the page above lets it through.
                         val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
                         Box(Modifier.fillMaxSize().graphicsLayer {
+                            // The viewer moves its own picture, from where it was tapped and back.
                             if (upper && page.clear) alpha = visits.cover.value
                             else if (upper && page.rises) translationY = (1f - visits.cover.value) * size.height
-                            else if (upper) translationX = (1f - visits.cover.value) * size.width
-                            else if (under && !pages.last().rises && !pages.last().clear) translationX = -visits.cover.value * size.width * .2f
+                            else if (upper) {
+                                // It comes in from close by while it fades, so the eye never has to cross the whole screen.
+                                translationX = (1f - visits.cover.value) * size.width * Motion.step
+                                alpha = (visits.cover.value / .6f).coerceAtMost(1f)
+                            } else if (under && !pages.last().rises && !pages.last().clear) translationX = -visits.cover.value * size.width * Motion.step / 3
                         }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier).drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f)) drawRect(paper) }
                             .pointerInput(Unit) { detectTapGestures { } }) { CompositionLocalProvider(LocalFront provides (page === visits.top)) { page.Draw(app, live) } }
                     }
@@ -80,6 +87,7 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
             BottomBar(app, live, Modifier.align(Alignment.Bottom).graphicsLayer { translationY = app.bars.level * size.height })
         }
         Box(if (live.account.covered) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) {
+            DrawerHost(app, live)
             SheetHost(app)
             AskHost(app)
         }
@@ -91,7 +99,7 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
 /** What a sheet, a question or an account that is not proven covers. A screen reader cannot reach it until then. */
 @Composable
 private fun Beneath(app: App, content: @Composable RowScope.() -> Unit) =
-    Row(Modifier.fillMaxSize().then(if (app.sheet != null || app.question != null || app.live?.account?.covered == true) Modifier.clearAndSetSemantics { } else Modifier), content = content)
+    Row(Modifier.fillMaxSize().then(if (app.sheet != null || app.question != null || app.drawer || app.live?.account?.covered == true) Modifier.clearAndSetSemantics { } else Modifier), content = content)
 
 /** Public choices are independent of the website's account check. */
 @Composable
