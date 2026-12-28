@@ -64,7 +64,9 @@ Explore shows topics and suggested communities. Search offers suggestions and re
 
 - [ ] Join from a suggestion. Check all five result types, community scope, removing that scope, flair, author and parent links. Check time ranges and Relevance, Hot, Top, New and Comment count where offered.
 - [x] ✅ On Samsung at `2005dff`, the native guest search for books reported restricted access. "Open Reddit" showed results for the same query. Back returned to the search, then to guest Popular.
-- [ ] On both engines, check that "Search on Reddit" comes first after a refusal. Verify the submitted query, community, result type, sort and time range on Reddit. Return with Back and try "Retry search". Test empty results separately.
+- [x] ✅ On Samsung at `96dd73c`, a guest opened Search while Popular was still loading and selected books from recent searches. Native search reported restricted access. "Search on Reddit" appeared above "Retry search" and opened live results for the same query on Reddit's website. Back restored the original search with both buttons.
+- [ ] Repeat the website visit and Back in both browser engines. Check that Reddit receives the selected community, result type, sort and time range. Confirm that Back alone does not retry the refused search.
+- [ ] Tap "Retry search" and check that the app requests the same query once. Verify live native results and a confirmed empty search separately.
 - [ ] Remove one recent query and clear the rest. Check after restart.
 - [ ] Show trending terms when Reddit supplies them, separately from recent searches.
 - [ ] Explore opens Answers on Reddit. Check question progress, follow-ups, history and clearing there. The app has no separate Answers editor or history screen.
@@ -172,14 +174,20 @@ Phone-wide choices include theme, default density, text size, media loading, aut
 
 ## Remaining verification
 
-- [x] ✅ With the guest recovery changes, all 18 existing Node tests, Kotlin reading rules, strict TypeScript, the applet check and the default Dev build passed. Android lint reported 22 warnings and no errors.
+- [x] ✅ At `96dd73c`, all 18 existing Node tests, Kotlin reading rules, strict TypeScript, the applet check and the default Dev build passed. Android lint reported 22 warnings and no errors.
+- [x] ✅ At `96dd73c`, the Samsung phone accepted an in-place Dev update with the same signer and version code 1.
 - [x] ✅ The Dev APK signature verified. The generated browser trust policy, applet manifest and page module matched the APK byte for byte. So did the platform Reader at `res/raw/moksha_reader.js`, the four fonts and their two OFL notices.
 - [x] ✅ The APK defines `LicenseNoticesKt` in its DEX files. Both font notices decoded as UTF-8 and fit within the viewer's length limit.
 - [x] ✅ The guest recovery review closed with no outstanding findings at `5efb6ae`.
 
 ### Guest reader timing
 
-On Samsung at `2005dff`, the first cold display after the in-place Dev update took 2,761 ms. Android reported 23 janky frames out of 47 in the first ten seconds. This was a debuggable build on a variable network. No native Popular card appeared in this run.
+Each Samsung measurement covers one cold start after an in-place Dev update. Both builds were debuggable and network conditions varied. Neither run established a time to the first native Popular post. At `2005dff`, Popular showed no native cards. At `96dd73c`, the guest opened Search while Popular was still loading.
+
+| Revision | Time to first display | Janky frames in the first ten seconds |
+| --- | ---: | ---: |
+| `2005dff` | 2,761 ms | 23 of 47 |
+| `96dd73c` | 2,100 ms | 14 of 19 |
 
 On a Mac, a Node fixture timed guest Popular reads of 20 synthetic cards. Each median covers 15 samples per revision and excludes browser work, network time and drawing.
 
