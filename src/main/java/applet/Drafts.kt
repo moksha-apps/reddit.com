@@ -41,7 +41,7 @@ class DraftsScreen(private val from: String = "") : Screen {
                         else Tap(Icons.Trash, "Delete draft", tint = colors.quiet, size = 21.dp) { delete(app, live, setOf(one.key)) }
                     }) {
                     Label(one.title, size = 15, weight = FontWeight.Medium, lines = 2, height = 21f)
-                    Label(listOf(one.detail, since(one.at)).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 1)
+                    Label(listOf(one.detail, since(one.at)).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 2.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
                 }
             }
         }

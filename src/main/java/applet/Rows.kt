@@ -145,7 +145,7 @@ fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false, se
         else JoinButton(tie.joined, Modifier.padding(end = 8.dp)) { app.joinOrLeave(live, row.name, row.id) }
     }) {
         Label("r/${row.name}", size = 15, weight = FontWeight.Bold, lines = 1)
-        if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), Modifier.padding(top = 1.dp), 13, colors.quiet, lines = 1)
+        if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), Modifier.padding(top = 1.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
         if (row.text.isNotEmpty()) Label(row.text, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 2)
     }
 }
@@ -154,5 +154,5 @@ fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false, se
 private fun PersonRow(app: App, row: Person, spot: Spot = rememberSpot()) = ListRow({ app.open(ProfileScreen(row.name, from = spot.rect)) }, lead = { Avatar(row.icon, 40.dp, Modifier.spot(spot), row.name) }, trail = { Icon(Icons.Right, colors.quiet, Modifier.padding(end = 8.dp), 17.dp) }) {
     Label("u/${row.name}", size = 15, weight = FontWeight.Bold, lines = 1)
     val words = row.role.ifEmpty { if (row.karma > 0) "${short(row.karma)} karma" else "" }
-    if (words.isNotEmpty()) Label(words, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 1)
+    if (words.isNotEmpty()) Label(words, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
 }

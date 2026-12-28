@@ -29,7 +29,7 @@ fun NoticeRow(app: App, live: Live, row: Notice) = ListRow({ app.follow(row.path
 }) {
     val sub = if (row.path.startsWith("/r/")) "r/" + row.path.split('/')[2] else ""
     Label(row.title, size = 15, weight = if (row.fresh) FontWeight.Bold else FontWeight.Medium, lines = 3)
-    Label(listOf(since(row.at), sub).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 1)
+    Label(listOf(since(row.at), sub).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 2.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
     if (row.text.isNotEmpty()) Label(row.text, Modifier.padding(top = 3.dp), 14, lines = 3)
 }
 

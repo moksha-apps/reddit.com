@@ -14,7 +14,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 /** The part of time a list of the best posts covers. */
@@ -181,7 +183,7 @@ class CommunityScreen(val name: String) : Screen {
         val about = about
         val tie = live.marks.community(name)
         // Large text leaves no room for the buttons beside the name.
-        val large = LocalDensity.current.fontScale > 1.3f
+        val large = largeText
         val buttons: @Composable () -> Unit = {
             if (about != null) {
                 if (tie.joined) Tap(if (tie.level == "OFF" || tie.level.isEmpty()) Icons.Bell else Icons.BellFill, "Notifications", tint = colors.accent) { app.show { Levels(app, live, name, about.id) } }
@@ -194,7 +196,14 @@ class CommunityScreen(val name: String) : Screen {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(about?.icon.orEmpty(), 48.dp, Modifier.padding(end = 12.dp), name, square = true)
                 Column(Modifier.weight(1f)) {
-                    Label("r/${about?.name ?: name}", Modifier.semantics { heading() }, 19, colors.text, FontWeight.Bold, 2, height = 24f)
+                    val title = "r/${about?.name ?: name}"
+                    val measure = rememberTextMeasurer()
+                    val style = style(19, colors.text, FontWeight.Bold, height = 24f)
+                    // A name that nearly fits gets a little smaller, because a line would end right after its "r/".
+                    BoxWithConstraints(Modifier.semantics(mergeDescendants = true) { heading() }) {
+                        val size = (19 downTo 14).firstOrNull { measure.measure(title, style.copy(fontSize = it.sp), maxLines = 1, softWrap = false).size.width <= constraints.maxWidth } ?: 19
+                        Label(title, Modifier, size, colors.text, FontWeight.Bold, 2, height = 24f)
+                    }
                     if (about != null) Label(listOfNotNull(counted(about.members, "member"), "${short(about.here)} here now".takeIf { about.here > 0 }, "NSFW".takeIf { about.nsfw }, about.type.takeIf { it != "public" }).joinToString(" · "), size = 13, color = colors.quiet, lines = 2)
                 }
                 if (!large) buttons()

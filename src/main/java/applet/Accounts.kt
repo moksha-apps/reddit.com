@@ -41,7 +41,7 @@ private fun Names(profiles: Profiles, id: String, use: Boolean = false) {
     val face = profiles.face(id)
     Label(face?.name ?: profiles.label(id), size = 15, weight = FontWeight.Medium, lines = 1)
     val detail = listOf(if (face != null && face.karma >= 0) short(face.karma) + " karma" else "", if (use) "in use" else "").filter { it.isNotEmpty() }.joinToString(" · ")
-    if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 1)
+    if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
 }
 
 class AccountsScreen : SettingsPage("Manage accounts", "", { app, _ ->
@@ -61,7 +61,7 @@ private fun Order(app: App) {
     val profiles = app.profiles
     val touch = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val high = (32 + 34 * LocalDensity.current.fontScale).dp
+    val high = (32 + (if (largeText) 52 else 34) * LocalDensity.current.fontScale).dp
     val step = with(LocalDensity.current) { high.toPx() }
     Box(Modifier.fillMaxWidth().height(high * profiles.order.size)) {
         profiles.order.forEachIndexed { index, id ->

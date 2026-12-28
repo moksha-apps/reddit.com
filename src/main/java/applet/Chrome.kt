@@ -101,7 +101,7 @@ fun Crown(app: App, title: String, close: Boolean = false, sub: String = "", lea
     Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (lead != null) lead() else Tap(if (close) Icons.Close else Icons.Back, if (close) "Close" else "Back") { app.back() }
         Column(Modifier.padding(start = 4.dp).weight(1f)) {
-            Label(title, Modifier.semantics { heading() }, 18, colors.text, FontWeight.Bold, 1)
+            Fitted(title, Modifier.semantics { heading() }, 18, 11)
             // A second line does not fit the bar when the text is large.
             if (sub.isNotEmpty() && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f) Label(sub, size = 12, color = colors.quiet, lines = 1)
         }

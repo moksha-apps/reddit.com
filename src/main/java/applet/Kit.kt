@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
@@ -78,6 +79,15 @@ private class PressNode(private val source: InteractionSource) : Modifier.Node()
 fun Label(text: String, modifier: Modifier = Modifier, size: Int = 16, color: Color = colors.text, weight: FontWeight = FontWeight.Normal,
           lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.3f, mono: Boolean = false, spacing: TextUnit = TextUnit.Unspecified) =
     BasicText(text, modifier, maxLines = lines, overflow = TextOverflow.Ellipsis, style = style(size, color, weight, align, height, mono, spacing))
+
+/** Text large enough that a row has to give it more room. */
+val largeText @Composable get() = LocalDensity.current.fontScale > 1.3f
+
+/** One line that gets smaller before it loses its end, for a name or title with little room. */
+@Composable
+fun Fitted(text: String, modifier: Modifier, size: Int, least: Int, color: Color = colors.text) =
+    BasicText(text, modifier, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style(size, color, FontWeight.Bold),
+        autoSize = TextAutoSize.StepBased(least.sp, size.sp, 1.sp))
 
 @Composable
 fun style(size: Int, color: Color, weight: FontWeight = FontWeight.Normal, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.3f, mono: Boolean = false, spacing: TextUnit = TextUnit.Unspecified) =
@@ -166,11 +176,16 @@ fun Banner(text: String, modifier: Modifier = Modifier, glyph: Glyph = Icons.Inf
 
 /** The small heading over a group of rows. */
 @Composable
-fun Eyebrow(text: String, modifier: Modifier = Modifier, link: String = "", run: () -> Unit = {}) =
-    Row(modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label(text.uppercase(), Modifier.weight(1f).semantics { heading(); contentDescription = text }, 11, colors.danger, FontWeight.Medium, mono = true, spacing = 1.sp)
-        if (link.isNotEmpty()) TextButton(link, size = 14, action = run)
+fun Eyebrow(text: String, modifier: Modifier = Modifier, link: String = "", run: () -> Unit = {}) {
+    val below = largeText && link.isNotEmpty()
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(text.uppercase(), Modifier.weight(1f).semantics { heading(); contentDescription = text }, 11, colors.danger, FontWeight.Medium, mono = true, spacing = 1.sp)
+            if (link.isNotEmpty() && !below) TextButton(link, size = 14, action = run)
+        }
+        if (below) TextButton(link, Modifier.padding(start = 4.dp), size = 14, action = run)
     }
+}
 
 /** A round mark that is filled in for the choice that is on. */
 @Composable
