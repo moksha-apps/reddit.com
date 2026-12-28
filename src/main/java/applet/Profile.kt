@@ -24,22 +24,36 @@ class ProfileScreen(val name: String, part: Part = Part.ALL) : Screen {
     private var part by mutableStateOf(part)
     private var person by mutableStateOf<Profile?>(null)
     private var trophies by mutableStateOf<List<Trophy>>(emptyList())
-    private var gate by mutableIntStateOf(0)
+    private var gate by mutableStateOf<String?>(null)
     private val lists = HashMap<Part, Pair<Listing, LazyListState>>()
 
-    private fun held(live: Live) = lists.getOrPut(part) { Listing(live, "posts", Site.user(name, part.path)) to LazyListState() }
+    private fun held(live: Live, selected: Part) = lists.getOrPut(selected) {
+        Listing(live, "posts", Site.user(name, selected.path), hiddenPosts = selected == Part.HIDDEN) to LazyListState()
+    }
 
     private suspend fun read(live: Live) {
         val answer = live.reader.read("person", "name" to name)
-        if (answer.status == "gate") gate = answer.code
+        if (answer.status == "gate") {
+            person = null
+            trophies = emptyList()
+            gate = when {
+                answer.head.optString("reason") == "suspended" -> "This account is suspended"
+                answer.code == 404 -> "There is no u/$name"
+                answer.code == 403 -> "Reddit restricted access to this profile"
+                else -> "This profile is unavailable"
+            }
+        }
+        if (answer.good) gate = null
         (answer.rows.firstOrNull() as? Profile)?.let { live.marks.take(listOf(it)); person = it; trophies = answer.rows.filterIsInstance<Trophy>() }
     }
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        LaunchedEffect(Unit) { if (person == null) live.scope.launch { read(live) } }
+        LaunchedEffect(app.returns) { if (person == null && !app.away) read(live) }
         val own = name.equals(live.account.self?.name, true)
-        val (listing, state) = held(live)
+        val parts = if (own) Part.entries else Part.entries.take(3)
+        val selected = part.takeIf { it in parts } ?: Part.ALL
+        val (listing, state) = held(live, selected)
         Framed(app, {
             Crown(app, "u/${person?.name ?: name}") {
                 Tap(Icons.Search, "Search posts by this person") { app.open(SearchScreen("author:$name ")) }
@@ -47,12 +61,15 @@ class ProfileScreen(val name: String, part: Part = Part.ALL) : Screen {
                 person?.let { found -> Tap(Icons.Dots, "More options", tint = colors.quiet) { app.show { Menu(app, live, found, own) } } }
             }
         }) {
-            if (gate != 0) Blank(if (gate == 403) "This account is suspended" else "There is no u/$name", "", Modifier.padding(top = topInset()))
+            val notice = gate
+            if (notice != null) Blank(notice, modifier = Modifier.padding(top = topInset()), action = "Open on Reddit") {
+                app.reveal(address, "Profile")
+            }
             else Rows(app, live, listing, state, topInset(), refresh = { live.scope.launch { read(live) } },
-                empty = (if (part == Part.ALL || part == Part.POSTS || part == Part.COMMENTS) "Nothing to see here" else "Nothing here yet") to if (own) "" else "u/$name may keep their posts and comments private.", header = {
+                empty = (if (selected == Part.ALL || selected == Part.POSTS || selected == Part.COMMENTS) "Nothing to see here" else "Nothing here yet") to if (own) "" else "u/$name may keep their posts and comments private.", header = {
                     item("person", "person") { Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { Top(app, live, own) } }
                     item("parts", "parts") {
-                        Tabs(if (own) Part.entries else Part.entries.take(3), part, { it.label }, Modifier.widthIn(max = 720.dp).background(colors.card)) { part = it }
+                        Tabs(parts, selected, { it.label }, Modifier.widthIn(max = 720.dp).background(colors.card)) { part = it }
                         Spacer(Modifier.height(8.dp))
                     }
                 })
@@ -115,7 +132,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL) : Screen {
         SheetRow(if (blocked) "Unblock u/$name" else "Block u/$name", Icons.Block, colors.danger) { act { live.marks.block(name, person.id) } }
     }
 
-    override suspend fun top(app: App) { app.live?.let { held(it).second.toTop() } }
+    override suspend fun top(app: App) { lists[part]?.second?.toTop() }
 }
 
 /** The reader's own corner: their lists, their settings, and the way out. */

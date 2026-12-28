@@ -31,6 +31,11 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     }
 
     fun list(key: String) = read(key)?.let { runCatching { JSONArray(it).words() }.getOrNull() }.orEmpty()
+    // Keep the parsed rows and lookup shared across lists. Reading through prefix hides both on proof loss.
+    private val openedRows by derivedStateOf(structuralEqualityPolicy()) { list("opened") }
+    internal val history by derivedStateOf { parseHistory(openedRows) }
+    val openedIds by derivedStateOf { history.mapTo(HashSet()) { it.id } }
+
     fun save(key: String, list: List<String>) = write(key, JSONArray(list).toString())
     fun remember(key: String, value: String, limit: Int = 20) {
         val next = listOf(value) + list(key).filterNot { it.equals(value, true) }

@@ -197,7 +197,7 @@ export const reading: Area = {
       return { target, answers: ["UpdatePostPollVoteState"], names: id };
     },
     savePost: item(card, POST_MENU, /save/i, "UpdatePostSaveState"),
-    hidePost: item(card, POST_MENU, /\bhid/i, "UpdatePostHideState"),
+    hidePost: item(card, POST_MENU, /^(?:un)?hide(?: post)?$/i, "UpdatePostHideState"),
     /** Offered only for a post that Reddit suggested. Its feed says so on the menu, and the card alone does not. */
     async fewerPost(ask, signal) {
       const { host } = await card(ask, signal);

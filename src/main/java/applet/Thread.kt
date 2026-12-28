@@ -157,7 +157,6 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     @Composable
     override fun Draw(app: App, live: Live) {
         LaunchedEffect(Unit) {
-            app.seen[id] = Unit
             if (!initialized) {
                 initialized = true
                 autoFold = live.data.read("foldMods") == "true"

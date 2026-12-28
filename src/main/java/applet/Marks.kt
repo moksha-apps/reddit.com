@@ -14,6 +14,7 @@ class Held(val id: String) {
     /** The writer hears about replies to it. */
     var replies by mutableStateOf(false)
     var hidden by mutableStateOf(false)
+    internal var hideChanged = false
     var nsfw by mutableStateOf(false)
     var spoiler by mutableStateOf(false)
     /** The flair the reader gave it here, "" for none, or null when nothing changed. */
@@ -54,12 +55,16 @@ class Marks(private val app: App, private val live: Live) {
     fun clear() { held.clear(); ties.clear(); filed.clear() }
 
     /** Takes over what Reddit says now, but not over what the reader changed a moment ago. */
-    fun take(rows: List<applet.Row>) {
+    fun take(rows: List<applet.Row>, hiddenPosts: Boolean = false) {
         val now = System.currentTimeMillis()
         fun fresh(one: Held) = one.waiting == 0 && now - one.at > 30_000
         fun fresh(one: Tie) = one.waiting == 0 && now - one.at > 30_000
         for (row in rows) when (row) {
-            is Post -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.nsfw = row.nsfw; it.spoiler = row.spoiler; it.flair = null; it.touched = false } }
+            is Post -> of(row.id).let {
+                // Only the owner's Hidden list establishes membership. Post.hidden refers to the score.
+                if (hiddenPosts && (!it.hideChanged || fresh(it))) it.hidden = true
+                if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.nsfw = row.nsfw; it.spoiler = row.spoiler; it.flair = null; it.touched = false }
+            }
             is Remark -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false; it.edited = null } }
             is Said -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score } }
             is About -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite; it.muted = row.muted; it.level = row.level } }
@@ -101,7 +106,13 @@ class Marks(private val app: App, private val live: Live) {
         post(one, if (id.startsWith("t3_")) "followPost" else "followComment", one.followed, to, "follow this", sub, { if (it == Outcome.DONE) app.tell(if (to) "You’ll hear about new replies" else "No longer followed") }) { one.followed = it }
     }
 
-    fun hide(id: String, to: Boolean) { val one = of(id); post(one, "hidePost", one.hidden, to, "hide this post") { one.hidden = it } }
+    fun hide(id: String, to: Boolean) {
+        val one = of(id)
+        post(one, "hidePost", one.hidden, to, if (to) "hide this post" else "show this post again") {
+            one.hideChanged = true
+            one.hidden = it
+        }
+    }
     /** Asks Reddit to suggest less from this community. It keeps no state that could be shown. */
     fun fewer(post: Post) = app.member("change your suggestions") {
         live.actions.wish("fewerPost ${post.id}", false, true, {}, {}, { live.actions.turn(ask("fewerPost", post.id, it, "sub" to post.subId, "source" to post.suggested)) },

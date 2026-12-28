@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 /** One list Reddit gives in parts. It lives in its screen, so it is still there when the reader comes back. [arrange] may add headings to one part, or leave rows out. */
 @Stable
 class Listing(private val live: Live, private val kind: String, private val at: String, private vararg val fields: Pair<String, Any>,
-              private val arrange: (List<applet.Row>) -> List<applet.Row> = { it }) {
+              val hiddenPosts: Boolean = false, private val arrange: (List<applet.Row>) -> List<applet.Row> = { it }) {
     val rows = mutableStateListOf<applet.Row>()
     val popular get() = kind == "popular"
     /** Its loading shapes look like posts and not like lines. */
@@ -117,7 +117,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                         return@withMutableSnapshot
                     }
                     if (from.isEmpty()) { ids.clear(); rows.clear(); head = answer.head; loaded = true }
-                    live.marks.take(answer.rows)
+                    live.marks.take(answer.rows, hiddenPosts)
                     rows += arrange(answer.rows).filter { ids.add(it.id) }
                     next = answer.next.takeIf { it != from } ?: ""
                 }
@@ -228,7 +228,10 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
             LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = bottom + inset + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 header?.invoke(this)
                 itemsIndexed(shown, { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
-                    Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { if (row?.invoke(one) != true) RowView(app, live, one, inside) }
+                    Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                        if (listing.hiddenPosts && one is Post) PostCard(app, live, one, inHidden = true)
+                        else if (row?.invoke(one) != true) RowView(app, live, one, inside)
+                    }
                 }
                 // The list stays with the row it shows, so the foot of a full list must not be the one that was waiting.
                 item(if (listing.loaded) "foot" else "wait", "foot") {
@@ -246,6 +249,13 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                         listing.popular -> Pill("Continue on Reddit", Modifier.padding(16.dp), quiet = true) {
                             app.reveal(Site.POPULAR, "Popular on Reddit")
                         }
+                        viewKey != null && shown.all { row ->
+                            when (row) {
+                                is Post -> row.id in live.data.openedIds
+                                is Story -> row.discussions.all { it.id in live.data.openedIds }
+                                else -> false
+                            }
+                        } -> Label("You’ve opened all the posts shown here", Modifier.padding(24.dp), 14, colors.quiet)
                         else -> Label("That’s everything", Modifier.padding(24.dp), 14, colors.quiet)
                     }
                 }

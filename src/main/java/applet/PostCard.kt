@@ -25,16 +25,17 @@ fun App.covers(post: Post, held: Held) =
 /** A post in a list, in the shape the reader chose. [inside] is the community whose own page this is. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
+fun PostCard(app: App, live: Live, post: Post, inside: String = "", inHidden: Boolean = false) {
     val held = live.marks.of(post.id)
     if (held.gone) return
-    if (held.hidden) {
+    if (held.hidden != inHidden) {
         Row(Modifier.padding(bottom = 8.dp).fillMaxWidth().background(colors.card).padding(start = 16.dp, end = 16.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label("Post hidden", Modifier.weight(1f), 15, colors.quiet)
-            Pill("Undo", quiet = true) { live.marks.hide(post.id, false) }
+            Label(if (inHidden) "Post shown again" else "Post hidden", Modifier.weight(1f), 15, colors.quiet)
+            Pill("Undo", quiet = true) { live.marks.hide(post.id, inHidden) }
         }
         return
     }
+    val opened = post.id in live.data.openedIds
     val density = (LocalView.current ?: app.appearance.density)
     val menu = { app.show { PostSheet(app, live, post) } }
     val card = Modifier.fillMaxWidth().background(colors.card)
@@ -50,8 +51,8 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
         Column(card.padding(top = 4.dp, bottom = 4.dp)) {
             PostHead(app, live, post, inside, menu)
             if (density == Density.CARD) {
-                Flags(post, held, Modifier.padding(horizontal = 16.dp))
-                Label(post.title, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), 18, if (app.seen.containsKey(post.id)) colors.quiet else colors.text, FontWeight.SemiBold, 6, height = 24f)
+                Flags(post, held, Modifier.padding(horizontal = 16.dp), opened)
+                Label(post.title, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), 18, if (opened) colors.quiet else colors.text, FontWeight.SemiBold, 6, height = 24f)
                 val covered = app.covers(post, held)
                 if (post.media != null) MediaBox(app, post, held, Modifier.padding(horizontal = 16.dp))
                 else if (covered) Pill("Show post", Modifier.padding(horizontal = 16.dp), quiet = true) { app.bare[post.id] = Unit }
@@ -62,11 +63,12 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
                 val side = if (density == Density.COMPACT) 72.dp else 64.dp
                 if (density == Density.CLASSIC) Thumb(app, post, held, side, Modifier.padding(end = 12.dp))
                 Column(Modifier.weight(1f)) {
-                    Flags(post, held, Modifier)
-                    Label(post.title, size = 16, color = if (app.seen.containsKey(post.id)) colors.quiet else colors.text, weight = FontWeight.SemiBold, lines = 3, height = 21f)
+                    Flags(post, held, Modifier, opened)
+                    Label(post.title, size = 16, color = if (opened) colors.quiet else colors.text, weight = FontWeight.SemiBold, lines = 3, height = 21f)
                 }
                 if (density == Density.COMPACT) Thumb(app, post, held, side, Modifier.padding(start = 12.dp))
             }
+            if (inHidden) Pill("Show post again", Modifier.padding(horizontal = 16.dp), quiet = true) { live.marks.hide(post.id, false) }
             PostBar(app, live, post)
         }
     } }
@@ -93,13 +95,14 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
     }
 
 @Composable
-fun Flags(post: Post, held: Held, modifier: Modifier) {
+fun Flags(post: Post, held: Held, modifier: Modifier, opened: Boolean = false) {
     val flair = held.flair ?: post.flair
-    if (!post.affiliate && !post.promoted && !post.pinned && !held.nsfw && !held.spoiler && !post.locked && !post.archived && flair.isEmpty() && post.removed.isEmpty()) return
+    if (!opened && !post.affiliate && !post.promoted && !post.pinned && !held.nsfw && !held.spoiler && !post.locked && !post.archived && flair.isEmpty() && post.removed.isEmpty()) return
     @OptIn(ExperimentalLayoutApi::class)
     FlowRow(modifier.padding(bottom = 6.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(4.dp)) {
         if (post.promoted) Badge("Promoted")
         if (post.affiliate) Badge("Brand affiliate")
+        if (opened) Badge("Previously opened", Icons.Clock)
         if (post.pinned) Badge("Pinned", Icons.Pin)
         if (held.nsfw) Badge("NSFW", ink = colors.danger)
         if (held.spoiler) Badge("Spoiler", Icons.EyeOff)

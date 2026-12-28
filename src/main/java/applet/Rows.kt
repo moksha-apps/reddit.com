@@ -37,7 +37,7 @@ fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
             }
         }
         is Said -> SaidCard(app, live, row)
-        is Found -> FoundCard(app, row)
+        is Found -> FoundCard(app, live, row)
         is Community -> CommunityRow(app, live, row)
         is Person -> PersonRow(app, row)
         is Custom -> Line(row.name, "Custom feed", row.icon, Icons.Folder) { app.open(CustomScreen(row.path, row.name)) }
@@ -89,14 +89,16 @@ fun SaidCard(app: App, live: Live, row: Said) {
 }
 
 @Composable
-fun FoundCard(app: App, row: Found) =
+fun FoundCard(app: App, live: Live, row: Found) =
     Row(Modifier.padding(bottom = 1.dp).fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.follow(row.path) }.padding(16.dp)) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(row.icon, 20.dp, Modifier.padding(end = 6.dp), row.subName, square = true)
                 Label("${row.subName} · ${ago(row.at)}", size = 13, color = colors.quiet, lines = 1)
             }
-            Label(row.title, Modifier.padding(vertical = 6.dp), 16, if (app.seen.containsKey(row.id)) colors.quiet else colors.text, FontWeight.SemiBold, 3, height = 22f)
+            val opened = row.id in live.data.openedIds
+            if (opened) Badge("Previously opened", Icons.Clock)
+            Label(row.title, Modifier.padding(vertical = 6.dp), 16, if (opened) colors.quiet else colors.text, FontWeight.SemiBold, 3, height = 22f)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (row.nsfw) Label("NSFW · ", size = 13, color = colors.danger, weight = FontWeight.SemiBold)
                 if (row.spoiler) Label("Spoiler · ", size = 13, color = colors.quiet)

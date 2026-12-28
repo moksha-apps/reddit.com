@@ -49,7 +49,8 @@ export const profiles: Area = {
         if (error instanceof Refused && (error.status === 403 || error.status === 404)) return { rows: [], status: "gate", extra: { code: error.status } };
         throw error;
       }
-      if (!about || about.is_suspended) return { rows: [], status: "gate", extra: { code: about ? 403 : 404 } };
+      if (about?.is_suspended === true) return { rows: [], status: "gate", extra: { reason: "suspended" } };
+      if (!about?.name || !about.id) return { rows: [], status: "gate" };
       const place = about.subreddit ?? {};
       const rows: Row[] = [{
         k: "profile", id: `t2_${about.id}`, name: about.name, place: place.name ?? "", title: plain(place.title), text: plain(place.public_description), at: (about.created_utc ?? 0) * 1000,

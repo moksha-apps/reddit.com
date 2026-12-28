@@ -1,6 +1,6 @@
 # Reddit tasks
 
-The sections follow the [product specification](SPEC.md). The descriptions cover the source at `5efb6ae`. Where the app opens a website, Reddit decides which controls appear. Checked items name the evidence. The [earlier emulator results](docs/verification.md) cover a different build.
+The sections follow the [product specification](SPEC.md). The descriptions cover the current source. Where the app opens a website, Reddit decides which controls appear. Checked items name the evidence. The [earlier emulator results](docs/verification.md) cover a different build.
 
 ## 1. Accounts and onboarding
 
@@ -32,7 +32,11 @@ Signed-in Popular and community screens offer Best, Hot, New, Top with a time ra
 - [x] ✅ Synthetic checks grouped article links after removing common tracking fields and kept different article identifiers distinct.
 - [ ] Check that the feed sheet covers the drawer's quick access to communities and custom feeds. Switch feeds, scroll, refresh and use Back to check each list's position. Check News groups across pages and covered titles in the story picker.
 - [ ] Compare sorts, Top periods, country choices and continuation with Reddit on each engine. Verify that changing order while loading cannot mix lists.
-- [ ] Add a caught-up marker for previously read posts. The current end message only indicates that the list has ended.
+
+
+The "Previously opened" badge uses this profile's last 100 discussions on the phone. At the end of a feed, the app checks every displayed post and each discussion in a grouped story before saying they have all been opened. Guest Popular keeps its link to continue on Reddit.
+
+- [ ] Check the badge in all three layouts and search results. Reopen the app, change profiles, pause and clear history. Verify the end message with one unread story, with filters and with another page available.
 
 Post cards handle text, links, polls, pictures, galleries, video and crossposts. Menus offer actions according to the post and owner. Reports open the post on Reddit. "Get help for the author" points to the author's Reddit profile menu.
 
@@ -115,8 +119,10 @@ The app checks for activity only while open. Phone alerts use the current profil
 Public profiles show Overview, Posts, Comments, karma and a description. Only the owner sees Saved, History on Reddit, Hidden, Upvoted and Downvoted. Settings offers display name, About and profile maturity. Avatar, banner, links and achievements open Reddit.
 
 - [ ] Check follow, block, unblock, private activity and unavailable users.
-- [ ] Show a suspension only when Reddit confirms it. A generic HTTP 403 currently triggers the same message.
-- [ ] Restore the hidden state when loading Hidden after restart. The post menu currently depends on an in-memory hide action. Check that a previously hidden post offers "Show post again".
+- [x] ✅ Synthetic profile reads separated HTTP 403 and 404, explicit suspension, malformed or missing data and a valid profile.
+- [x] ✅ Synthetic menus covered Hide and Unhide with and without "post" in both directions. The reader skipped an already satisfied change and declined an unrelated label. No write ran.
+- [ ] On a device, check restricted, suspended and missing profiles. Return from Reddit and check that fresh profile data clears the notice.
+- [ ] Open Hidden after restart. Check "Show post again" on the card and in the menu, Undo, refusal and a late page. Confirm that a hidden score alone never hides a post.
 - [ ] Check profile edits, saved posts and comments and voted items. Compare achievement totals on Reddit separately from profile trophies.
 - [ ] In "Opened on this phone", check the 100-discussion limit, generic titles for mature posts and spoilers, pause and clear. Verify that History on Reddit stays intact.
 
