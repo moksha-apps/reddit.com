@@ -224,12 +224,14 @@ fun Count(value: Long, color: Color, touched: Boolean, modifier: Modifier = Modi
 /** A box to write in. A [plain] one has no ground of its own, for a page that is all text. */
 @Composable
 fun Field(value: String, change: (String) -> Unit, hint: String, modifier: Modifier = Modifier, size: Int = 16, weight: FontWeight = FontWeight.Normal, one: Boolean = false, plain: Boolean = false,
-          glyph: Glyph? = null, type: KeyboardType = KeyboardType.Text, act: ImeAction = ImeAction.Default, capitals: Boolean = true, enabled: Boolean = true, done: () -> Unit = {}, end: @Composable () -> Unit = {}) {
+          glyph: Glyph? = null, type: KeyboardType = KeyboardType.Text, act: ImeAction = ImeAction.Default, capitals: Boolean = true, enabled: Boolean = true, markdown: Boolean = false, done: () -> Unit = {}, end: @Composable () -> Unit = {}) {
     val shape = RoundedCornerShape(12.dp)
     // Writing goes on after the words that are there, also when they were put there from outside.
     var held by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val now = if (held.text == value) held else TextFieldValue(value, TextRange(value.length))
-    BasicTextField(now, { next -> held = next; if (next.text != value) change(next.text) }, modifier.fillMaxWidth().semantics { contentDescription = hint }, enabled, textStyle = style(size, colors.text, weight, height = size * 1.4f), singleLine = one,
+    val update: (TextFieldValue) -> Unit = { next -> held = next; if (next.text != value) change(next.text) }
+    if (markdown && enabled) DraftTools(now, update)
+    BasicTextField(now, update, modifier.fillMaxWidth().semantics { contentDescription = hint }, enabled, textStyle = style(size, colors.text, weight, height = size * 1.4f), singleLine = one,
         keyboardOptions = KeyboardOptions(if (capitals && type == KeyboardType.Text) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, keyboardType = type, imeAction = act),
         keyboardActions = KeyboardActions { done() }, cursorBrush = SolidColor(colors.accent)) { inner ->
         Row((if (plain) Modifier else Modifier.background(colors.field, shape).padding(start = 14.dp, end = 4.dp)).heightIn(min = 48.dp), verticalAlignment = if (one) Alignment.CenterVertically else Alignment.Top) {

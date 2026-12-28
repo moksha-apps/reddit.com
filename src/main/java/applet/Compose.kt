@@ -28,6 +28,7 @@ import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.FileFailure
 import computer.nirvana.moksha.runtime.FileGrant
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.drop
 import org.json.JSONObject
 
 /** The bar over a page the reader writes on. */
@@ -39,7 +40,7 @@ private fun WriteBar(app: App, title: String, word: String, ready: Boolean, busy
     Divider()
 }
 
-/** Asks before words are lost. They can be kept until the applet closes. */
+/** Ask whether to keep the local text after leaving the editor. */
 private fun App.leaving(draft: String, text: String, changed: Boolean): Boolean {
     val live = live
     if (live == null || !changed) return false
@@ -87,7 +88,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
                 Label(title, size = 15, color = colors.quiet, weight = if (author == null) FontWeight.SemiBold else FontWeight.Normal, lines = 8, height = 21f)
                 Divider(Modifier.padding(vertical = 12.dp))
                 Trouble(trouble, unsure) { send(app, live, true) }
-                Field(text, { text = it; live.drafts[key] = it }, if (author == null) "What do you think?" else "Your reply", Modifier.heightIn(min = 160.dp).focusRequester(field), size = 17, plain = true, enabled = !busy)
+                Field(text, { text = it; live.drafts.saveDraft(key, it, post) }, if (author == null) "What do you think?" else "Your reply", Modifier.heightIn(min = 160.dp).focusRequester(field), size = 17, plain = true, enabled = !busy, markdown = true)
             }
         }
     }
@@ -136,7 +137,7 @@ internal fun paragraphs(text: String) = text.split(Regex("\n\\s*\n")).filter { i
 }
 
 /** New words for something the reader wrote before. [link] is its own address, and [cut] says that [body] is not all of it. */
-class EditScreen(private val id: String, private val sub: String, private val link: String, body: List<Block>?, cut: Boolean, private val edited: String? = null) : Screen {
+class EditScreen(private val id: String, private val sub: String, private val link: String, body: List<Block>?, cut: Boolean, private val edited: String? = null, private val parent: String? = null) : Screen {
     override val key = "edit:$id"
     /** A post is edited on its own page, and a comment is not. */
     private val whole = id.startsWith("t3_")
@@ -172,7 +173,7 @@ class EditScreen(private val id: String, private val sub: String, private val li
                 Pill("Edit on Reddit", quiet = true) { app.leave(); app.reveal(link, "Edit") }
             }
             if (trouble.isNotEmpty()) Label(trouble, Modifier.padding(bottom = 8.dp), 14, colors.danger)
-            Field(text, { text = it; live.drafts[key] = it.takeUnless { it == before }.orEmpty() }, "Your words", Modifier.heightIn(min = 200.dp).focusRequester(field), size = 17, plain = true, enabled = !busy)
+            Field(text, { text = it; live.drafts.saveDraft(key, it.takeUnless { it == before }.orEmpty(), parent) }, "Your words", Modifier.heightIn(min = 200.dp).focusRequester(field), size = 17, plain = true, enabled = !busy, markdown = true)
         }
     }
 
@@ -263,9 +264,21 @@ class MessageScreen(private val to: String = "", title: String = "") : Screen {
     @Composable
     override fun Draw(app: App, live: Live) {
         LaunchedEffect(Unit) {
-            live.drafts[key]?.let { if (text.isEmpty()) JSONObject(it).let { old -> name = old.optString("to"); title = old.optString("title"); text = old.optString("text") } }
+            var unreadable = false
+            if (text.isEmpty()) live.drafts[key]?.let { saved ->
+                val old = runCatching { JSONObject(saved) }.getOrNull()
+                if (old == null) {
+                    unreadable = true
+                    trouble = "This draft couldn’t be opened. Check Drafts on this phone."
+                } else {
+                    if (to.isEmpty()) name = old.optString("to")
+                    title = old.optString("title")
+                    text = old.optString("text")
+                }
+            }
             if (to.isNotEmpty()) live.scope.launch { live.desk.open(address(to)) }
-            snapshotFlow { savedMessage() }.collect {
+            // Preserve an unreadable draft until the author starts a replacement.
+            snapshotFlow { savedMessage() }.drop(if (unreadable) 1 else 0).collect {
                 if (app.visits.top === this@MessageScreen && !busy && !live.account.covered) {
                     if (text.isNotBlank() || title != first || name != to) live.drafts[key] = it
                     else live.drafts.remove(key)
@@ -351,7 +364,8 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private var selectionKind: Kind? = null
     private val titleLimit get() = rules?.head?.optInt("titleLimit")?.takeIf { it > 0 } ?: 300
     private val changed get() = title != cross?.title.orEmpty() || body.isNotBlank() ||
-        link.isNotBlank() || shots.isNotEmpty() || unassigned.isNotEmpty() || options.any { it.isNotBlank() }
+        link.isNotBlank() || shots.isNotEmpty() || unassigned.isNotEmpty() || options.any { it.isNotBlank() } ||
+        (kind == Kind.POLL && (days != 3 || options.size != 2))
     private var savedFlair: String? = null
     private var flair by mutableStateOf<Flair?>(null)
     private var adult by mutableStateOf(false)
@@ -458,7 +472,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                     Kind.POLL -> PollDraft(app)
                     Kind.TEXT -> Unit
                 }
-                Field(body, { body = it }, if (rules?.head?.optBoolean("body") == true && kind == Kind.TEXT && cross == null) "Body" else "Body (optional)", Modifier.heightIn(min = 160.dp), size = 16, plain = true, enabled = idle)
+                Field(body, { body = it }, if (rules?.head?.optBoolean("body") == true && kind == Kind.TEXT && cross == null) "Body" else "Body (optional)", Modifier.heightIn(min = 160.dp), size = 16, plain = true, enabled = idle, markdown = true)
             }
         }
     }
@@ -485,8 +499,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
             }
         }
         Pill("Copy poll draft", quiet = true, enabled = title.isNotBlank() && options.all { it.isNotBlank() }) {
-            app.copy((listOf(title, body) + options.mapIndexed { index, text -> "${index + 1}. $text" } +
-                counted(days.toLong(), "day")).filter { it.isNotBlank() }.joinToString("\n"), "Poll draft")
+            app.copy(draftCopy(title, body, "", "", options, days), "Poll draft")
         }
     }
 

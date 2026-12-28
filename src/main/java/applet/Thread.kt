@@ -335,7 +335,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         val held = live.marks.of(row.id)
         val shut = folded[row.id] == true && query.isBlank() && !authorOnly
         val gone = row.gone || held.gone
-        val menu = { app.show { RemarkSheet(app, live, row, sub) } }
+        val menu = { app.show { RemarkSheet(app, live, row, sub, id) } }
         val fold = { if (shut) folded[row.id] = false else folded[row.id] = true }
         val reply = { if (gone || row.locked || post?.locked == true || post?.archived == true) app.tell("Replies are closed") else app.member("reply") { app.open(ReplyScreen(row.id, id, row.path, sub, glance(row.body), row.author)) } }
         Column(Modifier.fillMaxWidth()) {
@@ -410,13 +410,13 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
 fun App.show(block: Block) = open(if (block.type == "film") ViewerScreen(video = Video(block.poster, emptyList(), block.url, "", block.ratio, 0, false)) else ViewerScreen(listOf(Still(block.url, block.poster, block.url, 0, 0, block.words.text))))
 
 @Composable
-fun RemarkSheet(app: App, live: Live, row: Remark, sub: String) {
+private fun RemarkSheet(app: App, live: Live, row: Remark, sub: String, postId: String) {
     val held = live.marks.of(row.id)
     fun act(run: () -> Unit) { app.hide(); run() }
     val own = row.author == live.account.self?.name
     SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { act { live.marks.save(row.id, sub) } }
     if (own) {
-        SheetRow("Edit", Icons.Edit) { act { app.open(EditScreen(row.id, sub, row.path, row.body, row.cut, held.edited)) } }
+        SheetRow("Edit", Icons.Edit) { act { app.open(EditScreen(row.id, sub, row.path, row.body, row.cut, held.edited, postId)) } }
         SheetRow(if (held.replies) "Turn reply notifications off" else "Turn reply notifications on", Icons.Bell) { act { live.marks.replies(row.id, sub) } }
     } else SheetRow(if (held.followed) "Stop following comment" else "Follow comment", Icons.Bell) { act { live.marks.follow(row.id, sub) } }
     SheetRow("Share", Icons.Share) { act { app.share(row.path) } }

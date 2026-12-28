@@ -93,12 +93,16 @@ Create offers text, pictures, video, link and a local poll draft. The composer u
 
 - [x] ✅ Synthetic forms covered a supplied title limit, available tags, required flair and a missing form.
 - [ ] Switch modes while preserving title and destination. Verify the actual title and body limits, community rules, required flair, mature, spoiler and brand affiliate choices on each form.
-- [ ] Add rich text and Markdown authoring with inline links. The app's body field is plain text. The Markdown preference applies to Reddit's website.
+- [x] ✅ Kotlin host checks covered Markdown insertion and a local preview for bold, italic, strikethrough, code and inline links. They included Unicode text, insertion at the cursor, parentheses in web addresses and rejection of invalid link targets.
+- [ ] Try selection, the keyboard and link insertion in post bodies, replies and edits in all three themes. The app sends plain text. Check how Reddit displays the Markdown symbols. Rich text editing and preserving existing formatting in edited posts still need work.
 - [ ] Drag pictures and use the move buttons. Check order, captions, links and descriptions in the resulting body. Verify gallery metadata support and a second transfer before offering 20 images.
-- [ ] Keep, copy and reopen a poll draft. Check the three-day default and each duration from one to seven days. Publishing needs a supported Reddit form. The earlier mobile form offered no poll creation.
+- [ ] Keep, copy and reopen a poll draft. Check the three-day default and each duration from one to seven days. Try changing only the duration or adding an empty choice before leaving. Publishing needs a supported Reddit form. The earlier mobile form offered no poll creation.
 - [ ] Check text, link, picture, video and crosspost submissions, including progress, rejection and interruption. Verify edits, marks, deletion and the post insights destination on Reddit.
 
-Under You, "Drafts on this phone" lets you continue a post or message, copy text or delete a draft. For replies, edits and crossposts it tells you to reopen the original discussion. "Drafts on Reddit" opens the website.
+Under You, "Drafts on this phone" lets you continue a post or message, copy text or delete a draft. For replies, edits and crossposts, use "Open discussion" and choose the original action to restore the text. Older comment drafts without a stored post ID still need a manual search. "Drafts on Reddit" opens the website.
+
+- [x] ✅ Kotlin host checks covered discussion links for a post reply, comment edit and crosspost. They rejected missing or invalid parent IDs for comments. Copy checks covered a title alone, links, picture notes and poll choices with the duration.
+- [ ] Reopen each discussion from a draft on a phone. Check the right comment opens, the matching action restores the text and Back returns to Drafts. Try an unreadable draft and a discussion that Reddit removed.
 
 - [ ] Check autosave, Keep, Discard, reopening after process death and deleting only the selected draft. Verify that rejected submissions retain text, attachments need reselection and unassigned notes can be copied back.
 
@@ -135,7 +139,7 @@ Settings includes profile, privacy, content and notification controls. Account, 
 
 - [ ] Check website destinations for credentials, two-step sign-in, account deletion, connected apps, data requests, blocked people, muted communities, email and Premium without making account changes or purchases. Locate advertising and award controls on Reddit.
 - [ ] Check original-page access, Help center, Content policy, version and App info. Verify a supported update path.
-- [ ] Check that people can read the font licenses and dependency notices in the app.
+- [ ] Open Licenses in Moksha Settings offline on a phone. Read and scroll through both font licenses. Check dependency notice coverage separately.
 
 ## Interaction details
 
@@ -162,8 +166,9 @@ Phone-wide choices include theme, default density, text size, media loading, aut
 
 ## Remaining verification
 
-- [x] ✅ At `5efb6ae`, all 18 existing Node tests, Kotlin reading rules, strict TypeScript, the applet check and the default Dev build passed. Android lint reported 22 warnings and no errors.
-- [x] ✅ The Dev APK signature verified. Its browser trust policy, page module, Reader script, four font files and both font license notices matched their inputs byte for byte.
+- [x] ✅ With the reading, community and draft changes, all 18 existing Node tests, Kotlin reading rules, strict TypeScript, the applet check and the default Dev build passed. Android lint reported 22 warnings and no errors.
+- [x] ✅ The Dev APK signature verified. The generated browser trust policy, applet manifest and page module matched the APK byte for byte. So did the platform Reader at `res/raw/moksha_reader.js`, the four fonts and their two OFL notices.
+- [x] ✅ The APK defines `LicenseNoticesKt` in its DEX files. Both font notices decoded as UTF-8 and fit within the viewer's length limit.
 - [x] ✅ The guest recovery review closed with no outstanding findings at `5efb6ae`.
 
 ### Guest reader timing
@@ -181,6 +186,8 @@ With a synthetic app prompt and no cards, the median reader time was 6,502 ms be
 - [ ] On a phone, time the interval between choosing "Browse without an account" and seeing the first live native Popular card in each engine. Record access failures separately.
 
 ### Layout and navigation
+
+Welcome clips the waves to the banner. The introduction scrolls while the guest and sign-in buttons stay in the footer. Welcome and You share one theme choice on this phone. Moksha is the default. The other choices are Classic Light and Classic Dark. The app bundles Zen Maru Gothic Regular, Medium and Bold for reading and IBM Plex Mono Regular for counts, times, code and short labels.
 
 - [x] ✅ Welcome, guest Popular and Search passed visual inspection in Android Studio Layoutlib previews with sample data before the new fallback.
 - [ ] Check the guest choices and lookup keyboard in all three themes at large text sizes. Confirm the active field and submit button stay reachable.
