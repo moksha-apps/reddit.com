@@ -124,18 +124,24 @@ fun App.leaving(draft: String, text: String, changed: Boolean, title: String, de
 }
 
 /** What Reddit said, or did not say, about something the reader wrote. */
-fun word(ended: Ended) = if (ended.outcome == Outcome.UNSURE) ended.message.ifEmpty { "Reddit did not confirm this. Look for it before you send it again." } else ended.message.ifEmpty { "Reddit didn’t take this. Your words are still here." }
+fun word(ended: Ended) = if (ended.outcome == Outcome.UNSURE) ended.message.ifEmpty { "Reddit did not confirm this. Look at it on Reddit before you save again." } else ended.message.ifEmpty { "Reddit didn’t take this. Your words are still here." }
 
-/** What went wrong. When nobody knows whether it was sent, only the reader can say that it is fine to send it [again]. */
+/**
+ * What went wrong. While Reddit neither took nor refused the last one sent to [target], this says so instead, and
+ * nothing more goes there until the reader says that they looked for it.
+ */
 @Composable
-fun Trouble(text: String, unsure: Boolean, modifier: Modifier = Modifier, title: String = "", again: () -> Unit) {
+fun Trouble(app: App, words: String, target: String = "", modifier: Modifier = Modifier, heading: String = "") {
+    val attempt = app.live?.actions?.doubt(target)
+    val text = if (attempt != null) "Reddit did not confirm the last one you sent here. Look for it before you send this." else words
+    val title = if (attempt != null) "Reddit didn’t confirm this" else heading
     var last by remember { mutableStateOf(title to text) }
     if (text.isNotEmpty()) last = title to text
     AnimatedVisibility(text.isNotEmpty(), enter = Motion.unfold(), exit = Motion.fold()) {
         Column(modifier.padding(bottom = 12.dp).fillMaxWidth().border(1.dp, colors.danger, colors.box).background(colors.card, colors.box).padding(horizontal = 14.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
             if (last.first.isNotEmpty()) Label(last.first, Modifier.padding(bottom = 2.dp), 15, colors.danger, FontWeight.Bold)
             Label(last.second, size = 14, color = if (last.first.isEmpty()) colors.danger else colors.text, height = 21f)
-            if (unsure) Pill("I looked. Send it", Modifier.padding(top = 4.dp), quiet = true, action = again)
+            if (attempt != null) Pill("I looked for it", Modifier.padding(top = 4.dp), quiet = true) { app.live?.actions?.looked(target, attempt) }
         }
     }
 }

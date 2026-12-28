@@ -24,7 +24,6 @@ class MessageScreen(private val to: String = "", title: String = "", private val
     private var text by mutableStateOf("")
     private var busy by mutableStateOf(false)
     private var trouble by mutableStateOf("")
-    private var unsure by mutableStateOf(false)
     private val known = Regex("[ur]/[\\w-]{2,}")
 
     @Composable
@@ -56,7 +55,7 @@ class MessageScreen(private val to: String = "", title: String = "", private val
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
             WriteBar(app, if (joining) "Ask to join" else if (to.startsWith("r/")) "Message mods" else "New message", "Send", known.matches(whom()) && title.isNotBlank() && text.isNotBlank() && text.length <= 10_000, busy) { send(app, live) }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
-                Trouble(trouble, unsure) { send(app, live, true) }
+                Trouble(app, trouble, if (busy) "" else Actions.target("message", whom()))
                 if (joining) {
                     Label("To $to", size = 15, weight = FontWeight.Bold)
                     Label("Subject: $title", Modifier.padding(top = 4.dp), 15, colors.quiet)
@@ -66,7 +65,7 @@ class MessageScreen(private val to: String = "", title: String = "", private val
                 }
                 if (to.isEmpty()) Entry("To") {
                     Column {
-                        Field(name, { name = it.trim() }, "u/name", one = true, enabled = !busy, capitals = false)
+                        Field(name, { name = it.trim(); trouble = "" }, "u/name", one = true, enabled = !busy, capitals = false)
                         Label("A username, or r/ and a community for its mods", Modifier.padding(top = 6.dp), 13, colors.quiet)
                     }
                 } else Label("To $to", size = 15, weight = FontWeight.Bold)
@@ -80,17 +79,16 @@ class MessageScreen(private val to: String = "", title: String = "", private val
     private fun whom() = name.trim('/', ' ').let { if (it.startsWith("u/") || it.startsWith("r/")) it else "u/$it" }
     private fun address(whom: String) = "/message/compose/?to=$whom"
 
-    private fun send(app: App, live: Live, sure: Boolean = false) {
+    private fun send(app: App, live: Live) {
         if (busy) return
         busy = true
         trouble = ""
         live.actions.go {
             try {
                 val whom = whom()
-                val ended = if (live.desk.open(address(whom))) live.actions.press("post", JSONObject().put("kind", "message").put("id", whom).put("title", title.trim()), text.trim(), sure = sure) else Ended(Outcome.FAILED)
+                val ended = if (live.desk.open(address(whom))) live.actions.press("post", JSONObject().put("kind", "message").put("id", whom).put("title", title.trim()), text.trim()) else Ended(Outcome.FAILED)
                 live.desk.left()
-                unsure = ended.outcome == Outcome.UNSURE
-                if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@go }
+                if (ended.outcome != Outcome.DONE) { if (ended.outcome != Outcome.UNSURE) trouble = word(ended); return@go }
                 live.drafts.remove(key)
                 if (app.visits.top === this@MessageScreen) app.leave()
                 sent?.invoke() ?: app.tell(if (joining) "Your request is sent" else if (whom.startsWith("r/")) "Sent to the moderators" else "Your message is sent")

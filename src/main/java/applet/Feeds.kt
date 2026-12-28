@@ -228,7 +228,6 @@ class FolderScreen(private val with: String = "", private val copy: FeedCopy? = 
     private var name by mutableStateOf(copy?.let { "Copy of ${it.name}".take(50) }.orEmpty())
     private var secret by mutableStateOf(true)
     private var busy by mutableStateOf(false)
-    private var unsure by mutableStateOf(false)
 
     @Composable
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
@@ -236,7 +235,7 @@ class FolderScreen(private val with: String = "", private val copy: FeedCopy? = 
             Pill(if (busy) "Creating…" else "Create", Modifier.padding(end = 8.dp), enabled = name.isNotBlank() && !busy) { make(app, live) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-            if (unsure) Banner("Reddit did not confirm this feed. Look at your custom feeds before you make it again.", glyph = Icons.Warn, action = "Make it again") { make(app, live, true) }
+            Trouble(app, "", if (busy) "" else Actions.target("makeFolder", "new"), Modifier.padding(16.dp))
             Entry("Name", "${name.length}/50", Modifier.padding(16.dp)) { Field(name, { name = it.take(50) }, "", one = true, enabled = !busy) }
             Toggle("Private", "Only you can open it", secret, !busy) { secret = it }
             if (copy != null) Label("Next, choose which communities to add. Reddit shares only the ones in loaded posts, so quiet ones may be missing.", Modifier.padding(16.dp), 14, colors.quiet)
@@ -245,15 +244,14 @@ class FolderScreen(private val with: String = "", private val copy: FeedCopy? = 
 
     override fun back(app: App) = busy
 
-    private fun make(app: App, live: Live, sure: Boolean = false) {
+    private fun make(app: App, live: Live) {
         if (busy || live.account.covered || live.account.phase != Phase.READY) return
         val owner = live.account.self ?: return
         busy = true
         live.actions.go {
             try {
-                val ended = live.marks.makeFolder(name.trim(), secret, with, sure)
+                val ended = live.marks.makeFolder(name.trim(), secret, with)
                 if (live.account.self?.id != owner.id) return@go
-                unsure = ended.outcome == Outcome.UNSURE
                 if (ended.outcome == Outcome.DONE) {
                     val path = copyDestination(ended.result, if (copy != null) address else "", owner.name)
                     if (app.visits.top === this@FolderScreen) {
@@ -261,7 +259,7 @@ class FolderScreen(private val with: String = "", private val copy: FeedCopy? = 
                         else app.leave()
                     }
                     app.tell(if (path == null) "Check your custom feeds to find the new feed." else "${name.trim()} is ready")
-                } else if (!unsure) app.tell(ended.message.ifEmpty { "Couldn’t create this feed" })
+                } else if (ended.outcome == Outcome.FAILED) app.tell(ended.message.ifEmpty { "Couldn’t create this feed" })
             } finally { busy = false }
         }
     }

@@ -21,7 +21,6 @@ class ReplyScreen(private val id: String, private val post: String, private val 
     private val script = Script()
     private var busy by mutableStateOf(false)
     private var trouble by mutableStateOf("")
-    private var unsure by mutableStateOf(false)
 
     @Composable
     override fun Draw(app: App, live: Live) {
@@ -43,7 +42,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
                     Label(title, Modifier.padding(top = 3.dp), 15, weight = if (id == post) FontWeight.Bold else FontWeight.Normal, lines = 8, height = 22f)
                 }
                 Column(Modifier.padding(16.dp)) {
-                    Trouble(trouble, unsure) { send(app, live, true) }
+                    Trouble(app, trouble, if (busy) "" else Actions.target("comment", id))
                     live.account.self?.let { self ->
                         Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Avatar(live.mine.picture, 26.dp, Modifier.padding(end = 8.dp), self.name)
@@ -62,18 +61,18 @@ class ReplyScreen(private val id: String, private val post: String, private val 
         live.drafts.place(key, JSONObject().put("id", id).put("post", post).put("path", path).put("sub", sub).put("title", title.take(600)).put("author", author))
     }
 
-    private fun send(app: App, live: Live, sure: Boolean = false) {
+    private fun send(app: App, live: Live) {
         if (busy) return
         busy = true
         trouble = ""
         live.actions.go {
             val words = script.text.trim()
             try {
-                val ended = if (live.desk.open(path)) live.actions.press("post", JSONObject().put("kind", "comment").put("id", id), words, sure = sure) else Ended(Outcome.FAILED)
-                unsure = ended.outcome == Outcome.UNSURE
+                val ended = if (live.desk.open(path)) live.actions.press("post", JSONObject().put("kind", "comment").put("id", id), words) else Ended(Outcome.FAILED)
+                val unsure = ended.outcome == Outcome.UNSURE
                 if (ended.outcome != Outcome.DONE) {
                     live.desk.left()
-                    if (unsure || ended.message.isNotEmpty()) trouble = word(ended)
+                    if (!unsure && ended.message.isNotEmpty()) trouble = word(ended)
                     if (!unsure) app.tell("Not sent. Your comment is saved here.", "Try again") { if (app.visits.top === this@ReplyScreen) send(app, live) else app.open(this@ReplyScreen) }
                     return@go
                 }
@@ -143,7 +142,7 @@ class EditScreen(private val id: String, private val sub: String, private val li
                 Label("Links, lists and bold words are lost when you save here.", size = 14, height = 21f)
                 TextButton("Edit on Reddit instead", Modifier.offset(x = (-12).dp), size = 14) { app.leave(); app.reveal(link, "Edit") }
             }
-            Trouble(trouble, false) { }
+            Trouble(app, trouble)
             ScriptField(script, "Your words", Modifier.focusRequester(field), if (whole) 16 else 17, !busy)
             if (!whole) Label("Edited comments are marked.", Modifier.padding(top = 10.dp), 13, colors.quiet)
         }

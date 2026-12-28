@@ -121,7 +121,7 @@ export const writing: Area = {
      */
     async post(ask, signal) {
       // The address says where the post goes. A form for another place is never sent.
-      const here = () => location.pathname.toLowerCase().startsWith(String(ask.place || "/none/").toLowerCase().replace(/\/$/, ""));
+      const here = () => location.pathname.toLowerCase().startsWith(String(ask.id || "/none/").toLowerCase().replace(/\/$/, ""));
       if (!here()) throw new Unready("missing");
       const title = await need(() => deep<HTMLTextAreaElement>(document, 'textarea[name="title"]'), signal, 12_000);
       // For a link or a crosspost Reddit puts in a title of its own, over anything typed before that.

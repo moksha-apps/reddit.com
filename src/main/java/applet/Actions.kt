@@ -1,5 +1,6 @@
 package applet
 
+import androidx.compose.runtime.mutableStateMapOf
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.client.Codec
 import computer.nirvana.moksha.contracts.Bounds
@@ -54,8 +55,8 @@ class Actions(private val session: Session, private val account: Account, privat
     private val writes = mutableSetOf<Job>()
     /** Writes on their way now, by their id. */
     private val flying = mutableSetOf<String>()
-    /** Something new that may or may not exist on Reddit, by what it was for. */
-    private val unsure = HashMap<String, Submission>()
+    /** The attempts at something new that may or may not exist on Reddit, by what they were for. A page that shows this sees it change. */
+    private val unsure = mutableStateMapOf<String, Submission>()
     /** Answered writes that the host still has to clear, by what they were for. */
     private val closing = HashMap<String, Job>()
     private val lanes = mapOf(MAIN to Mutex(), ACTION to Mutex())
@@ -104,19 +105,20 @@ class Actions(private val session: Session, private val account: Account, privat
      * Prepares the control [ask] names and presses it once. [command] is `turn` for a switch, `send` for a write that
      * must not repeat, and `post` for one on the other page.
      *
-     * Something new whose answer was lost keeps the next one of its kind from going out, until the reader looked and
-     * asks for it with [sure].
+     * Something new whose answer was lost keeps the next one for the same target from going out, until the reader
+     * says that they [looked] for that very attempt.
      */
-    suspend fun press(command: String, ask: JSONObject, text: String? = null, patience: Long = 25_000, sure: Boolean = false): Ended {
+    suspend fun press(command: String, ask: JSONObject, text: String? = null, patience: Long = 25_000): Ended {
         val context = if (command == "post") ACTION else MAIN
         val owner = account.self?.id ?: return Ended(Outcome.FAILED)
         if (JSONObject().put("key", ask.toString()).put("text", text ?: "").toString().toByteArray().size > SENT_MAX)
             return Ended(Outcome.FAILED, "This is too long to send from here. Shorten it, or send it on Reddit’s website.")
         val kind = ask.optString("kind")
-        val target = "$kind ${ask.optString("id")}".trim()
+        val target = target(kind, ask.optString("id"))
         return lanes.getValue(context).withLock {
             if (!still(owner)) return@withLock Ended(Outcome.FAILED)
-            if (!sure && target in unsure) return@withLock Ended(Outcome.UNSURE, EARLIER)
+            if (target in unsure) return@withLock Ended(Outcome.UNSURE)
+            val before = if (kind == "post") visit(session, "made", 300) { true } else null
             var ended: Ended? = null
             repeat(2) { attempt ->
                 if (!still(owner)) return@withLock Ended(Outcome.FAILED)
@@ -133,12 +135,7 @@ class Actions(private val session: Session, private val account: Account, privat
                                     val args = JSONObject().put("key", key)
                                     if (text != null) args.put("text", text)
                                     if (!still(owner) || !recall(owner, context, target)) return@withLock Ended(Outcome.FAILED)
-                                    unsure[target]?.let {
-                                        if (!sure) return@withLock Ended(Outcome.UNSURE, EARLIER)
-                                        if (!reviewed(it)) return@withLock Ended(Outcome.FAILED)
-                                        journal.close(owner, it)
-                                        unsure.remove(target)
-                                    }
+                                    if (target in unsure) return@withLock Ended(Outcome.UNSURE)
                                     val sent = submit(owner, context, command, target, args) ?: return@withLock Ended(Outcome.FAILED)
                                     val outcome = sent.outcome
                                     ended = Ended(outcome)
@@ -146,7 +143,7 @@ class Actions(private val session: Session, private val account: Account, privat
                                     val said = if (outcome == Outcome.FAILED && !watch.answer.isCompleted) null else withTimeoutOrNull(if (outcome == Outcome.DONE) 1_500 else 6_000) { watch.answer.await() }
                                     val result = when {
                                         said != null -> Ended(if (said.optBoolean("accepted")) Outcome.DONE else Outcome.FAILED, said.optString("message"), said.optString("result"))
-                                        outcome == Outcome.UNSURE && kind == "post" -> made()?.let { Ended(Outcome.DONE, result = it) } ?: Ended(outcome)
+                                        outcome == Outcome.UNSURE && kind == "post" -> made(before)?.let { Ended(Outcome.DONE, result = it) } ?: Ended(outcome)
                                         else -> Ended(outcome)
                                     }
                                     ended = result
@@ -180,8 +177,8 @@ class Actions(private val session: Session, private val account: Account, privat
     /** Whether [owner] is signed in right now, as soon as that is proven. */
     private suspend fun still(owner: String) = account.self?.id == owner && withTimeoutOrNull(20_000) { account.proof.first { it > 0 } } != null && account.self?.id == owner
 
-    /** The new post that Reddit's form moved on to. A slow connection can lose the reply, but not this. */
-    private suspend fun made(): String? = visit(session, "made", 8_000) { it.startsWith("t3_") }
+    /** The new post that Reddit's form moved on to, other than the one named [before] the press. A slow connection can lose the reply, but not this. */
+    private suspend fun made(before: String?): String? = visit(session, "made", 8_000) { it.startsWith("t3_") && it != before }
 
     /** What the prepared control says, caught as it arrives so that no step is missed. */
     private class Watch {
@@ -226,8 +223,19 @@ class Actions(private val session: Session, private val account: Account, privat
         return sent.outcome
     }
 
-    /** What to say while Reddit's answer to the last one sent to [target] is still unknown. */
-    fun doubt(target: String): String? = if (target in unsure) EARLIER else null
+    /** The attempt for [target] that Reddit neither took nor refused, until the reader looked for it. */
+    fun doubt(target: String): String? = unsure[target]?.attemptId
+
+    /** The reader looked for [attempt] on Reddit. Only the prompt for that one goes away, and a later one stays. */
+    fun looked(target: String, attempt: String) {
+        val owner = account.self?.id ?: return
+        val identity = unsure[target]?.takeIf { it.attemptId == attempt } ?: return
+        go {
+            if (!still(owner) || !reviewed(identity)) return@go tell("Couldn’t clear this yet. Try again in a moment.")
+            journal.close(owner, identity)
+            if (unsure[target] == identity) unsure.remove(target)
+        }
+    }
 
     private class Sent(val identity: Submission, val outcome: Outcome)
 
@@ -321,7 +329,8 @@ class Actions(private val session: Session, private val account: Account, privat
     companion object {
         private val ONCE = setOf("comment", "post", "message", "makeFolder")
         const val UNREAD = "Reddit’s own control couldn’t be read, so nothing was changed."
-        private const val EARLIER = "Reddit did not confirm the last one you sent here. Look for it before you send this."
+        /** What a write is for: its kind, and the thing or place on Reddit. */
+        fun target(kind: String, id: String) = "$kind $id".trim().lowercase()
     }
 }
 

@@ -121,10 +121,19 @@ export const press: Command<Press> = (_, args) => {
 
 const decode = (text: string) => { try { return decodeURIComponent(text.replace(/\+/g, " ")); } catch { return text; } };
 
-/** The words of Reddit's refusal, when it gave any. */
-function refusal(reply: any): string {
-  const first = [...(reply?.errors ?? []), ...Object.values<any>(reply?.data ?? {}).flatMap(value => [...(value?.errors ?? []), ...(value?.fieldErrors ?? [])])][0];
-  return typeof first === "string" ? first : String(first?.message ?? "");
+/**
+ * What a reply says about the press: Reddit took it, or refused it by saying so about this very thing. Null when it
+ * says neither, as an empty reply or a failure of its servers does. Reddit may have done it all the same then.
+ */
+function verdict({ status, body }: NetResponse, operation = ""): { accepted: boolean; message: string } | null {
+  if (!operation) return status === 200 && body.trim() ? { accepted: true, message: "" } : null;
+  let reply: any;
+  try { reply = JSON.parse(body); } catch { return null; }
+  const values = Object.values<any>(reply?.data ?? {});
+  const wrong = values.flatMap(value => [...(value?.errors ?? []), ...(value?.fieldErrors ?? [])]);
+  if (status < 500 && (wrong.length || values.some(value => value?.ok === false)))
+    return { accepted: false, message: typeof wrong[0] === "string" ? wrong[0] : String(wrong[0]?.message ?? "") };
+  return status === 200 && !reply?.errors?.length && values.length && values.every(value => value?.ok === true) ? { accepted: true, message: "" } : null;
 }
 
 /** Reads Reddit's reply to the press. A reply counts only when it names the same thing and was asked for afterwards. */
@@ -144,16 +153,9 @@ export function settle(response: NetResponse) {
     return path.endsWith(answer) || path.includes(answer + "/");
   })) return;
   if (ready.names && !sent.includes(ready.names) && !path.includes(ready.names)) return;
-  let accepted = response.status === 200;
-  let message = "";
-  if (operation) {
-    try {
-      const reply = JSON.parse(response.body);
-      const values = Object.values<any>(reply?.data ?? {});
-      accepted &&= !reply?.errors?.length && values.length > 0 && values.every(value => value?.ok === true);
-      message = accepted ? "" : refusal(reply);
-    } catch { return; }
-  }
+  const said = verdict(response, operation);
+  if (!said) return;
+  const { accepted, message } = said;
   const result = accepted ? ready.result?.(response.body) ?? "" : "";
   if (accepted && ready.proves && !result) return;
   active = null;
