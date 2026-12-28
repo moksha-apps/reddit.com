@@ -110,6 +110,8 @@ class EditScreen(private val id: String, private val sub: String, private val li
     private val script = Script(before)
     /** A list shows only the start of a post, or nothing of a covered one. Its words are read before they can be changed. */
     private var waiting by mutableStateOf(whole && body == null && edited == null)
+    /** The words that were kept here are back in place. Storing anything before that could erase them. */
+    private var ready by mutableStateOf(false)
     private var busy by mutableStateOf(false)
     private var trouble by mutableStateOf("")
     /** Pictures, lists and bold words would be lost here, because this page only knows plain text. */
@@ -121,17 +123,16 @@ class EditScreen(private val id: String, private val sub: String, private val li
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
         val field = remember { FocusRequester() }
         LaunchedEffect(Unit) {
-            if (waiting) fill(live)
-            live.drafts[key]?.let { script.text = it }
+            fill(live)
             if (whole) live.scope.launch { live.desk.open(path) }
             delay(Motion.arrive)
             runCatching { field.requestFocus() }
         }
-        LaunchedEffect(script.text) { if (!waiting && !busy) live.drafts.saveDraft(key, script.text.takeUnless { it == before }.orEmpty(), parent) }
-        val open = !waiting && !short
+        LaunchedEffect(script.text, ready) { if (ready && !busy) live.drafts.saveDraft(key, script.text.takeUnless { it == before }.orEmpty(), parent) }
+        val open = ready && !short
         WriteBar(app, if (whole) "Edit post" else "Edit comment", "Save", open && script.text.isNotBlank() && script.text != before, busy) { send(app, live) }
-        if (waiting) {
-            if (trouble.isEmpty()) Bones(count = 1, pictures = false) else Failure("Your post didn’t load", "Check your connection and try again.") { live.scope.launch { fill(live) } }
+        if (!ready) {
+            if (trouble.isEmpty()) { if (waiting) Bones(count = 1, pictures = false) } else Failure("Your post didn’t load", "Check your connection and try again.") { live.scope.launch { fill(live) } }
         } else if (short) Blank(Bare("This is too long to edit here", "Reddit’s own page has all of it.", Art.STRATA, "Edit on Reddit") { app.leave(); app.reveal(link, "Edit") })
         else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
             if (whole && title.isNotEmpty()) {
@@ -149,15 +150,21 @@ class EditScreen(private val id: String, private val sub: String, private val li
         if (open) Tools(app, script, !busy, post = whole)
     }
 
+    /** Reads the words as they stand on Reddit, when they are not here, and then puts back what was kept of an edit. */
     private suspend fun fill(live: Live) {
-        trouble = ""
-        val post = live.reader.read("post", "id" to id).rows.firstOrNull() as? Post
-        if (post == null) { trouble = "Your post didn’t load."; return }
-        body = post.body.orEmpty()
-        cut = post.cut
-        before = plain(body.orEmpty())
-        script.text = before
-        waiting = false
+        if (ready) return
+        if (waiting) {
+            trouble = ""
+            val post = live.reader.read("post", "id" to id).rows.firstOrNull() as? Post
+            if (post == null) { trouble = "Your post didn’t load."; return }
+            body = post.body.orEmpty()
+            cut = post.cut
+            before = plain(body.orEmpty())
+            waiting = false
+        }
+        live.drafts.ready()
+        script.text = live.drafts[key] ?: before
+        ready = true
     }
 
     private fun send(app: App, live: Live) {
@@ -181,5 +188,5 @@ class EditScreen(private val id: String, private val sub: String, private val li
 
     override val steady get() = true
 
-    override fun back(app: App) = busy || !waiting && app.leaving(key, script.text, script.text != before, "Keep your changes?", "They stay on this phone until you save or discard them.")
+    override fun back(app: App) = busy || ready && app.leaving(key, script.text, script.text != before, "Keep your changes?", "They stay on this phone until you save or discard them.")
 }
