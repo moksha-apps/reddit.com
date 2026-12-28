@@ -145,7 +145,7 @@ class CommunityScreen(val name: String) : Screen {
         return when (gate) {
             "private" -> if (asked) Bare("Request sent", "The moderators will message you.", Art.STILL, "Done", run = back)
                 else Bare("This community is private", "Only approved members can read it. You can ask the moderators to let you in.", Art.BLOOM, "Ask to join", other = "Go back", also = back) {
-                    app.member("ask to join") { app.open(MessageScreen("r/$name", "May I join r/$name?", joining = true) { asked = true }) }
+                    app.member("ask to join") { app.open(MessageScreen.request("r/$name") { asked = true }) }
                 }
             "gold_only" -> Bare("This community is for Premium members", "Reddit Premium opens it.", Art.PEAK, "Open original page", other = "Go back", also = back, run = page)
             "banned" -> Bare("Reddit closed this community", "It broke Reddit’s rules, so nothing in it can be read.", Art.STRATA, "Go home") { app.choose(Tab.HOME) }

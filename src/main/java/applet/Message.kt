@@ -13,8 +13,9 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** A message to a person, as `u/name`, or to the moderators of a community, as `r/name`. When [joining] it asks them to be let in. */
-class MessageScreen(private val to: String = "", title: String = "", private val joining: Boolean = false, private val sent: () -> Unit = {}) : Screen {
-    override val key = "message:${to.lowercase()}"
+class MessageScreen(private val to: String = "", title: String = "", private val joining: Boolean = false, private val sent: (() -> Unit)? = null) : Screen {
+    // Asking to join and writing to the same moderators are two messages, so each keeps its own draft.
+    override val key = (if (joining) JOIN else "message:") + to.lowercase()
     override val bare = true
     override val rises = true
     private var name by mutableStateOf(to)
@@ -38,7 +39,8 @@ class MessageScreen(private val to: String = "", title: String = "", private val
                     trouble = "This draft couldn’t be opened. Check Drafts on this phone."
                 } else {
                     if (to.isEmpty()) name = old.optString("to")
-                    title = old.optString("title")
+                    // The reader never chose the subject of a request, so it is not theirs to bring back.
+                    if (!joining) title = old.optString("title")
                     text = old.optString("text")
                 }
             }
@@ -56,7 +58,9 @@ class MessageScreen(private val to: String = "", title: String = "", private val
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
                 Trouble(trouble, unsure) { send(app, live, true) }
                 if (joining) {
-                    Entry("Why would you like to join?", "${text.length}/500") { Field(text, { text = it.take(500) }, "", Modifier.heightIn(min = 120.dp), enabled = !busy) }
+                    Label("To $to", size = 15, weight = FontWeight.Bold)
+                    Label("Subject: $title", Modifier.padding(top = 4.dp), 15, colors.quiet)
+                    Entry("Why would you like to join?", "${text.length}/500", Modifier.padding(top = 16.dp)) { Field(text, { text = it.take(500) }, "", Modifier.heightIn(min = 120.dp), enabled = !busy) }
                     Label("All moderators can read this.", Modifier.padding(top = 8.dp), 13, colors.quiet)
                     return@Column
                 }
@@ -89,7 +93,7 @@ class MessageScreen(private val to: String = "", title: String = "", private val
                 if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@go }
                 live.drafts.remove(key)
                 if (app.visits.top === this@MessageScreen) app.leave()
-                if (joining) sent() else app.tell(if (whom.startsWith("r/")) "Sent to the moderators" else "Your message is sent")
+                sent?.invoke() ?: app.tell(if (joining) "Your request is sent" else if (whom.startsWith("r/")) "Sent to the moderators" else "Your message is sent")
             } finally { busy = false }
         }
     }
@@ -98,4 +102,17 @@ class MessageScreen(private val to: String = "", title: String = "", private val
 
     private fun savedMessage() = JSONObject().put("to", name).put("title", title).put("text", text).toString()
     override fun back(app: App) = busy || app.leaving(key, savedMessage(), text.isNotBlank() || title != first || name != to, "Keep this message?", "It stays in your drafts on this phone.")
+
+    companion object {
+        private const val JOIN = "message:join:"
+        /** The page that wrote the draft [text] under [key], for the same person or moderators and the same purpose. */
+        fun of(key: String, text: String): MessageScreen {
+            if (!key.startsWith(JOIN)) return MessageScreen(key.substringAfter(':'))
+            val to = runCatching { JSONObject(text).optString("to") }.getOrDefault("").ifEmpty { key.removePrefix(JOIN) }
+            return request(to)
+        }
+        /** Asks the moderators of [to], as `r/name`, to be let in. */
+        fun request(to: String, sent: (() -> Unit)? = null) = MessageScreen(to, "May I join $to?", true, sent)
+        fun joins(key: String) = key.startsWith(JOIN)
+    }
 }

@@ -68,11 +68,18 @@ class DraftsScreen(private val from: String = "") : Screen {
             return Unsent(key, post.optString("title").ifBlank { post.optString("body") }.ifBlank { "Untitled post" }, sub,
                 listOf(name(sub).ifEmpty { "No community yet" }, if (files == 0) "" else if (post.optString("kind") == "VIDEO") "video" else counted(files.toLong(), "picture"), if (post.optString("kind") == "POLL") "poll" else "").filter { it.isNotEmpty() }.joinToString(" · "), Icons.Edit, at)
         }
+        if (key.startsWith("message:")) {
+            val message = runCatching { JSONObject(text) }.getOrNull()
+            val kind = if (MessageScreen.joins(key)) "Request to join" else "Message"
+            // The subject of a request is always the same, so the reader's own words tell more.
+            val words = if (message == null) text else message.optString("title").takeUnless { MessageScreen.joins(key) }.orEmpty().ifBlank { message.optString("text") }
+            return Unsent(key, words.ifBlank { kind }, "", listOf(kind, message?.optString("to").orEmpty()).filter { it.isNotEmpty() }.joinToString(" · "), Icons.Mail, at)
+        }
         val place = live.drafts.place(key)
         val sub = place?.optString("sub").orEmpty()
-        val kind = when (key.substringBefore(':')) { "reply" -> "Comment"; "edit" -> "Edit"; "crosspost" -> "Crosspost"; "message" -> "Message"; "write" -> key.substringAfter(':'); else -> return null }
+        val kind = when (key.substringBefore(':')) { "reply" -> "Comment"; "edit" -> "Edit"; "crosspost" -> "Crosspost"; "write" -> key.substringAfter(':'); else -> return null }
         val words = if (key.startsWith("crosspost:")) runCatching { JSONObject(text).optString("title") }.getOrDefault("") else text
-        return Unsent(key, words.ifBlank { kind }, sub, listOf(kind, name(sub)).filter { it.isNotEmpty() }.joinToString(" · "), if (kind == "Message") Icons.Mail else if (place == null && !key.startsWith("reply:")) Icons.Edit else Icons.Comment, at)
+        return Unsent(key, words.ifBlank { kind }, sub, listOf(kind, name(sub)).filter { it.isNotEmpty() }.joinToString(" · "), if (place == null && !key.startsWith("reply:")) Icons.Edit else Icons.Comment, at)
     }
 
     private fun name(sub: String) = if (sub.isEmpty()) "" else if (sub.startsWith("u_")) "Your profile" else "r/$sub"
@@ -90,7 +97,7 @@ class DraftsScreen(private val from: String = "") : Screen {
         val place = live.drafts.place(key)
         val post = draftDiscussion(key, live.drafts.read("parent.$key"))
         when {
-            key.startsWith("message:") -> app.open(MessageScreen(key.substringAfter(':')))
+            key.startsWith("message:") -> app.open(MessageScreen.of(key, live.drafts[key].orEmpty()))
             place != null && key.startsWith("reply:") -> app.open(ReplyScreen(place.optString("id"), place.optString("post"), place.optString("path"), place.optString("sub"), place.optString("title"), place.optString("author")))
             post != null -> app.open(ThreadScreen(post.first, post.second))
             else -> app.tell("Open the post it belongs to and it will be there")
