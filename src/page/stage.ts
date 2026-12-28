@@ -7,7 +7,7 @@ import { note, settled } from "./record.ts";
 import { Refused } from "./transport.ts";
 
 /** A control that is ready, and what became of pressing it. */
-interface Prepared { key: string; ready: Ready; feed: FeedHandle }
+interface Prepared { key: string; ready: Ready; feed: FeedHandle; handed?: boolean }
 interface Attempt { target: string; submissionId: string; attemptId: string; startedAt: number; prepared: Prepared }
 
 const RECENT_MAX = 60;
@@ -26,11 +26,12 @@ function find(kind: string): Stage {
   return stage;
 }
 
-/** Lets go of the prepared control, wherever it is. */
+/** Lets go of the prepared control, wherever it is. A form that was handed to the person stays open. */
 function release() {
+  const handed = current?.handed;
   for (const part of [current?.ready.target, current?.ready.field]) part?.removeAttribute(MARK);
   current = null;
-  clear();
+  if (!handed) clear();
 }
 
 /** Text as an editor takes it: a line at a time, with a break or an empty line in between. */
@@ -83,10 +84,25 @@ const recent = new Map<string, { value: unknown; at: number }>();
 const same = (ask: Ask) => `${ask.kind} ${ask.id} ${ask.at ?? ""} ${ask.part ?? ""}`;
 const outdated = (ask: Ask) => { const last = recent.get(same(ask)); return !!last && last.value !== ask.value && Date.now() - last.at < 30_000; };
 
-interface Press { target: string; submissionId: string; attemptId: string; key: string; text?: string }
+/** With [stays] the person can be shown the filled form, so it is left as it is when it cannot be sent from here. */
+interface Press { target: string; submissionId: string; attemptId: string; key: string; text?: string; stays?: boolean }
 
-/** Whether everything else on the form still stands as wanted. What cannot be read does not. */
-function sound({ ready }: Prepared): boolean { try { return ready.holds?.() !== false; } catch { return false; } }
+/** Words as they are compared: an editor cuts them into its own lines, and marks an empty place with a sign nobody sees. */
+const bare = (text: string) => text.replace(/[\s\u200b\u200c\u200d\u2060\ufeff]+/g, "");
+
+/**
+ * Whether the form holds exactly what is to be sent, read from the page as it is now: these words in its field, and
+ * everything else that was chosen. What cannot be read does not. An editor that turned a sign into a list or a
+ * heading has other words than these.
+ */
+function sound({ ready: { field, holds } }: Prepared, text = ""): boolean {
+  try {
+    if (field && !field.isConnected) return false;
+    if (field?.isContentEditable && bare(field.textContent ?? "") !== bare(text)) return false;
+    if (field && !field.isContentEditable && (field as HTMLInputElement).value.replace(/\r\n?/g, "\n") !== text.replace(/\r\n?/g, "\n")) return false;
+    return holds?.() !== false;
+  } catch { return false; }
+}
 
 /** Presses the prepared control once. The attempt is noted right before the press and at no other time. */
 export const press: Command<Press> = (_, args) => {
@@ -105,6 +121,8 @@ export const press: Command<Press> = (_, args) => {
     { op: "wait", for: { target: { css: `[${MARK}="press"]:not([disabled])`, pierce: true }, state: "attached" }, timeoutMs: 3000 },
     { op: "focus", target: at("press"), force: true },
   );
+  // A form without words to type gets the focus too, so that the host counts it as begun and a restart remembers it.
+  else if (args.stays) write.push({ op: "focus", target: at("press"), force: true });
   const last = write.length;
   return {
     steps: [
@@ -113,9 +131,10 @@ export const press: Command<Press> = (_, args) => {
     ],
     guard: (element: Element | null, completed: number) => {
       if (current !== prepared || element !== (completed < typed ? field : target)) return false;
-      if (completed === last && !sound(prepared)) {
-        // Nothing was pressed, and the applet hears so. The person can do it on Reddit's page.
-        note(args, false);
+      if (completed === last && !sound(prepared, args.text)) {
+        // Nothing was pressed, and the applet hears so. The person can do it on Reddit's page. A form that is filled in
+        // stays there for them, and then only they know whether it was sent, so that attempt keeps no answer.
+        if (args.stays) prepared.handed = true; else note(args, false);
         prepared.feed.set({ phase: "handed" });
         return false;
       }

@@ -37,7 +37,10 @@ enum class Outcome { DONE, SAME, SEEN, FAILED, UNSURE, CHANGED;
 }
 
 /** How a write ended. [message] is Reddit's own reason, and [result] is the id of what it made. */
-class Ended(val outcome: Outcome, val message: String = "", val result: String = "")
+class Ended(val outcome: Outcome, val message: String = "", val result: String = "") {
+    /** Nothing was pressed. Everything is on Reddit's own form, and the last tap there is the reader's. */
+    val filled get() = message == Actions.FILLED
+}
 
 /**
  * Everything that makes Reddit do something.
@@ -57,6 +60,8 @@ class Actions(private val session: Session, private val account: Account, privat
     private val flying = mutableSetOf<String>()
     /** The attempts at something new that may or may not exist on Reddit, by what they were for. A page that shows this sees it change. */
     private val unsure = mutableStateMapOf<String, Submission>()
+    /** Those of them that wait on Reddit's own form for the reader's last tap. */
+    private val filled = mutableSetOf<String>()
     /** Answered writes that the host still has to clear, by what they were for. */
     private val closing = HashMap<String, Job>()
     private val lanes = mapOf(MAIN to Mutex(), ACTION to Mutex())
@@ -115,6 +120,7 @@ class Actions(private val session: Session, private val account: Account, privat
             return Ended(Outcome.FAILED, "This is too long to send from here. Shorten it, or send it on Reddit’s website.")
         val kind = ask.optString("kind")
         val target = target(kind, ask.optString("id"))
+        val stays = context == ACTION && kind != "flair"
         return lanes.getValue(context).withLock {
             if (!still(owner)) return@withLock Ended(Outcome.FAILED)
             if (target in unsure) return@withLock Ended(Outcome.UNSURE)
@@ -134,6 +140,7 @@ class Actions(private val session: Session, private val account: Account, privat
                                 "ready" -> {
                                     val args = JSONObject().put("key", key)
                                     if (text != null) args.put("text", text)
+                                    if (stays) args.put("stays", true)
                                     if (!still(owner) || !recall(owner, context, target)) return@withLock Ended(Outcome.FAILED)
                                     if (target in unsure) return@withLock Ended(Outcome.UNSURE)
                                     val sent = submit(owner, context, command, target, args) ?: return@withLock Ended(Outcome.FAILED)
@@ -142,13 +149,14 @@ class Actions(private val session: Session, private val account: Account, privat
                                     // Reddit's own reply counts, even when its page moved before the host could confirm.
                                     val said = withTimeoutOrNull(when (outcome) { Outcome.FAILED -> 300; Outcome.DONE -> 1_500; else -> 6_000 }) { watch.answer.await() }
                                     val result = when {
-                                        said?.optString("phase") == "handed" -> Ended(Outcome.FAILED, UNREAD)
+                                        // The filled form waits on the other page. Whether the reader sends it there is theirs to know.
+                                        said?.optString("phase") == "handed" -> if (stays) Ended(Outcome.UNSURE, FILLED) else Ended(Outcome.FAILED, UNREAD)
                                         said != null -> Ended(if (said.optBoolean("accepted")) Outcome.DONE else Outcome.FAILED, said.optString("message"), said.optString("result"))
                                         outcome == Outcome.UNSURE && kind == "post" -> made(before)?.let { Ended(Outcome.DONE, result = it) } ?: Ended(outcome)
                                         else -> Ended(outcome)
                                     }
                                     ended = result
-                                    if (result.outcome == Outcome.UNSURE && kind in ONCE) { unsure[target] = sent.identity; flying.remove(sent.identity.submissionId) }
+                                    if (result.outcome == Outcome.UNSURE && kind in ONCE) { if (result.filled) filled += sent.identity.attemptId; unsure[target] = sent.identity; flying.remove(sent.identity.submissionId) }
                                     else finish(owner, sent.identity)
                                     return@withLock result
                                 }
@@ -226,6 +234,9 @@ class Actions(private val session: Session, private val account: Account, privat
 
     /** The attempt for [target] that Reddit neither took nor refused, until the reader looked for it. */
     fun doubt(target: String): String? = unsure[target]?.attemptId
+
+    /** Whether [attempt] was left on Reddit's form, filled in, for the reader to send. */
+    fun filled(attempt: String) = attempt in filled
 
     /** The reader looked for [attempt] on Reddit. Only the prompt for that one goes away, and a later one stays. */
     fun looked(target: String, attempt: String) {
@@ -329,6 +340,7 @@ class Actions(private val session: Session, private val account: Account, privat
     /** What would exist twice when it is sent twice. Everything else ends the same however often it is sent. */
     companion object {
         private val ONCE = setOf("comment", "post", "message", "makeFolder")
+        const val FILLED = "It is filled in on Reddit’s own form. Check it there and send it yourself."
         const val UNREAD = "Reddit’s own control couldn’t be read, so nothing was changed."
         /** What a write is for: its kind, and the thing or place on Reddit. */
         fun target(kind: String, id: String) = "$kind $id".trim().lowercase()

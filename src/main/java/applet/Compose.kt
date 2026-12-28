@@ -365,6 +365,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 if (stopped) return@go
                 if (!opened) return@go failed(app, "Couldn’t open Reddit’s form. Nothing was posted.")
                 val ask = JSONObject().put("kind", "post").put("id", form).put("title", title.trim()).put("body", words.isNotEmpty())
+                if (cross != null) ask.put("cross", cross.id) else if (kind == Kind.LINK) ask.put("link", link.trim())
                 if (files) {
                     if (!given(live)) {
                         busy = if (kind == Kind.VIDEO) "Uploading video…" else "Uploading ${counted(shots.size.toLong(), "picture")}…"
@@ -382,9 +383,10 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 if (spoiler) ask.put("spoiler", true)
                 if (affiliate) ask.put("affiliate", true)
                 val ended = live.actions.press("post", ask, words.ifEmpty { null }, if (files) 200_000 else 30_000)
+                if (ended.filled) { live.drafts[key] = kept(); return@go app.finish("Post") }
                 if (ended.outcome != Outcome.DONE) spent(live)
                 if (ended.outcome == Outcome.UNSURE) return@go say(anew.trim())
-                if (ended.outcome != Outcome.DONE) return@go if (ended.message.isEmpty()) failed(app, word(ended) + anew) else say(ended.message + anew, "$place didn’t accept this yet")
+                if (ended.outcome != Outcome.DONE) return@go if (ended.message.isEmpty() || ended.message == Actions.UNREAD) failed(app, word(ended) + anew) else say(ended.message + anew, "$place didn’t accept this yet")
                 live.desk.left()
                 live.drafts.remove(key)
                 clear(live)

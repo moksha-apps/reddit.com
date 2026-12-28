@@ -254,7 +254,10 @@ export const reading: Area = {
         host = await need(() => [...document.querySelectorAll("comment-composer-host")].find(one => one.getAttribute("post-id") === id && !one.closest("shreddit-comment")), signal, 12_000);
       }
       if (!host) throw new Unready("missing");
-      return { ...await editor(host, signal), answers: ["/create-comment"], names: "", result: reply => created(reply, id), proves: true };
+      const under = host as Element;
+      const form = await editor(under, signal);
+      const holds = () => attr(under, COMMENT.test(id) ? "parent-id" : "post-id") === id && [form.field, form.target].every(one => inside(one, under));
+      return { ...form, holds, answers: ["/create-comment"], names: "", result: reply => created(reply, id), proves: true };
     },
     async editComment(ask, signal) {
       const found = await said(ask, signal);

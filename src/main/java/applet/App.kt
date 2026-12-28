@@ -268,6 +268,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         visitSite(if (reading) MAIN else ACTION, path, title, reading)
     }
 
+    /** Shows Reddit's form as it stands, with everything filled in, because only the reader can say that it is right. */
+    fun finish(title: String) = visitSite(ACTION, "", title, true)
+
     fun signIn() = visitSite(MAIN, "/login/", when (profiles.attempt?.made) { true -> "Add an account"; false -> "Sign in again"; null -> "Sign in to Reddit" })
 
     fun signOut() {

@@ -133,8 +133,9 @@ fun word(ended: Ended) = if (ended.outcome == Outcome.UNSURE) ended.message.ifEm
 @Composable
 fun Trouble(app: App, words: String, target: String = "", modifier: Modifier = Modifier, heading: String = "") {
     val attempt = app.live?.actions?.doubt(target)
-    val text = if (attempt != null) "Reddit did not confirm the last one you sent here. Look for it before you send this." else words
-    val title = if (attempt != null) "Reddit didn’t confirm this" else heading
+    val filled = attempt != null && app.live?.actions?.filled(attempt) == true
+    val text = if (filled) "This is filled in on Reddit’s own form. If you sent it there, don’t send it again here. Look for it first." else if (attempt != null) "Reddit did not confirm the last one you sent here. Look for it before you send this." else words
+    val title = if (filled) "Finish this on Reddit" else if (attempt != null) "Reddit didn’t confirm this" else heading
     var last by remember { mutableStateOf(title to text) }
     if (text.isNotEmpty()) last = title to text
     AnimatedVisibility(text.isNotEmpty(), enter = Motion.unfold(), exit = Motion.fold()) {

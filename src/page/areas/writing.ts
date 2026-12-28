@@ -14,14 +14,26 @@ const SWITCHES = [["isNsfw", "adult"], ["isSpoiler", "spoiler"], ["isBrandAffili
 /** Whether one of Reddit's choices is taken. */
 const on = (choice: Element | null) => attr(choice, "aria-checked") === "true" || has(choice, "checked");
 
-/** The flairs that are chosen among [root]'s. The choice of no flair has a word and not an id, and is none. */
-const picked = (root: ParentNode) => [...root.querySelectorAll("faceplate-radio-input")].filter(on).map(choice => attr(choice, "value")).filter(id => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id));
+/** Reddit's choice of no flair has a word and not an id. */
+const NONE = /^(|none|remove-flair|no-flair)$/i;
+/** The flair that is chosen among [root]'s, "" for none, or null when more than one is or the choice is not known. */
+function picked(root: ParentNode): string | null {
+  const chosen = [...root.querySelectorAll("faceplate-radio-input")].filter(on).map(choice => attr(choice, "value"));
+  const id = chosen[0] ?? "";
+  return chosen.length > 1 ? null : NONE.test(id) ? "" : /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id) ? id : null;
+}
 
-/** Whether Reddit's form carries exactly these, and nothing a draft of Reddit's own brought along. */
+/**
+ * Whether Reddit's form carries exactly these, and nothing a draft of Reddit's own brought along. Without its panel
+ * that cannot be told. A switch that the community does not offer is off.
+ */
 function tagged(want: Tags): boolean {
   const root = deep(document, FLAIRS)?.shadowRoot;
-  if (!root) return !want.flair && !want.adult && !want.spoiler && !want.affiliate;
-  return picked(root).join() === want.flair && SWITCHES.every(([name, tag]) => on(root.querySelector(`faceplate-switch-input[name="${name}"]`)) === want[tag]);
+  return !!root && picked(root) === want.flair && SWITCHES.every(([name, tag]) => {
+    const box = root.querySelector(`faceplate-switch-input[name="${name}"]`);
+    const said = attr(box, "aria-checked");
+    return on(box) === want[tag] && (!said || said === String(has(box, "checked")));
+  });
 }
 
 /** Sets the flair, NSFW and spoiler choices, which Reddit keeps together behind one button. */
@@ -32,12 +44,12 @@ async function mark(want: Tags, signal: AbortSignal) {
   const button = await find("#reddit-post-flair-button");
   for (let pass = 0; pass < 5 && !open(); pass++) { button.click(); await wait(600); }
   if (!open()) throw new Unready("slow");
-  if (picked(root).join() !== want.flair) {
+  if (picked(root) !== want.flair) {
     const choice = want.flair ? root.querySelector<HTMLElement>(`faceplate-radio-input[value="${CSS.escape(want.flair)}"]`)
-      : [...root.querySelectorAll<HTMLElement>("faceplate-radio-input")].find(one => /^(|none|remove-flair|no-flair)$/i.test(attr(one, "value")));
+      : [...root.querySelectorAll<HTMLElement>("faceplate-radio-input")].find(one => NONE.test(attr(one, "value")));
     if (!choice) throw new Unready(want.flair ? "missing" : "unclear");
     choice.click();
-    await need(() => picked(root).join() === want.flair, signal);
+    await need(() => picked(root) === want.flair, signal);
   }
   for (const [name, tag] of SWITCHES) {
     const wish = want[tag];
@@ -74,12 +86,21 @@ const made = (reply: string): string => /"id"\s*:\s*"(t3_[a-z0-9]+)"/.exec(reply
 const MEDIA = "r-post-media-input";
 const FILES = "data-mk-files";
 
-/** How many of the added files Reddit has taken, or -1 when it cannot be told. */
-function uploaded(): number {
+/** What Reddit's form holds as its files, each as Reddit wrote it, or null when it cannot be told. */
+function uploads(): string[] | null {
   const value = (deep(document, MEDIA) as (HTMLElement & { value?: unknown }) | null)?.value ?? "";
-  if (value === "") return 0;
-  try { return typeof value === "string" ? [JSON.parse(value)].flat().length : -1; } catch { return -1; }
+  if (value === "") return [];
+  try { return typeof value === "string" ? [JSON.parse(value)].flat().map(one => JSON.stringify(one)) : null; } catch { return null; }
 }
+/** The names of the files this applet gave to the form, in the order the person chose. */
+let given: string[] = [];
+
+/**
+ * Whether [held] is what was given, in that order. The form was empty before, so a single file can only be that one.
+ * With more than one, each has to carry the name of the file at its place.
+ */
+const ordered = (held: string[], files: number) => held.length === files && given.length === files &&
+  (files < 2 || new Set(given).size === files && held.every((one, index) => one.includes(JSON.stringify(given[index]).slice(1, -1))));
 
 /**
  * Gives the chosen files to Reddit's own form. The form uploads them, and the post's control waits for that.
@@ -92,12 +113,14 @@ export const attach: Command<{ files: string[]; video?: boolean; target: string;
     .map(name => deep(document, name)?.shadowRoot?.querySelector('input[type="file"]')).find(Boolean);
   if (!field) throw new Error("The form takes no files");
   // Files from anything else would be posted along with these.
-  if (uploaded() !== 0) throw new Error("The form has files already");
+  if (uploads()?.length !== 0) throw new Error("The form has files already");
   field.setAttribute(FILES, "");
+  given = [];
+  field.addEventListener("change", () => { given = [...(field as HTMLInputElement).files ?? []].map(file => file.name); }, { once: true, capture: true });
   return {
     steps: [{ op: "attachFiles", target: { css: `[${FILES}]`, pierce: true }, files: args.files, via: "input", timeoutMs: 12_000 }],
     until: () => {
-      const taken = uploaded() > 0 || deep<HTMLButtonElement>(document, "#inner-post-submit-button")?.disabled === true;
+      const taken = !!uploads()?.length || deep<HTMLButtonElement>(document, "#inner-post-submit-button")?.disabled === true;
       if (taken) note(args, true);
       return taken;
     },
@@ -118,8 +141,9 @@ export const writing: Area = {
      * it in. The title and the body are typed, so they never become part of an address.
      */
     async post(ask, signal) {
-      // The address says where the post goes. A form for another place is never sent.
-      const here = () => location.pathname.toLowerCase().startsWith(String(ask.id || "/none/").toLowerCase().replace(/\/$/, ""));
+      // The address says where the post goes, and for a crosspost what it shares. A form for another place is never sent.
+      const place = (path: string) => path.toLowerCase().replace(/\/$/, "");
+      const here = () => !!ask.id && place(location.pathname) === place(String(ask.id)) && (new URLSearchParams(location.search).get("source_id") ?? "") === String(ask.cross ?? "");
       if (!here()) throw new Unready("missing");
       const title = await need(() => deep<HTMLTextAreaElement>(document, 'textarea[name="title"]'), signal, 12_000);
       // For a link or a crosspost Reddit puts in a title of its own, over anything typed before that.
@@ -137,16 +161,27 @@ export const writing: Area = {
       await named();
       // A long video takes a while, so this waits far longer than for a control.
       const files = Number(ask.files ?? 0);
-      if (files) await need(() => uploaded() >= files, signal, 180_000);
-      if (uploaded() !== files) throw new Unready("missing");
-      const chosen = document.querySelector<HTMLInputElement>('r-post-composer-form > input[name="type"]');
-      if (files && chosen?.value === "TEXT") throw new Unready("missing");
+      if (files) await need(() => (uploads()?.length ?? 0) >= files, signal, 180_000);
+      const held = uploads();
+      if (held?.length !== files) throw new Unready("missing");
+      const chosen = () => document.querySelector<HTMLInputElement>('r-post-composer-form > input[name="type"]')?.value ?? "";
+      if (files && chosen() === "TEXT") throw new Unready("missing");
+      // A form for a picture without one is not what was asked for.
+      const media = () => uploads()?.join() === held.join() && (files ? ordered(held, files) && chosen() !== "TEXT" : !/image|video|gallery/i.test(chosen()));
+      // Every place on the form that can hold a link has to hold this one, whole.
+      const web = String(ask.link ?? "");
+      const linked = () => {
+        const fields = all<HTMLInputElement>(document, '[name="link"], [name="url"]').filter(one => typeof one.value === "string");
+        return web ? !!fields.length && fields.every(one => new URL(one.value).href === new URL(web).href) : fields.every(one => !one.value);
+      };
       const want: Tags = { flair: String(ask.flair ?? ""), adult: ask.adult === true, spoiler: ask.spoiler === true, affiliate: ask.affiliate === true };
-      if (!tagged(want)) await mark(want, signal);
+      // Without the panel and without a wish there is nothing to set. The last look then leaves the press to the person.
+      const plainly = !want.flair && !want.adult && !want.spoiler && !want.affiliate && !deep(document, FLAIRS);
+      if (!plainly && !tagged(want)) await mark(want, signal);
       const body = () => all(document, '[name="body"][contenteditable="true"]').find(one => one.offsetHeight > 0);
       const field = ask.body ? await need(body, signal) : undefined;
       // Words that a draft of Reddit's own put there would go out with a post that has none.
-      const spare = () => !!field || !words(body());
+      const spare = () => field ? body() === field : !words(body());
       if (!spare()) await empty(body()!);
       const target = await need(() => {
         const button = deep<HTMLButtonElement>(document, "#inner-post-submit-button");
@@ -154,7 +189,7 @@ export const writing: Area = {
         return button && (field || !button.disabled) ? button : null;
       }, signal);
       await named();
-      return { target, field, answers: ["CreatePost"], names: "", holds: () => here() && title.value === ask.title && uploaded() === files && spare() && tagged(want), result: made };
+      return { target, field, answers: ["CreatePost"], names: "", holds: () => here() && title.isConnected && title.value === ask.title && linked() && media() && spare() && tagged(want), result: made };
     },
 
     /** A message to a person or to the moderators of a community, on Reddit's own form. Its address names who it is for. */
@@ -172,7 +207,7 @@ export const writing: Area = {
       if (String(ask.id).startsWith("u/")) await until(refuses, signal, 2500);
       // The form looks at its field before the field knows its new words, so it hears of them once more.
       field.addEventListener("input", () => void wait(250).then(() => field.dispatchEvent(new Event("input", { bubbles: true, composed: true }))), { once: true, signal });
-      return { target, field, answers: ["SendMessageToSubreddit", "SendDirectChatToRedditor"], names: "", holds: () => to.value === ask.id && title.value === ask.title, refuses };
+      return { target, field, answers: ["SendMessageToSubreddit", "SendDirectChatToRedditor"], names: "", holds: () => [to, title, target].every(one => one.isConnected && inside(one, form)) && to.value === ask.id && title.value === ask.title, refuses };
     },
 
     /** Another flair for a post, or none, on the page of that post. */

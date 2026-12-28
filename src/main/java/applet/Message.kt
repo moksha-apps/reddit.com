@@ -87,6 +87,7 @@ class MessageScreen(private val to: String = "", title: String = "", private val
             try {
                 val whom = whom()
                 val ended = if (live.desk.open(address(whom))) live.actions.press("post", JSONObject().put("kind", "message").put("id", whom).put("title", title.trim()), text.trim()) else Ended(Outcome.FAILED)
+                if (ended.filled) return@go app.finish("Message")
                 live.desk.left()
                 if (ended.outcome != Outcome.DONE) { if (ended.outcome != Outcome.UNSURE) trouble = word(ended); return@go }
                 live.drafts.remove(key)
