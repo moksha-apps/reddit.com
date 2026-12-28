@@ -13,9 +13,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 
 /** Everything on screen: the open pages, the bars and what floats over them. */
 @Composable
@@ -114,34 +112,41 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
         waiting -> "Connecting to Reddit…"
         else -> "Read Popular and explore communities, or sign in for your own feed."
     }
-    Box(Modifier.fillMaxSize().systemBarsPadding(), Alignment.Center) {
-        Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(start = 24.dp, end = 24.dp, top = 60.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Label("MOKSHA  ·  REDDIT.COM", size = 11, color = colors.quiet, weight = FontWeight.Medium, mono = true, spacing = 0.08.em)
-            Label("Reddit", Modifier.semantics { heading() }, 32, colors.strong, FontWeight.Bold)
-            Label(detail, Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                16, colors.text, height = 23f)
-            if (app.ended || slow) Pill("Restart browser", wide = true, action = restart)
-            if (live != null) {
-                if (!hidden) {
-                    Pill("Browse without an account", wide = true, height = 50.dp, enabled = !app.opening) { live.account.browse() }
-                }
-                if (stuck) Pill("Reconnect", wide = true, enabled = !app.opening) { live.account.reconnect() }
-                Pill("Open Reddit", wide = true, quiet = true, enabled = !app.opening) { app.reveal("/", "Reddit") }
-                if (!hidden) {
-                    Pill("Sign in on reddit.com", wide = true, quiet = true, enabled = !app.opening) { app.signIn() }
-                    Pill("Explore interests", wide = true, quiet = true, enabled = !app.opening) {
-                        live.account.browse()
-                        app.choose(Tab.DISCOVER)
-                        app.show { Interests(app, live) }
+    // Signing in and browsing live in a bar pinned to the foot, so they never need a scroll to reach.
+    val footer = live != null && !hidden
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val artHeight = (maxHeight * .38f).coerceAtMost(330.dp)
+        Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 520.dp).fillMaxSize()) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    WelcomeFace(detail, artHeight, Modifier.fillMaxWidth())
+                    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (app.ended || slow) Pill("Restart browser", wide = true, action = restart)
+                        if (live != null) {
+                            if (stuck) Pill("Reconnect", wide = true, enabled = !app.opening) { live.account.reconnect() }
+                            Pill("Open Reddit", wide = true, quiet = true, enabled = !app.opening) { app.reveal("/", "Reddit") }
+                            if (!hidden) Pill("Explore interests", wide = true, quiet = true, enabled = !app.opening) {
+                                live.account.browse()
+                                app.choose(Tab.DISCOVER)
+                                app.show { Interests(app, live) }
+                            }
+                        }
+                        if (!hidden) {
+                            Pill("Theme", wide = true, quiet = true) { app.show { LookSheet(app) } }
+                            if (live != null || app.ended)
+                                Pill("Switch or add account", wide = true, quiet = true) { app.show { Accounts(app) } }
+                        }
                     }
                 }
-            }
-            if (!hidden) {
-                Pill("Theme", wide = true, quiet = true) { app.show { LookSheet(app) } }
-                if (live != null || app.ended)
-                    Pill("Switch or add account", wide = true, quiet = true) { app.show { Accounts(app) } }
+                if (footer) Column(Modifier.fillMaxWidth().background(colors.page).navigationBarsPadding()) {
+                    Divider()
+                    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Pill("Browse without an account", wide = true, height = 50.dp, quiet = true, enabled = !app.opening) { live?.account?.browse() }
+                        Pill("Sign in on reddit.com", wide = true, height = 50.dp, enabled = !app.opening) { app.signIn() }
+                    }
+                }
             }
         }
     }
