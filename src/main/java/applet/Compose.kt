@@ -3,6 +3,9 @@ package applet
 import android.graphics.Bitmap
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import org.json.JSONArray
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -315,11 +318,19 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     override val key = if (cross == null) savedKey ?: "compose:${java.util.UUID.randomUUID()}" else "crosspost:${cross.id}"
     override val bare = true
     override val rises = true
-    private enum class Kind(val label: String, val glyph: Glyph, val word: String) { TEXT("Text", Icons.Text, "TEXT"), PHOTO("Pictures", Icons.Photo, "IMAGE"), VIDEO("Video", Icons.Film, "VIDEO"), LINK("Link", Icons.Link, "LINK") }
-    /** The most files one post takes. Reddit allows 20 pictures, and the page can be given 16 at a time. */
+    private enum class Kind(val label: String, val glyph: Glyph, val word: String) { TEXT("Text", Icons.Text, "TEXT"), PHOTO("Pictures", Icons.Photo, "IMAGE"), VIDEO("Video", Icons.Film, "VIDEO"), LINK("Link", Icons.Link, "LINK"), POLL("Poll draft", Icons.Comment, "POLL") }
+    /** One transfer to the page can carry up to 16 files. */
     private val most get() = if (kind == Kind.VIDEO) 1 else 16
     private val files get() = kind == Kind.PHOTO || kind == Kind.VIDEO
-    private class Shot(val file: FileGrant) { var picture by mutableStateOf<Bitmap?>(null) }
+    private class Shot(val file: FileGrant) {
+        var picture by mutableStateOf<Bitmap?>(null)
+        var caption by mutableStateOf("")
+        var description by mutableStateOf("")
+        var link by mutableStateOf("")
+        fun note() = listOf(caption, description, link).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+    private var selected by mutableStateOf<Shot?>(null)
+    private var unassigned by mutableStateOf("")
 
     /** The community, or `u_name` for the reader's own profile. */
     private var sub by mutableStateOf(sub)
@@ -331,6 +342,16 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private var body by mutableStateOf("")
     private var link by mutableStateOf("")
     private val shots = mutableStateListOf<Shot>()
+    private val options = mutableStateListOf("", "")
+    private var days by mutableIntStateOf(3)
+    private var restored = false
+    private var rulesAttempt by mutableIntStateOf(0)
+    private var rulesFailed by mutableStateOf(false)
+    private var affiliate by mutableStateOf(false)
+    private var selectionKind: Kind? = null
+    private val titleLimit get() = rules?.head?.optInt("titleLimit")?.takeIf { it > 0 } ?: 300
+    private val changed get() = title != cross?.title.orEmpty() || body.isNotBlank() ||
+        link.isNotBlank() || shots.isNotEmpty() || unassigned.isNotEmpty() || options.any { it.isNotBlank() }
     private var savedFlair: String? = null
     private var flair by mutableStateOf<Flair?>(null)
     private var adult by mutableStateOf(false)
@@ -347,10 +368,12 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private var given = false
 
     private val types get() = rules?.head?.optJSONArray("types")?.words().orEmpty()
-    private fun allowed(one: Kind) = cross != null || types.isEmpty() || one.word in types || one == Kind.PHOTO && "GALLERY" in types
-    private val ready get() = sub.isNotEmpty() && title.isNotBlank() && title.length <= 300 && when (kind) {
+    private fun allowed(one: Kind) = one == Kind.POLL || cross != null || types.isEmpty() || one.word in types || one == Kind.PHOTO && "GALLERY" in types
+    private val ready get() = rules != null && allowed(kind) && sub.isNotEmpty() && title.isNotBlank() &&
+        title.length <= titleLimit && (!affiliate || rules?.head?.optBoolean("affiliate") == true) && when (kind) {
         Kind.TEXT -> cross != null || rules?.head?.optBoolean("body") != true || body.isNotBlank()
-        Kind.PHOTO, Kind.VIDEO -> shots.isNotEmpty()
+        Kind.POLL -> false
+        Kind.PHOTO, Kind.VIDEO -> shots.isNotEmpty() && shots.all(::validLink)
         Kind.LINK -> Regex("https?://\\S+\\.\\S+").matches(link.trim())
     } && (flair != null || rules?.head?.optBoolean("required") != true)
 
@@ -358,17 +381,22 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     override fun Draw(app: App, live: Live) {
         LaunchedEffect(Unit) {
             live.mine.start()
-            live.drafts[key]?.let { restore(it) }
-            snapshotFlow { kept() }.collect { value ->
+            if (!restored) {
+                restored = true
+                live.drafts[key]?.let { restore(it) }
+            }
+            snapshotFlow { if (busy.isEmpty() && !live.account.covered) kept() else null }.collect { value ->
+                if (value == null) return@collect
                 if (app.visits.top === this@ComposeScreen && !live.account.covered && busy.isEmpty()) {
-                    if (title != cross?.title.orEmpty() || body.isNotBlank() || link.isNotBlank() || shots.isNotEmpty())
+                    if (changed)
                         live.drafts[key] = value
                     else live.drafts.remove(key)
                 }
             }
         }
-        LaunchedEffect(sub) {
+        LaunchedEffect(sub, rulesAttempt) {
             rules = null
+            rulesFailed = false
             if (sub.isEmpty()) return@LaunchedEffect
             val found = live.reader.read("flairs", "name" to sub)
             if (found.good) {
@@ -377,10 +405,16 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 savedFlair?.let { id -> flair = found.rows.filterIsInstance<Flair>().find { it.id == id } }
                 savedFlair = null
             }
-            else if (found.status == "gate") trouble = "Reddit doesn’t let you post in $place"
+            else {
+                rulesFailed = true
+                trouble = if (found.status == "gate") "Reddit doesn’t let you post in $place" else "Couldn’t check the posting rules."
+            }
         }
         if (choosing) Picker(app, live) else Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-            WriteBar(app, if (cross == null) "New post" else "Crosspost", "Post", ready, busy.isNotEmpty()) { send(app, live) }
+            if (kind == Kind.POLL) WriteBar(app, "Poll draft", "Keep", changed, false) {
+                live.drafts[key] = kept()
+                app.leave()
+            } else WriteBar(app, if (cross == null) "New post" else "Crosspost", "Post", ready, busy.isNotEmpty()) { send(app, live) }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
                 val idle = busy.isEmpty()
                 Row(Modifier.clip(CircleShape).background(colors.field).clickable(idle, role = Role.Button) { choosing = true }.heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -392,9 +426,13 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                     for (one in Kind.entries) if (allowed(one)) Chip(one.label, glyph = one.glyph, on = one == kind) { if (idle && one != kind) turn(live, one) }
                 }
                 if (busy.isNotEmpty()) Label(busy, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.quiet)
-                Trouble(trouble, unsure, Modifier.padding(top = 8.dp)) { send(app, live, true) }
+                if (rules == null && kind != Kind.POLL) {
+                    if (rulesFailed) Pill("Check rules again", quiet = true) { trouble = ""; rulesAttempt++ }
+                    else Label("Checking posting rules…", size = 14, color = colors.quiet)
+                }
+                Trouble(trouble, unsure && ready, Modifier.padding(top = 8.dp)) { send(app, live, true) }
                 Field(title, { title = it.replace('\n', ' ') }, "Title", Modifier.padding(top = 12.dp), size = 21, weight = FontWeight.SemiBold, plain = true, enabled = idle)
-                if (title.length > 250) Label("${title.length} of 300", size = 13, color = if (title.length > 300) colors.danger else colors.quiet)
+                if (title.length > titleLimit - 50) Label("${title.length} of $titleLimit", size = 13, color = if (title.length > titleLimit) colors.danger else colors.quiet)
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                     val flairs = rules?.rows.orEmpty().filterIsInstance<Flair>()
                     if (flairs.isNotEmpty()) Chip(flair?.text ?: if (rules?.head?.optBoolean("required") == true) "Add a flair (needed)" else "Add a flair", glyph = Icons.Tag, on = flair != null, more = true) {
@@ -404,6 +442,8 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                             for (one in flairs) SheetChoice(one.text, flair?.id == one.id) { flair = one; app.hide() }
                         }
                     }
+                    if (affiliate || rules?.head?.optBoolean("affiliate") == true)
+                        Chip("Brand affiliate", on = affiliate) { if (idle) affiliate = !affiliate }
                     Chip("NSFW", on = adult) { if (idle) adult = !adult }
                     if (rules?.head?.optBoolean("spoilers", true) != false) Chip("Spoiler", on = spoiler) { if (idle) spoiler = !spoiler }
                 }
@@ -411,7 +451,11 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 cross?.let { CrossBox(app, it.shared, Modifier.padding(bottom = 12.dp), opens = false) }
                 when (kind) {
                     Kind.LINK -> Field(link, { link = it.trim() }, "https://", Modifier.padding(bottom = 12.dp), one = true, glyph = Icons.Link, type = KeyboardType.Uri, enabled = idle)
-                    Kind.PHOTO, Kind.VIDEO -> Shots(app, live, idle)
+                    Kind.PHOTO, Kind.VIDEO -> {
+                        Shots(app, live, idle)
+                        if (kind == Kind.PHOTO) Notes(app, idle)
+                    }
+                    Kind.POLL -> PollDraft(app)
                     Kind.TEXT -> Unit
                 }
                 Field(body, { body = it }, if (rules?.head?.optBoolean("body") == true && kind == Kind.TEXT && cross == null) "Body" else "Body (optional)", Modifier.heightIn(min = 160.dp), size = 16, plain = true, enabled = idle)
@@ -420,8 +464,87 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     }
 
     @Composable
+    private fun PollDraft(app: App) {
+        Label("Reddit’s mobile form can’t publish polls. Keep a draft here or copy it for another editor.", size = 14, color = colors.quiet)
+        options.forEachIndexed { index, option ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Field(option, { options[index] = it }, "Choice " + (index + 1), Modifier.weight(1f), one = true)
+                if (options.size > 2) Tap(Icons.Close, "Remove choice " + (index + 1)) { options.removeAt(index) }
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            Chip("Add choice", glyph = Icons.Plus) { options.add("") }
+            Chip(counted(days.toLong(), "day"), glyph = Icons.Clock, more = true) {
+                app.show {
+                    SheetTitle("Poll duration")
+                    for (value in 1..7) SheetChoice(counted(value.toLong(), "day"), days == value) {
+                        days = value
+                        app.hide()
+                    }
+                }
+            }
+        }
+        Pill("Copy poll draft", quiet = true, enabled = title.isNotBlank() && options.all { it.isNotBlank() }) {
+            app.copy((listOf(title, body) + options.mapIndexed { index, text -> "${index + 1}. $text" } +
+                counted(days.toLong(), "day")).filter { it.isNotBlank() }.joinToString("\n"), "Poll draft")
+        }
+    }
+
+    private fun notes() = shots.mapIndexedNotNull { i, shot ->
+        shot.note().takeIf { it.isNotEmpty() }?.let { "Picture " + (i + 1) + " · " + it }
+    }.joinToString("\n\n")
+
+    @Composable
+    private fun Notes(app: App, idle: Boolean) {
+        if (unassigned.isNotEmpty()) {
+            Label("These notes are saved here. Copy them to the new pictures before posting.", size = 14)
+            Label(unassigned, color = colors.quiet)
+            Pill("Copy notes", quiet = true) { app.copy(unassigned, "Picture notes") }
+        }
+        if (shots.isEmpty()) return
+        Label("Hold a picture and drag to move it. Notes appear in the post body in picture order.", size = 14, color = colors.quiet)
+        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            for ((index, shot) in shots.withIndex()) {
+                Chip("Picture " + (index + 1), on = shot == selected) { selected = if (selected === shot) null else shot }
+            }
+        }
+        selected?.takeIf { it in shots }?.let { shot ->
+            Field(shot.caption, { shot.caption = it }, "Caption", one = true, enabled = idle)
+            Field(shot.description, { shot.description = it }, "Picture description", enabled = idle)
+            Field(shot.link, { shot.link = it.trim() }, "Link (https://)", one = true, type = KeyboardType.Uri, enabled = idle)
+            if (!validLink(shot)) Label("Use a complete web address.", color = colors.danger, size = 14)
+        }
+        if (notes().isNotEmpty()) {
+            Head("Included below your post")
+            Label(notes(), size = 14, color = colors.quiet)
+        }
+    }
+
+    private fun validLink(shot: Shot) = shot.link.isEmpty() || runCatching {
+        val url = java.net.URI(shot.link)
+        url.scheme in listOf("https", "http") && !url.host.isNullOrEmpty() && url.userInfo == null
+    }.getOrDefault(false)
+
+    @Composable
     private fun Shots(app: App, live: Live, idle: Boolean) = Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
-        for ((index, shot) in shots.withIndex()) androidx.compose.runtime.key(shot) { Box(Modifier.size(112.dp).clip(RoundedCornerShape(12.dp)).background(colors.field)) {
+        for ((index, shot) in shots.withIndex()) androidx.compose.runtime.key(shot) {
+            val drag = if (!idle || given || shots.size < 2) Modifier else Modifier.pointerInput(shot) {
+                val step = 120.dp.toPx()
+                var distance = 0f
+                detectDragGesturesAfterLongPress(onDragStart = { distance = 0f }) { change, amount ->
+                    change.consume()
+                    distance += amount.x
+                    val here = shots.indexOf(shot)
+                    if (here < 0) return@detectDragGesturesAfterLongPress
+                    val offset = kotlin.math.round(distance / step).toInt()
+                    val there = (here + offset).coerceIn(shots.indices)
+                    if (there != here) {
+                        shots.add(there, shots.removeAt(here))
+                        distance -= (there - here) * step
+                    }
+                }
+            }
+            Box(Modifier.size(112.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).then(drag)) {
             shot.picture?.let { Image(it.asImageBitmap(), if (kind == Kind.VIDEO) "Video to post" else "Picture to post", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: Icon(Icons.Film, colors.quiet, Modifier.align(Alignment.Center))
             if (idle) Box(Modifier.align(Alignment.TopEnd)) { Box(Modifier.align(Alignment.Center).size(28.dp).background(Color(0x99000000), CircleShape)); Tap(Icons.Close, if (kind == Kind.VIDEO) "Remove this video" else "Remove this picture", tint = Color.White, size = 18.dp) { shots -= shot; live.scope.launch { free(live, shot) }; if (given) { given = false; live.desk.left(); clear(live); if (kind == Kind.PHOTO) trouble = "Pick the pictures again" } } }
             if (idle && !given && shots.size > 1) Row(Modifier.align(Alignment.BottomCenter).background(Color(0x99000000))) {
@@ -436,11 +559,15 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     }
 
     private suspend fun free(live: Live, shot: Shot) { try { live.session.release(shot.file) } catch (_: ClientFailure) { } catch (_: FileFailure) { } }
-    private fun clear(live: Live) { val old = shots.toList(); shots.clear(); live.scope.launch { old.forEach { free(live, it) } } }
+    private fun keepNotes() {
+        unassigned = listOf(unassigned, notes()).filter { it.isNotBlank() }.joinToString("\n\n")
+    }
+    private fun clear(live: Live) { selected = null; selectionKind = null; val old = shots.toList(); shots.clear(); live.scope.launch { old.forEach { free(live, it) } } }
 
     /** Pictures and a video go into different fields of Reddit's form, so changing between them starts over. */
     private fun turn(live: Live, next: Kind) {
-        if (shots.isNotEmpty() && next != Kind.TEXT && next != Kind.LINK) { clear(live); given = false; live.desk.left() }
+        unsure = false
+        if (shots.isNotEmpty() && next != selectionKind && (next == Kind.PHOTO || next == Kind.VIDEO)) { keepNotes(); clear(live); given = false; live.desk.left() }
         kind = next
         trouble = ""
     }
@@ -454,11 +581,12 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 if (!live.desk.open("$form?type=IMAGE")) { trouble = "Couldn’t open Reddit’s form. Try again."; return@launch }
                 busy = "Choosing files…"
                 val picked = live.session.pickFiles(listOf(if (kind == Kind.VIDEO) "video/*" else "image/*"), most > 1)
-                val room = if (app.visits.top === this@ComposeScreen) most - shots.size else 0
+                val room = if (app.visits.top === this@ComposeScreen) (most - shots.size).coerceAtLeast(0) else 0
                 picked.drop(room).forEach { free(live, Shot(it)) }
                 if (picked.size > room) trouble = "You can attach up to $most files here."
                 for (file in picked.take(room)) {
                     val shot = Shot(file)
+                    selectionKind = kind
                     shots += shot
                     live.scope.launch { shot.picture = try { live.session.preview(file, 320, 320) } catch (_: ClientFailure) { null } catch (_: FileFailure) { null } }
                 }
@@ -467,13 +595,14 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     }
 
     private fun send(app: App, live: Live, sure: Boolean = false) {
-        if (busy.isNotEmpty()) return
+        if (busy.isNotEmpty() || !ready) return
         busy = "Opening Reddit’s form…"
         trouble = ""
         live.actions.go {
             try {
                 val name = title.trim()
-                val words = body.trim()
+                val words = listOf(body.trim(), if (kind == Kind.PHOTO) notes() else "")
+                    .filter { it.isNotEmpty() }.joinToString("\n\n")
                 val open = if (cross != null) "$form?source_id=${cross.id}&composer_entry=crosspost_post_action_bar" else if (files) "$form?type=IMAGE" else "$form?type=${kind.word}" + if (kind == Kind.LINK) "&url=${encoded(link.trim())}" else ""
                 if (!live.desk.open(open, again = !files)) { trouble = "Couldn’t open Reddit’s form. Nothing was posted."; unsure = false; return@go }
                 val ask = JSONObject().put("kind", "post").put("title", name).put("body", words.isNotEmpty())
@@ -481,7 +610,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                     busy = "Uploading…"
                     if (!given) {
                         val done = live.actions.attach(shots.map { it.file.handle }, kind == Kind.VIDEO)
-                        if (done != Outcome.DONE) { clear(live); live.desk.left(); trouble = if (kind == Kind.VIDEO) "Reddit didn’t take the video. Pick it again." else "Reddit didn’t take the pictures. Pick them again."; unsure = false; return@go }
+                        if (done != Outcome.DONE) { keepNotes(); clear(live); live.desk.left(); trouble = if (kind == Kind.VIDEO) "Reddit didn’t take the video. Pick it again." else "Reddit didn’t take the pictures. Pick them again."; unsure = false; return@go }
                         given = true
                     }
                     ask.put("files", shots.size)
@@ -489,6 +618,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 flair?.let { ask.put("flair", it.id) }
                 if (adult) ask.put("adult", true)
                 if (spoiler) ask.put("spoiler", true)
+                if (affiliate) ask.put("affiliate", true)
                 if (!files) busy = "Posting…"
                 val ended = live.actions.press("post", ask, words.ifEmpty { null }, if (files) 200_000 else 30_000, sure)
                 unsure = ended.outcome == Outcome.UNSURE
@@ -525,15 +655,21 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     }
 
     private fun go(live: Live, to: String) {
-        if (!to.equals(sub, true)) { savedFlair = null; flair = null; trouble = ""; given = false; if (shots.isNotEmpty()) { clear(live); trouble = "Pick the pictures again for ${if (to.startsWith("u_")) "your profile" else "r/$to"}" } }
+        if (!to.equals(sub, true)) { rules = null; savedFlair = null; flair = null; trouble = ""; given = false; if (shots.isNotEmpty()) { keepNotes(); clear(live); trouble = "Pick the pictures again for ${if (to.startsWith("u_")) "your profile" else "r/$to"}" } }
         sub = to
         choosing = false
     }
 
-    private fun kept() = JSONObject().put("sub", sub).put("kind", kind.name).put("title", title).put("body", body).put("link", link).put("adult", adult).put("spoiler", spoiler).put("flair", flair?.id ?: savedFlair).toString()
+    private fun kept() = JSONObject().put("sub", sub).put("kind", kind.name).put("title", title).put("body", body).put("link", link).put("adult", adult).put("spoiler", spoiler).put("flair", flair?.id ?: savedFlair)
+        .put("affiliate", affiliate).put("options", JSONArray(options)).put("days", days)
+        .put("notes", listOf(unassigned, notes()).filter { it.isNotBlank() }.joinToString("\n\n")).toString()
     private fun restore(draft: String) {
         if (cross == null && title.isNotEmpty() || body.isNotEmpty() || link.isNotEmpty()) return
-        val old = JSONObject(draft)
+        val old = runCatching { JSONObject(draft) }.getOrNull() ?: return
+        affiliate = old.optBoolean("affiliate")
+        unassigned = old.optString("notes")
+        days = old.optInt("days", 3).coerceIn(1, 7)
+        old.optJSONArray("options")?.words()?.takeIf { it.size >= 2 }?.let { options.clear(); options.addAll(it) }
         if (sub.isEmpty()) { sub = old.optString("sub"); choosing = sub.isEmpty() }
         kind = Kind.entries.find { it.name == old.optString("kind") } ?: Kind.TEXT
         savedFlair = old.optString("flair").takeIf { it.isNotEmpty() }
@@ -548,7 +684,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     override fun back(app: App): Boolean = when {
         busy.isNotEmpty() -> true
         choosing && sub.isNotEmpty() -> { choosing = false; true }
-        else -> app.leaving(key, kept(), title != cross?.title.orEmpty() || body.isNotBlank() || link.isNotBlank() || shots.isNotEmpty())
+        else -> app.leaving(key, kept(), changed)
     }
 
     override fun close(app: App) { app.live?.let { live -> clear(live); if (given) live.desk.left() } }

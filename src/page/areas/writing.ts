@@ -8,7 +8,7 @@ import { html } from "../transport.ts";
 const FLAIRS = "r-post-flairs-modal";
 
 /** The flair, NSFW and spoiler choices, which Reddit keeps together behind one button. */
-async function mark(flair: string, adult: boolean, spoiler: boolean, signal: AbortSignal) {
+async function mark(flair: string, adult: boolean, spoiler: boolean, affiliate: boolean, signal: AbortSignal) {
   const root = await need(() => deep(document, FLAIRS)?.shadowRoot, signal);
   const find = (selector: string) => need(() => root.querySelector<HTMLElement>(selector), signal);
   const open = () => has(root.querySelector("faceplate-dialog"), "open");
@@ -20,10 +20,14 @@ async function mark(flair: string, adult: boolean, spoiler: boolean, signal: Abo
     if (!choice) throw new Unready("missing");
     choice.click();
   }
-  for (const [name, on] of [["isNsfw", adult], ["isSpoiler", spoiler]] as const) {
+  for (const [name, on] of [["isNsfw", adult], ["isSpoiler", spoiler], ["isBrandAffiliate", affiliate]] as const) {
     const box = root.querySelector<HTMLElement>(`faceplate-switch-input[name="${name}"]`);
     if (!box) { if (on) throw new Unready("missing"); continue; }
-    if (has(box, "checked") !== on) box.click();
+    if (has(box, "checked") !== on) {
+      if (has(box, "disabled")) throw new Unready("missing");
+      box.click();
+      await need(() => has(box, "checked") === on, signal);
+    }
   }
   await wait(200);
   // The Add button only passes the press on to this form, and only for a person's own finger.
@@ -104,7 +108,8 @@ export const writing: Area = {
       const chosen = document.querySelector<HTMLInputElement>('r-post-composer-form > input[name="type"]');
       if (files && chosen?.value === "TEXT") throw new Unready("missing");
       const { flair = "", adult = false, spoiler = false } = ask as { flair?: string; adult?: boolean; spoiler?: boolean };
-      if (flair || adult || spoiler) await mark(flair, adult, spoiler, signal);
+      const affiliate = ask.affiliate === true;
+      if (flair || adult || spoiler || affiliate) await mark(flair, adult, spoiler, affiliate, signal);
       const field = ask.body ? await need(() => all(document, '[name="body"][contenteditable="true"]').find(one => one.offsetHeight > 0), signal) : undefined;
       const target = await need(() => {
         const button = deep<HTMLButtonElement>(document, "#inner-post-submit-button");
@@ -171,10 +176,13 @@ export const writing: Area = {
       let types: unknown = [];
       try { types = JSON.parse(attr(form, "allowed-post-types") || "[]"); } catch { /* Reddit gave none. */ }
       const allowed = has(box, "flairs-allowed");
+      const affiliate = !!box?.querySelector('faceplate-switch-input[name="isBrandAffiliate"]:not([disabled])');
+      const limit = Number(attr(root.querySelector('[name="title"][maxlength]'), "maxlength"));
+      const titleLimit = Number.isSafeInteger(limit) && limit > 0 ? limit : 300;
       const rows: Row[] = !allowed ? [] : [...box!.querySelectorAll("data[data-id]")].map(node => ({
         k: "flair", id: attr(node, "data-id"), text: plain((attr(node, "data-text") || words(node)).trim()), color: attr(node, "data-background-color"), light: attr(node, "data-text-color") === "LIGHT",
       })).filter(row => row.text); // Reddit's own form leaves out a flair without words.
-      return { rows, status: form ? "ok" : "gate", extra: { types, required: has(box, "flairs-required"), spoilers: has(box, "spoiler-tag-allowed"), body: has(form, "body-required") } };
+      return { rows, status: form ? "ok" : "gate", extra: { types, affiliate, titleLimit, required: has(box, "flairs-required"), spoilers: has(box, "spoiler-tag-allowed"), body: has(form, "body-required") } };
     },
   },
 };

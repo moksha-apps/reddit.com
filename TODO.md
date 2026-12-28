@@ -134,9 +134,12 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Check removing community scope, flair filters, author search and opening the parent of a comment result.
 - [ ] Show trending terms when Reddit supplies them.
 - [ ] Verify that moving pictures earlier or later changes the order offered to Reddit.
-- [ ] Add drag ordering and individual captions, links and descriptions when Reddit can preserve them.
-- [ ] Distinguish required flair, mature, spoiler and brand-affiliation labels.
-- [ ] Offer three days initially for a poll.
+- [ ] Check dragging and arrow ordering, then reopen a draft and recover unassigned notes.
+- [ ] ⚠️ Captions, descriptions and links appear as numbered text in the post body. Confirm native gallery metadata support before offering it.
+- [ ] ⚠️ The app offers 16 pictures in one file transfer. Verify a second transfer and Reddit’s actual limit before offering 20.
+- [x] ✅ Synthetic forms check the supplied title limit, available tags, required flair and a missing form.
+- [ ] Verify the title limit and required flair against each form. Confirm that the brand affiliate switch appears when available and stays set after submission.
+- [ ] ⚠️ Check three days by default and one to seven days in a local poll draft. The phone form did not offer poll creation. Check copy and restore separately.
 - [ ] Show upload and Answers progress.
 - [ ] Handle missing, banned, restricted and quarantined communities separately.
 - [ ] Explain how to continue from empty feeds, drafts, chats and searches.

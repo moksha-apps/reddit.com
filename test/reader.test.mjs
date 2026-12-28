@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { writing } from "../src/page/areas/writing.ts";
 import { viewer, account } from "../src/page/identity.ts";
 import { run } from "../src/page/read.ts";
 import { areas } from "../src/page/areas/index.ts";
@@ -140,4 +141,29 @@ test("mail keeps the destination and folder cursor, and distinguishes failed rea
   assert.equal(item.title, "One & two");
   assert.equal((await read("messages", head.next))[0][0].status, "empty");
   assert.equal((await read("messages", "/message/unread.json"))[0][0].status, "error");
+});
+
+test("posting uses form limits and tags, and never assumes a missing form allows posting", async t => {
+  const origin = "https://www.reddit.com";
+  globalThis.location = { origin };
+  const form = { getAttribute: key => key === "allowed-post-types" ? '["TEXT","GALLERY"]' : null,
+    hasAttribute: key => key === "body-required" };
+  const tags = { getAttribute: () => null, hasAttribute: key => key === "flairs-required",
+    querySelector: selector => selector.includes("isBrandAffiliate") ? {} : null };
+  let present = true;
+  globalThis.DOMParser = class { parseFromString() {
+    return { querySelector: selector => !present ? null : selector === "[allowed-post-types]" ? form
+      : selector === "r-post-flairs-modal" ? tags : selector.includes("maxlength") ? { getAttribute: () => "180" } : null };
+  } };
+  t.after(() => { delete globalThis.location; delete globalThis.DOMParser; });
+  t.mock.method(globalThis, "fetch", async path => ({ ok: true, url: origin + path, text: async () => "" }));
+  const readForm = () => writing.reads.flairs({ name: "example" }, new AbortController().signal);
+  const result = await readForm();
+  assert.deepEqual(result.extra.types, ["TEXT", "GALLERY"]);
+  assert.equal(result.extra.titleLimit, 180);
+  assert.ok(result.extra.affiliate && result.extra.body && result.extra.required);
+  present = false;
+  const closed = await readForm();
+  assert.equal(closed.status, "gate");
+  assert.equal(closed.extra.affiliate, false);
 });
