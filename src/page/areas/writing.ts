@@ -1,35 +1,54 @@
 import type { Command } from "@moksha/page";
 import type { Area, Result, Row } from "../area.ts";
-import { choose, need, Unready } from "../controls.ts";
+import { choose, empty, need, Unready } from "../controls.ts";
 import { all, attr, deep, has, until, wait, words, within } from "../dom.ts";
 import { note } from "../record.ts";
 import { html } from "../transport.ts";
 
 const FLAIRS = "r-post-flairs-modal";
 
-/** The flair, NSFW and spoiler choices, which Reddit keeps together behind one button. */
-async function mark(flair: string, adult: boolean, spoiler: boolean, affiliate: boolean, signal: AbortSignal) {
+interface Tags { flair: string; adult: boolean; spoiler: boolean; affiliate: boolean }
+const SWITCHES = [["isNsfw", "adult"], ["isSpoiler", "spoiler"], ["isBrandAffiliate", "affiliate"]] as const;
+
+/** Whether one of Reddit's choices is taken. */
+const on = (choice: Element | null) => attr(choice, "aria-checked") === "true" || has(choice, "checked");
+
+/** The flairs that are chosen among [root]'s. The choice of no flair has a word and not an id, and is none. */
+const picked = (root: ParentNode) => [...root.querySelectorAll("faceplate-radio-input")].filter(on).map(choice => attr(choice, "value")).filter(id => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id));
+
+/** Whether Reddit's form carries exactly these, and nothing a draft of Reddit's own brought along. */
+function tagged(want: Tags): boolean {
+  const root = deep(document, FLAIRS)?.shadowRoot;
+  if (!root) return !want.flair && !want.adult && !want.spoiler && !want.affiliate;
+  return picked(root).join() === want.flair && SWITCHES.every(([name, tag]) => on(root.querySelector(`faceplate-switch-input[name="${name}"]`)) === want[tag]);
+}
+
+/** Sets the flair, NSFW and spoiler choices, which Reddit keeps together behind one button. */
+async function mark(want: Tags, signal: AbortSignal) {
   const root = await need(() => deep(document, FLAIRS)?.shadowRoot, signal);
   const find = (selector: string) => need(() => root.querySelector<HTMLElement>(selector), signal);
   const open = () => has(root.querySelector("faceplate-dialog"), "open");
   const button = await find("#reddit-post-flair-button");
   for (let pass = 0; pass < 5 && !open(); pass++) { button.click(); await wait(600); }
   if (!open()) throw new Unready("slow");
-  if (flair) {
-    const choice = root.querySelector<HTMLElement>(`faceplate-radio-input[value="${CSS.escape(flair)}"]`);
-    if (!choice) throw new Unready("missing");
+  if (picked(root).join() !== want.flair) {
+    const choice = want.flair ? root.querySelector<HTMLElement>(`faceplate-radio-input[value="${CSS.escape(want.flair)}"]`)
+      : [...root.querySelectorAll<HTMLElement>("faceplate-radio-input")].find(one => /^(|none|remove-flair|no-flair)$/i.test(attr(one, "value")));
+    if (!choice) throw new Unready(want.flair ? "missing" : "unclear");
     choice.click();
+    await need(() => picked(root).join() === want.flair, signal);
   }
-  for (const [name, on] of [["isNsfw", adult], ["isSpoiler", spoiler], ["isBrandAffiliate", affiliate]] as const) {
+  for (const [name, tag] of SWITCHES) {
+    const wish = want[tag];
     const box = root.querySelector<HTMLElement>(`faceplate-switch-input[name="${name}"]`);
-    if (!box) { if (on) throw new Unready("missing"); continue; }
+    if (!box) { if (wish) throw new Unready("missing"); continue; }
     // Reddit draws the switch from this mark. When the switch itself says something else, neither can be believed.
     const said = attr(box, "aria-checked");
     if (said && said !== String(has(box, "checked"))) throw new Unready("unclear");
-    if (has(box, "checked") !== on) {
+    if (has(box, "checked") !== wish) {
       if (has(box, "disabled")) throw new Unready("missing");
       box.click();
-      await need(() => has(box, "checked") === on, signal);
+      await need(() => has(box, "checked") === wish, signal);
     }
   }
   await wait(200);
@@ -39,6 +58,7 @@ async function mark(flair: string, adult: boolean, spoiler: boolean, affiliate: 
   if (!form) throw new Unready("missing");
   form.submit(form.action, undefined, add);
   await need(() => !open(), signal);
+  if (!tagged(want)) throw new Unready("unclear");
 }
 
 /** Puts words into a plain field in a way its own page notices. */
@@ -55,8 +75,9 @@ const FILES = "data-mk-files";
 
 /** How many of the added files Reddit has taken, or -1 when it cannot be told. */
 function uploaded(): number {
-  const value = (deep(document, MEDIA) as (HTMLElement & { value?: unknown }) | null)?.value;
-  try { return typeof value === "string" && value ? [JSON.parse(value)].flat().length : 0; } catch { return -1; }
+  const value = (deep(document, MEDIA) as (HTMLElement & { value?: unknown }) | null)?.value ?? "";
+  if (value === "") return 0;
+  try { return typeof value === "string" ? [JSON.parse(value)].flat().length : -1; } catch { return -1; }
 }
 
 /**
@@ -116,17 +137,20 @@ export const writing: Area = {
       if (uploaded() !== files) throw new Unready("missing");
       const chosen = document.querySelector<HTMLInputElement>('r-post-composer-form > input[name="type"]');
       if (files && chosen?.value === "TEXT") throw new Unready("missing");
-      const { flair = "", adult = false, spoiler = false } = ask as { flair?: string; adult?: boolean; spoiler?: boolean };
-      const affiliate = ask.affiliate === true;
-      if (flair || adult || spoiler || affiliate) await mark(flair, adult, spoiler, affiliate, signal);
-      const field = ask.body ? await need(() => all(document, '[name="body"][contenteditable="true"]').find(one => one.offsetHeight > 0), signal) : undefined;
+      const want: Tags = { flair: String(ask.flair ?? ""), adult: ask.adult === true, spoiler: ask.spoiler === true, affiliate: ask.affiliate === true };
+      if (!tagged(want)) await mark(want, signal);
+      const body = () => all(document, '[name="body"][contenteditable="true"]').find(one => one.offsetHeight > 0);
+      const field = ask.body ? await need(body, signal) : undefined;
+      // Words that a draft of Reddit's own put there would go out with a post that has none.
+      const spare = () => !!field || !words(body());
+      if (!spare()) await empty(body()!);
       const target = await need(() => {
         const button = deep<HTMLButtonElement>(document, "#inner-post-submit-button");
         // Where a body is needed the button wakes up only once there is one, and the body is typed after this.
         return button && (field || !button.disabled) ? button : null;
       }, signal);
       await named();
-      return { target, field, answers: ["CreatePost"], names: "", holds: () => here() && title.value === ask.title && uploaded() === files, result: made };
+      return { target, field, answers: ["CreatePost"], names: "", holds: () => here() && title.value === ask.title && uploaded() === files && spare() && tagged(want), result: made };
     },
 
     /** A message to a person or to the moderators of a community, on Reddit's own form. Its address names who it is for. */

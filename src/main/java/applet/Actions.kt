@@ -219,6 +219,9 @@ class Actions(private val session: Session, private val account: Account, privat
         return sent.outcome
     }
 
+    /** What to say while Reddit's answer to the last one sent to [target] is still unknown. */
+    fun doubt(target: String): String? = if (target in unsure) EARLIER else null
+
     private class Sent(val identity: Submission, val outcome: Outcome)
 
     /** Sends one write once. Its identity is stored first, so a restart can still learn how it ended. Null when nothing was sent. */

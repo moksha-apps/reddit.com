@@ -63,6 +63,8 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private var trouble by mutableStateOf("")
     private var refusal by mutableStateOf("")
     private var unsure by mutableStateOf(false)
+    /** The reader looked for the post Reddit did not confirm, and it was not there. It holds for the next one sent. */
+    private var looked = false
     private var selectionKind: Kind? = null
 
     private val titleLimit get() = rules?.head?.optInt("titleLimit")?.takeIf { it > 0 } ?: 300
@@ -147,7 +149,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 Heading(app, live, idle)
                 Divider()
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Trouble(trouble, unsure, title = refusal) { send(app, live, true) }
+                    Trouble(trouble, unsure, title = refusal) { again(app, live) }
                     Attached(app, live, idle)
                     if (cross == null || body.text.isNotEmpty()) ScriptField(body, if (needsBody) "Body text" else "Body text (optional)", Modifier.heightIn(min = 160.dp), 16, idle)
                 }
@@ -289,6 +291,16 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private fun notes() = shots.mapIndexedNotNull { i, shot -> shot.note().takeIf { it.isNotEmpty() }?.let { "Picture ${i + 1} · $it" } }.joinToString("\n\n")
     private fun keepNotes() { unassigned = listOf(unassigned, notes()).filter { it.isNotBlank() }.joinToString("\n\n") }
 
+    /** A form that was sent keeps what it was given, so another try gets a new form, and its pictures anew. */
+    private fun spent(live: Live) { if (files) { keepNotes(); clear(live) }; live.desk.left() }
+    private val anew get() = if (!files) "" else if (kind == Kind.VIDEO) " Pick the video again before you post." else " Pick the pictures again before you post."
+
+    /** The reader looked, and wants it sent. */
+    private fun again(app: App, live: Live) {
+        looked = true
+        if (files && shots.isEmpty()) say(anew.trim()) else send(app, live)
+    }
+
     private suspend fun free(live: Live, shot: Shot) { try { live.session.release(shot.file) } catch (_: ClientFailure) { } catch (_: FileFailure) { } }
     private fun clear(live: Live) { selectionKind = null; val old = shots.toList(); shots.clear(); live.scope.launch { old.forEach { free(live, it) } } }
 
@@ -345,8 +357,10 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     }
 
     /** The reader stays here until Reddit answers, because its one form is shared with comments and messages. */
-    private fun send(app: App, live: Live, sure: Boolean = false) {
+    private fun send(app: App, live: Live) {
         if (busy.isNotEmpty() || rules == null || lacks().isNotEmpty()) return
+        // Asked before the pictures are given away, because a form that was not sent takes them along.
+        if (!looked) live.actions.doubt("post")?.let { say(it, "Reddit didn’t confirm this"); unsure = true; return }
         val posting = if (person) "Posting to your profile…" else "Posting to $place…"
         busy = posting
         early = true
@@ -365,7 +379,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                         busy = if (kind == Kind.VIDEO) "Uploading video…" else "Uploading ${counted(shots.size.toLong(), "picture")}…"
                         live.desk.fill(this@ComposeScreen)
                         val done = live.actions.attach(shots.map { it.file.handle }, kind == Kind.VIDEO)
-                        if (done != Outcome.DONE) { keepNotes(); clear(live); live.desk.left(); return@go failed(app, if (kind == Kind.VIDEO) "Reddit didn’t take the video. Pick it again." else "Reddit didn’t take the pictures. Pick them again.") }
+                        if (done != Outcome.DONE) { spent(live); return@go failed(app, if (kind == Kind.VIDEO) "Reddit didn’t take the video. Pick it again." else "Reddit didn’t take the pictures. Pick them again.") }
                     }
                     ask.put("files", shots.size)
                 }
@@ -376,9 +390,12 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 if (adult) ask.put("adult", true)
                 if (spoiler) ask.put("spoiler", true)
                 if (affiliate) ask.put("affiliate", true)
+                val sure = looked
+                looked = false
                 val ended = live.actions.press("post", ask, words.ifEmpty { null }, if (files) 200_000 else 30_000, sure)
-                if (ended.outcome == Outcome.UNSURE) { say(word(ended), "Reddit didn’t confirm this"); unsure = true; return@go }
-                if (ended.outcome != Outcome.DONE) return@go if (ended.message.isEmpty()) failed(app, word(ended)) else say(ended.message, "$place didn’t accept this yet")
+                if (ended.outcome != Outcome.DONE) spent(live)
+                if (ended.outcome == Outcome.UNSURE) { say(word(ended) + anew, "Reddit didn’t confirm this"); unsure = true; return@go }
+                if (ended.outcome != Outcome.DONE) return@go if (ended.message.isEmpty()) failed(app, word(ended) + anew) else say(ended.message + anew, "$place didn’t accept this yet")
                 live.desk.left()
                 live.drafts.remove(key)
                 clear(live)
@@ -430,6 +447,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         kind = Kind.TEXT; adult = false; spoiler = false; affiliate = false; replies = true; days = 3
         clear(live)
         discard(live)
+        looked = false
         say("")
     }
 

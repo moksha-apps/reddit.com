@@ -1,7 +1,7 @@
 import type { Command, FeedHandle, NetResponse, Step } from "@moksha/page";
 import type { Ask, Ready, Stage } from "./area.ts";
 import { areas } from "./areas/index.ts";
-import { clear, Unready } from "./controls.ts";
+import { clear, empty, Unready } from "./controls.ts";
 import { wait } from "./dom.ts";
 import { note, settled } from "./record.ts";
 import { Refused } from "./transport.ts";
@@ -31,30 +31,6 @@ function release() {
   for (const part of [current?.ready.target, current?.ready.field]) part?.removeAttribute(MARK);
   current = null;
   clear();
-}
-
-/**
- * Makes Reddit's editor ready to be typed into. What stands in it goes: the old words of an edit, or a draft that
- * Reddit kept. Reddit's sheet about its own app takes the cursor away for as long as it is open, so it is answered
- * with its own Continue button, and the cursor has to stay before anything is typed.
- */
-async function empty(field: HTMLElement) {
-  const active = () => (field.getRootNode() as Document | ShadowRoot).activeElement === field;
-  for (let pass = 0; pass < 20; pass++) {
-    document.querySelector<HTMLElement>('#xpromo-bottom-sheet button[title="Continue"], [id^="xpromo"] [data-testid="secondary-button"]')?.click();
-    field.focus({ preventScroll: true });
-    document.getSelection()?.selectAllChildren(field);
-    // The editor learns of the selection from an event that comes a moment later.
-    await wait(80);
-    if (!active()) continue;
-    if (!field.textContent) return;
-    // Its large editor puts back what is taken out behind its back, so it is asked first. The small one leaves this
-    // to the browser.
-    const asked = new InputEvent("beforeinput", { inputType: "deleteContentBackward", bubbles: true, cancelable: true, composed: true });
-    if (field.dispatchEvent(asked)) document.execCommand("delete");
-    await wait(60);
-  }
-  throw new Unready("slow");
 }
 
 /** Text as an editor takes it: a line at a time, with a break or an empty line in between. */
