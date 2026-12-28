@@ -1,9 +1,11 @@
 package applet
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.*
@@ -18,35 +20,49 @@ import kotlin.math.sin
 /** The peach-to-orange wave banner at the top of the welcome screen, drawn natively rather than from an image. */
 @Composable
 fun WelcomeArt(modifier: Modifier = Modifier) {
-    // Parallel wavy bands, top to bottom: peach ground giving way to orange, crossed by brick, plum and near-black.
-    val bands = listOf(
-        Color(0xFFEFCBB0), Color(0xFFB4402C), Color(0xFFEAAE88), Color(0xFF6B2340),
-        Color(0xFFEAAE88), Color(0xFF2A0E1C), Color(0xFFE9833F), Color(0xFFB4402C),
-        Color(0xFFE9833F), Color(0xFF6B2340), Color(0xFFE9833F), Color(0xFF2A0E1C),
-    )
-    Canvas(modifier.clearAndSetSemantics { }) {
+    // Flowing wave ribbons over a peach-to-orange ground. Thin at the sides, fuller in the middle, in brick, plum,
+    // near-black and orange. Geometry is built once per size and cached, so nothing is rebuilt frame to frame.
+    val inks = listOf(Color(0xFFB4402C), Color(0xFF6B2340), Color(0xFF2A0E1C), Color(0xFFE9833F))
+    // The base half-thickness of each ribbon, as a fraction of the gap between them, so widths vary line to line.
+    val weights = listOf(.16f, .30f, .12f, .24f, .18f, .32f, .13f, .26f, .20f, .14f)
+    Spacer(modifier.clipToBounds().drawWithCache {
         val w = size.width
-        val n = bands.size
-        val step = size.height / (n - 2f)
-        val amp = step * .72f
-        val phase = .6f
-        fun wave(x: Float) = amp * sin(x / w * 6.2831853f + phase)
-        // A base coat so no rounding seam ever shows between bands.
-        drawRect(bands.first())
-        for (i in bands.indices) {
-            val top = (i - 1) * step
+        val h = size.height
+        val ground = Brush.verticalGradient(
+            0f to Color(0xFFF1CFB4), .55f to Color(0xFFEC8C50), 1f to Color(0xFFDF7329),
+            startY = 0f, endY = h,
+        )
+        val n = weights.size
+        val gap = h / (n + .5f)
+        val amp = h * .055f
+        val lambda = w * 1.15f
+        val phase = .5f
+        fun centre(x: Float, base: Float) = base + amp * sin(x / lambda * 6.2831853f + phase)
+        fun taper(x: Float) = .35f + .65f * sin(x / w * 3.14159265f) // 0 at the edges, 1 at the centre
+        val ribbons = ArrayList<Pair<Path, Color>>(n)
+        for (i in 0 until n) {
+            val base = gap * (i + .9f)
+            val thick = gap * weights[i]
             val path = Path()
-            path.moveTo(0f, top + wave(0f))
             var x = 0f
-            while (x <= w) { path.lineTo(x, top + wave(x)); x += 8f }
-            path.lineTo(w, top + wave(w))
-            path.lineTo(w, top + step + wave(w))
+            var first = true
+            while (x <= w) {
+                val y = centre(x, base) - thick * taper(x)
+                if (first) { path.moveTo(x, y); first = false } else path.lineTo(x, y)
+                x += 8f
+            }
+            path.lineTo(w, centre(w, base) - thick * taper(w))
+            path.lineTo(w, centre(w, base) + thick * taper(w))
             x = w
-            while (x >= 0f) { path.lineTo(x, top + step + wave(x)); x -= 8f }
+            while (x >= 0f) { path.lineTo(x, centre(x, base) + thick * taper(x)); x -= 8f }
             path.close()
-            drawPath(path, bands[i])
+            ribbons += path to inks[i % inks.size]
         }
-    }
+        onDrawBehind {
+            drawRect(ground)
+            ribbons.forEach { drawPath(it.first, it.second) }
+        }
+    })
 }
 
 /** The stateless face of the welcome screen: the banner, the wordmark overline, the two-line title and the body line. */
