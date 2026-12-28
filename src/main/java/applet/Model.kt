@@ -90,7 +90,7 @@ data class Profile(override val id: String, val name: String, val place: String,
                    val admin: Boolean, val nsfw: Boolean) : Row
 @Immutable data class Trophy(override val id: String, val name: String, val icon: String, val text: String) : Row
 @Immutable data class Notice(override val id: String, val path: String, val icon: String, val title: String, val text: String, val at: Long, val fresh: Boolean) : Row
-@Immutable data class Message(override val id: String, val title: String, val author: String, val sub: String, val at: Long, val fresh: Boolean, val path: String, val body: List<Block>, val reply: Boolean) : Row
+@Immutable data class Message(override val id: String, val title: String, val author: String, val sub: String, val at: Long, val fresh: Boolean, val path: String, val body: List<Block>, val reply: Boolean, val to: String) : Row
 @Immutable data class Flair(override val id: String, val text: String, val color: String, val light: Boolean) : Row
 @Immutable data class Me(override val id: String, val icon: String) : Row
 /** The number on the bell. */
@@ -155,7 +155,7 @@ fun row(o: JSONObject): Row? {
             b("chats"), b("follows"), b("admin"), b("nsfw"))
         "trophy" -> Trophy(id, s("name"), s("icon"), s("text"))
         "notice" -> Notice(id, s("path"), s("icon"), s("title"), s("text"), n("at"), b("fresh"))
-        "message" -> Message(id, s("title"), s("author"), s("sub"), n("at"), b("fresh"), s("path"), blocks(o.optJSONArray("body")), b("reply"))
+        "message" -> Message(id, s("title"), s("author"), s("sub"), n("at"), b("fresh"), s("path"), blocks(o.optJSONArray("body")), b("reply"), s("to"))
         "flair" -> Flair(id, s("text"), s("color"), b("light"))
         "me" -> Me(id, s("icon"))
         "bell" -> Bell(id, n("count").toInt())

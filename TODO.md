@@ -91,11 +91,11 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## 7. Inbox
 
+- [x] ✅ Synthetic mail checks distinguish rejected and empty replies and retain the Sent destination and cursor.
 - [ ] Go through notifications.
 - [ ] Quiet one kind of notification.
-- [ ] Answer from the lock screen.
 - [ ] Send a private message.
-- [ ] Read and manage a message.
+- [ ] Verify Received, Unread and Sent separately, open a message and check reply and management options on Reddit.
 - [ ] Start a chat.
 - [ ] Answer a chat request.
 - [ ] Send chat messages.
@@ -116,8 +116,9 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 9. Account and app settings
 
 - [ ] Change a setting.
-- [ ] Turn on phone notifications.
-- [ ] Set quiet hours.
+- [ ] Check allow, deny and revoke for Android notification permission. Verify the right profile opens after tapping an alert.
+- [ ] Check same-day and overnight quiet hours. Verify no alert shows message content.
+- [ ] ⚠️ Alerts check Reddit while the app is open. Background delivery and lock-screen replies need separate account proof and review.
 - [ ] Set the usual comment order.
 - [ ] Hide posts containing a word.
 - [ ] Manage blocked people and muted communities.

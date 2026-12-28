@@ -49,8 +49,9 @@ export const inbox: Area = {
     /** Messages and replies as the website's own JSON lists them. */
     async messages({ at }, signal): Promise<Result> {
       const answer = await json(String(at), signal);
-      const rows: Row[] = (answer.data?.children ?? []).map(({ kind, data }: any) => ({
-        k: "message", id: data.name, kind, title: plain(data.link_title || data.subject), subject: plain(data.subject), author: data.author ?? "", sub: data.subreddit ? `r/${data.subreddit}` : "", at: data.created_utc * 1000, fresh: !!data.new,
+      if (!Array.isArray(answer.data?.children)) throw new Error("No mail listing");
+      const rows: Row[] = answer.data.children.map(({ kind, data }: any) => ({
+        k: "message", id: data.name, kind, title: plain(data.link_title || data.subject), subject: plain(data.subject), author: data.author ?? "", to: data.dest ?? "", sub: data.subreddit ? `r/${data.subreddit}` : "", at: data.created_utc * 1000, fresh: !!data.new,
         path: String(data.context ?? "").split("?")[0], body: page(data.body_html), reply: kind === "t1",
       }));
       const after = answer.data?.after;

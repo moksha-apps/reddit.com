@@ -119,3 +119,25 @@ test("only the owner that prefetched a home feed can read it", async t => {
   owner = "guest";
   assert.equal(await html(home, signal), "result 5");
 });
+
+test("mail keeps the destination and folder cursor, and distinguishes failed reads from empty mail", async t => {
+  const origin = "https://www.reddit.com";
+  globalThis.location = { origin };
+  globalThis.DOMParser = class { parseFromString() { return {}; } };
+  t.after(() => { delete globalThis.location; delete globalThis.DOMParser; });
+  const data = { name: "t4_test", author: "sender", dest: "recipient", subject: "One &amp; two", created_utc: 1234 };
+  const replies = [
+    { data: { children: [{ kind: "t4", data }], after: "t4_next" } },
+    { data: { children: [] } },
+    { error: "refused" },
+  ];
+  t.mock.method(globalThis, "fetch", async path => ({
+    ok: true, url: origin + path, text: async () => JSON.stringify(replies.shift()),
+  }));
+  const [[head, item]] = await read("messages", "/message/sent.json");
+  assert.equal(head.next, "/message/sent.json?after=t4_next");
+  assert.equal(item.to, "recipient");
+  assert.equal(item.title, "One & two");
+  assert.equal((await read("messages", head.next))[0][0].status, "empty");
+  assert.equal((await read("messages", "/message/unread.json"))[0][0].status, "error");
+});

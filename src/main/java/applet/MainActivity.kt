@@ -1,6 +1,9 @@
 package applet
 
+import android.Manifest
+import android.content.Intent
 import android.graphics.drawable.ColorDrawable
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -25,6 +28,30 @@ class MainActivity : ComponentActivity() {
     // Compose's own dispatcher, because the pages animate from here.
     private val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.Main)
     private lateinit var app: App
+    private var requestingFor: String? = null
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val owner = requestingFor
+        requestingFor = null
+        val live = app.live ?: return@registerForActivityResult
+        if (owner != null && live.account.ownerScope == owner && !live.account.covered) {
+            live.alerts.enable(granted)
+            if (!granted) app.tell("Allow notifications in Android settings to use phone alerts.")
+        }
+    }
+
+    fun requestAlerts(live: Live) {
+        if (live.account.covered || live !== app.live) return
+        if (Build.VERSION.SDK_INT >= 33 && !live.alerts.permitted()) {
+            requestingFor = live.account.ownerScope ?: return
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else live.alerts.enable(true)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        app.alert = intent.getStringExtra(Alerts.OPEN)
+    }
+
     private var signals: java.io.Closeable? = null
     private var session: Session? = null
     /** The applet's view fills the window, so nothing shows the window's own background. */
@@ -36,6 +63,8 @@ class MainActivity : ComponentActivity() {
         DebugControls.install(this)
         val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
         app = App(this, appearance, scope)
+        app.alert = intent.getStringExtra(Alerts.OPEN)
+        intent.removeExtra(Alerts.OPEN)
         paint(appearance.palette())
         // Two pages live side by side. The one behind, for a comment or for Reddit itself, comes to the front only when it is shown.
         val all = FrameLayout(this)
@@ -57,6 +86,7 @@ class MainActivity : ComponentActivity() {
                 val size = androidx.compose.ui.unit.Density(system.density, system.fontScale * appearance.textSize.scale)
                 Themed(palette) {
                     CompositionLocalProvider(LocalImages provides app.images, LocalDensity provides size) { Shell(app, ::recreate) }
+                    app.live?.let { it.alerts.Observe() }
                 }
             }
         }

@@ -54,6 +54,7 @@ class Live(app: App, val session: Session, val scope: CoroutineScope) {
     val actions = Actions(session, account, journal, scope) { app.tell(it) }
     val marks = Marks(app, this)
     val mine = Mine(this)
+    val alerts = Alerts(app, this)
     val inbox = Unread(this)
     val desk = Desk(session, account, scope)
     val data = LocalData(app.profiles.local(), account)
@@ -107,6 +108,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         private set
     var question by mutableStateOf<Question?>(null)
         private set
+    var alert by mutableStateOf<String?>(null)
     var toast by mutableStateOf<Toast?>(null)
         private set
     /** The website layer is over the applet. */
@@ -273,6 +275,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         live?.marks?.clear()
         live?.mine?.clear()
         live?.inbox?.clear()
+        live?.alerts?.dismiss()
         live?.desk?.left()
         images.trim()
         playback.stop()

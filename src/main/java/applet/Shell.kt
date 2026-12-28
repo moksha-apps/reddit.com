@@ -46,7 +46,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
                 computer.nirvana.moksha.runtime.MokshaSettings.show(app.context)
             }
         }
-        if (live == null || live.account.phase !in listOf(Phase.GUEST, Phase.READY)) {
+        if (live == null || !live.account.covered && live.account.phase !in listOf(Phase.GUEST, Phase.READY)) {
             SheetHost(app)
             AskHost(app)
         }

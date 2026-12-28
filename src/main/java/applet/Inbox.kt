@@ -15,11 +15,15 @@ class InboxScreen : Screen {
     override val address = "/notifications"
     private enum class Side(val label: String) { ACTIVITY("Activity"), MESSAGES("Messages"), CHAT("Chat") }
     private var side by mutableStateOf(Side.ACTIVITY)
-    private val lists = HashMap<Side, Pair<Listing, LazyListState>>()
+    private enum class Folder(val label: String, val route: String) {
+        RECEIVED("Received", "inbox"), UNREAD("Unread", "unread"), SENT("Sent", "sent")
+    }
+    private var folder by mutableStateOf(Folder.RECEIVED)
+    private val lists = HashMap<String, Pair<Listing, LazyListState>>()
 
-    private fun held(live: Live) = lists.getOrPut(side) {
+    private fun held(live: Live) = lists.getOrPut(if (side == Side.ACTIVITY) "activity" else folder.route) {
         val list = if (side == Side.ACTIVITY) Listing(live, "activity", Site.NOTIFICATIONS, arrange = { split(it) { row -> (row as? Notice)?.fresh == true } })
-        else Listing(live, "messages", "/message/inbox.json", arrange = { split(it) { row -> (row as? Message)?.fresh == true } })
+        else Listing(live, "messages", "/message/${folder.route}.json", arrange = { split(it) { row -> (row as? Message)?.fresh == true } })
         list to LazyListState()
     }
 
@@ -52,7 +56,12 @@ class InboxScreen : Screen {
             Tabs(Side.entries, side, { it.label }) { if (it == Side.CHAT) app.reveal("/chat/", "Chat and requests") else side = it }
         }) {
             Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = if (side == Side.ACTIVITY) "No activity yet" to "Replies, mentions and news from your communities show up here." else "No messages" to "Messages from people and communities show up here.",
-                refresh = { live.inbox.clear(); live.inbox.look() })
+                refresh = { live.inbox.clear(); live.inbox.look() },
+                header = {
+                    if (side == Side.MESSAGES) item("folders") {
+                        Tabs(Folder.entries, folder, { it.label }) { folder = it; app.bars.show() }
+                    }
+                })
         }
     }
 

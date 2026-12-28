@@ -79,6 +79,7 @@ class SettingsScreen : Screen {
                 if (runCatching { app.context.startActivity(details) }.isFailure) app.tell("Open App info in Android settings")
             }
             if (live.account.phase != Phase.READY) return@Column
+            live.alerts.Settings()
             Head("Your Reddit account")
             for (page in Page.entries) Line(page.label, page.detail, glyph = page.glyph) { app.open(SettingsPage(page)) }
             Head("On Reddit’s website")

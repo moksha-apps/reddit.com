@@ -69,18 +69,21 @@ class Unread(private val live: Live) {
         if (live.account.phase != Phase.READY || now - at < 60_000) return
         at = now
         live.scope.launch {
+            val owner = live.account.ownerScope ?: return@launch
             val answer = live.reader.read("bell")
+            if (owner != live.account.ownerScope || live.account.covered || at != now) return@launch
             val bell = answer.rows.firstOrNull() as? Bell
             if (!answer.good || bell == null) { at = 0; return@launch }
             total = bell.count
             // Reddit counts on until its own page is opened, so what was seen here is taken off.
             seen = minOf(seen, total)
             count = total - seen
+            live.alerts.update(count)
         }
     }
 
     /** The reader has the inbox open. */
-    fun opened() { seen = total; count = 0 }
+    fun opened() { seen = total; count = 0; live.alerts.dismiss() }
 
     fun clear() { at = 0; count = 0; total = 0; seen = 0 }
 }
