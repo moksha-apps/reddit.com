@@ -79,6 +79,7 @@ object Icons {
     val Photo = Glyph("M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 4M14.3 9a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0", 1.8f)
     val Camera = Glyph("M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM8.7 13a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0", 1.8f)
     val Film = Glyph("M4 6.5h11v11H4zM15 11l5-3v8l-5-3z", 1.8f)
+    val Letter = Glyph("M5 6h14M12 6v13M9 19h6", 1.8f)
     val Text = Glyph("M6 3.5h8l4 4v13H6zM14 3.5v4h4M9 12h6M9 15.5h4", 1.8f)
     val Poll = Glyph("M5 5v14M5 7.5h9v3H5zM5 13.5h14v3H5z", 1.8f)
     val Eye = Glyph("M3 12c2.5-4.5 5.5-6.5 9-6.5s6.5 2 9 6.5c-2.5 4.5-5.5 6.5-9 6.5S5.5 16.5 3 12zM9.4 12a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0", 1.8f)

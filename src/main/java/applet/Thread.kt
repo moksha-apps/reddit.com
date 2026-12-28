@@ -380,7 +380,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             Label(text, size = 14, color = colors.accent, weight = FontWeight.Bold)
         }
 
-    private fun answer(app: App) { post?.let { app.member("comment") { app.open(ReplyScreen(id, id, it.path, sub, it.title)) } } }
+    private fun answer(app: App) { post?.let { app.member("comment") { app.open(ReplyScreen(id, id, it.path, sub, it.title, it.author)) } } }
 
     @OptIn(ExperimentalFoundationApi::class)
     @Composable

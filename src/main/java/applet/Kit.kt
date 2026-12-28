@@ -103,10 +103,11 @@ fun Pill(text: String, modifier: Modifier = Modifier, quiet: Boolean = false, fi
          enabled: Boolean = true, height: Dp = 36.dp, wide: Boolean = false, wrap: Boolean = false, gold: Boolean = false, glyph: Glyph? = null, action: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val shape = colors.button
-    val tint = when { gold -> colors.onChip; quiet -> colors.text; else -> ink }
+    val tint = when { !enabled && !quiet -> colors.quiet; gold -> colors.onChip; quiet -> colors.text; else -> ink }
     Box(modifier.heightIn(min = 48.dp).clickable(source, null, enabled, role = Role.Button, onClick = action), Alignment.Center) {
-        Row((if (wide) Modifier.fillMaxWidth() else Modifier).alpha(if (enabled) 1f else .5f).heightIn(min = height).clip(shape).indication(source, LocalIndication.current)
+        Row((if (wide) Modifier.fillMaxWidth() else Modifier).alpha(if (enabled || !quiet) 1f else .5f).heightIn(min = height).clip(shape).indication(source, LocalIndication.current)
             .then(when {
+                !enabled && !quiet -> Modifier.background(colors.fog)
                 gold -> Modifier.background(Brush.verticalGradient(0f to colors.gold[0], .48f to colors.gold[1], 1f to colors.gold[2])).border(1.dp, colors.goldEdge, shape)
                 quiet -> Modifier.border(1.dp, colors.edge, shape)
                 else -> Modifier.background(fill)
@@ -239,6 +240,16 @@ fun ago(at: Long): String {
     }
 }
 
+/** The same in whole words, for a list that is read slowly. */
+fun since(at: Long): String {
+    if (at <= 0) return ""
+    val minutes = (System.currentTimeMillis() - at) / 60_000
+    return when {
+        minutes < 1 -> "Just now"; minutes < 60 -> counted(minutes, "minute") + " ago"; minutes < 1440 -> counted(minutes / 60, "hour") + " ago"
+        minutes < 2880 -> "Yesterday"; minutes < 10_080 -> "${minutes / 1440} days ago"; else -> date(at)
+    }
+}
+
 fun date(at: Long): String = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(at))
 
 /** A row of choices of which one is on. The line glides to a new choice, and [fit] shares the width between them. */
@@ -306,7 +317,7 @@ fun Count(value: Long, color: Color, touched: Boolean, modifier: Modifier = Modi
 /** A box to write in. A [plain] one has no ground of its own, for a page that is all text. */
 @Composable
 fun Field(value: String, change: (String) -> Unit, hint: String, modifier: Modifier = Modifier, size: Int = 16, weight: FontWeight = FontWeight.Normal, one: Boolean = false, plain: Boolean = false,
-          glyph: Glyph? = null, type: KeyboardType = KeyboardType.Text, act: ImeAction = ImeAction.Default, capitals: Boolean = true, enabled: Boolean = true, markdown: Boolean = false, done: () -> Unit = {}, end: @Composable () -> Unit = {}) {
+          glyph: Glyph? = null, type: KeyboardType = KeyboardType.Text, act: ImeAction = ImeAction.Default, capitals: Boolean = true, enabled: Boolean = true, done: () -> Unit = {}, end: @Composable () -> Unit = {}) {
     val shape = colors.box
     val source = remember { MutableInteractionSource() }
     val focus = animateFloatAsState(if (source.collectIsFocusedAsState().value) 1f else 0f, Motion.quick(), label = "field")
@@ -315,14 +326,13 @@ fun Field(value: String, change: (String) -> Unit, hint: String, modifier: Modif
     var held by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val now = if (held.text == value) held else TextFieldValue(value, TextRange(value.length))
     val update: (TextFieldValue) -> Unit = { next -> held = next; if (next.text != value) change(next.text) }
-    if (markdown && enabled) DraftTools(now, update)
     BasicTextField(now, update, modifier.fillMaxWidth().semantics { contentDescription = hint }, enabled, textStyle = style(size, colors.text, weight, height = size * 1.4f), singleLine = one,
         keyboardOptions = KeyboardOptions(if (capitals && type == KeyboardType.Text) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, keyboardType = type, imeAction = act),
         keyboardActions = KeyboardActions { done() }, interactionSource = source, cursorBrush = SolidColor(colors.accent)) { inner ->
         Row((if (plain) Modifier else Modifier.drawBehind {
             val ring = 2.dp.toPx() * focus.value
             if (ring > 0f) drawRoundRect(lit, Offset(-ring, -ring), Size(this.size.width + ring * 2, this.size.height + ring * 2), CornerRadius(5.dp.toPx()), alpha = .12f)
-        }.background(colors.well, shape).drawWithContent { drawContent(); drawOutline(shape.createOutline(this.size, layoutDirection, this), lerp(rest, lit, focus.value), style = Stroke(1.dp.toPx())) }.padding(start = 13.dp, end = 4.dp)).heightIn(min = 48.dp), verticalAlignment = if (one) Alignment.CenterVertically else Alignment.Top) {
+        }.background(if (glyph == null) colors.card else colors.well, shape).drawWithContent { drawContent(); drawOutline(shape.createOutline(this.size, layoutDirection, this), lerp(rest, lit, focus.value), style = Stroke(1.dp.toPx())) }.padding(start = 13.dp, end = 4.dp)).heightIn(min = 48.dp), verticalAlignment = if (one) Alignment.CenterVertically else Alignment.Top) {
             glyph?.let { Icon(it, colors.quiet, Modifier.padding(end = 10.dp), 20.dp) }
             Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
                 if (value.isEmpty()) Label(hint, Modifier.clearAndSetSemantics { }, size, colors.quiet, weight, if (one) 1 else 3, height = size * 1.4f)
@@ -360,7 +370,7 @@ fun Way(name: String, value: String = "", detail: String = "", glyph: Glyph? = n
 @Composable
 fun Toggle(title: String, detail: String = "", on: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
     val at = animateFloatAsState(if (on) 1f else 0f, Motion.quick(), label = "toggle")
-    Row(Modifier.fillMaxWidth().toggleable(on, enabled, Role.Switch, onValueChange = change).alpha(if (enabled) 1f else .5f).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(on, enabled, Role.Switch, onValueChange = change).ruled().alpha(if (enabled) 1f else .5f).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Label(title, size = 15, weight = FontWeight.Medium)
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet)

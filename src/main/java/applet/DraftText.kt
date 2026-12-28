@@ -9,9 +9,9 @@ enum class DraftFormat(val label: String, val marker: String) {
 
 data class DraftEdit(val text: String, val start: Int, val end: Int)
 
-fun formatDraft(text: String, start: Int, end: Int, format: DraftFormat, link: String = ""): DraftEdit? {
+fun formatDraft(text: String, start: Int, end: Int, format: DraftFormat, link: String = "", words: String? = null): DraftEdit? {
     if (start !in 0..text.length || end !in start..text.length) return null
-    val selected = text.substring(start, end)
+    val selected = words ?: text.substring(start, end)
     if ('\n' in selected || '\r' in selected) return null
     if (format == DraftFormat.LINK) {
         val uri = runCatching { URI(link) }.getOrNull() ?: return null
@@ -28,18 +28,27 @@ fun formatDraft(text: String, start: Int, end: Int, format: DraftFormat, link: S
     return DraftEdit(text.replaceRange(start, end, wrapped), start + marker.length, end + marker.length)
 }
 
-/** The inline subset offered by the toolbar. Keep unsupported syntax visible. */
+/** The marks that the editor shows as they will look. */
 private val inline = Regex("""\*\*([^*\r\n]+)\*\*|\*([^*\r\n]+)\*|~~([^~\r\n]+)~~|`([^`\r\n]+)`|\[([^\[\]\r\n]+)]\((https?://[^()\s]+)\)""")
 
-fun draftPreview(text: String, emit: (String, DraftFormat?) -> Unit) {
-    var at = 0
+/** Where the marks of the toolbar stand in [text]: the whole of each, and the words inside it. */
+fun draftMarks(text: String, emit: (IntRange, IntRange, DraftFormat) -> Unit) {
     for (match in inline.findAll(text)) {
-        if (match.range.first > at) emit(text.substring(at, match.range.first), null)
         val format = DraftFormat.entries.first { match.groups[it.ordinal + 1] != null }
-        emit(match.groupValues[format.ordinal + 1], format)
-        at = match.range.last + 1
+        emit(match.range, match.groups[format.ordinal + 1]!!.range, format)
     }
-    if (at < text.length) emit(text.substring(at), null)
+}
+
+/** Puts [mark] before every line that [start]..[end] touches, or takes it away when all of them have it. */
+fun markLines(text: String, start: Int, end: Int, mark: String): DraftEdit {
+    val from = text.lastIndexOf('\n', start - 1) + 1
+    val to = text.indexOf('\n', end).let { if (it < 0) text.length else it }
+    val lines = text.substring(from, to).split('\n')
+    val off = lines.all { it.startsWith(mark) }
+    val next = lines.joinToString("\n") { if (off) it.removePrefix(mark) else mark + it }
+    val first = if (off) -mark.length else mark.length
+    val caret = (end + next.length - (to - from)).coerceIn(from, from + next.length)
+    return DraftEdit(text.replaceRange(from, to, next), if (start == end) caret else (start + first).coerceIn(from, caret), caret)
 }
 
 fun draftDiscussion(key: String, parent: String?): Pair<String, String>? {

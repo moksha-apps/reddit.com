@@ -98,11 +98,12 @@ fun AskHost(app: App) {
             Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
                 Label(question.title, Modifier.semantics { heading() }, 19, colors.text, FontWeight.Bold, height = 24f)
                 if (question.text.isNotEmpty()) Label(question.text, Modifier.padding(top = 8.dp), 15, colors.quiet, height = 22f)
+                question.form?.invoke()
             }
             FlowRow(Modifier.align(Alignment.End).padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
                 Pill(question.no, quiet = true, height = 44.dp) { app.answered(); question.not() }
                 if (question.danger) Pill(question.yes, fill = colors.danger, ink = colors.onDanger, height = 44.dp) { app.answered(); question.run() }
-                else Pill(question.yes, height = 44.dp) { app.answered(); question.run() }
+                else Pill(question.yes, enabled = question.can(), height = 44.dp) { app.answered(); question.run() }
             }
         }
     }

@@ -30,7 +30,7 @@ class SettingsScreen : Screen {
             Line("Theme", look.look.label, glyph = Icons.Theme) { app.show { LookSheet(app) } }
             Line("Moksha Settings", "Browser and diagnostics", glyph = Icons.Settings) { MokshaSettings.show(app.context) }
             Line("How posts look", look.density.label, glyph = Icons.Card) { app.show { DensitySheet(app) } }
-            Line("Text size", look.textSize.label, glyph = Icons.Text) {
+            Line("Text size", look.textSize.label, glyph = Icons.Letter) {
                 app.show {
                     SheetTitle("Text size")
                     for (size in TextSize.entries) SheetChoice(size.label, size == look.textSize) { look.textSize = size; app.hide() }

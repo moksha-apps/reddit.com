@@ -1,8 +1,6 @@
 package applet
 
 import android.content.SharedPreferences
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,7 +51,14 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     }
 
     operator fun get(key: String) = read("draft.$key")
-    operator fun set(key: String, text: String) = write("draft.$key", text.takeUnless { it.isEmpty() })
+    operator fun set(key: String, text: String) {
+        if (this[key] == text) return
+        write("draft.$key", text.takeUnless { it.isEmpty() })
+        write("drafted.$key", text.takeUnless { it.isEmpty() }?.let { System.currentTimeMillis().toString() })
+    }
+
+    /** When a draft was last changed. */
+    fun drafted(key: String) = read("drafted.$key")?.toLongOrNull() ?: 0
 
     fun saveDraft(key: String, text: String, parent: String?) {
         if (text.isEmpty()) return remove(key)
@@ -61,74 +66,9 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
         if (key.substringAfter(':').startsWith("t1_")) write("parent.$key", draftDiscussion(key, parent)?.first)
     }
 
-    fun remove(key: String) {
-        write("draft.$key", null)
-        write("parent.$key", null)
-    }
-}
+    /** What an unsent comment answers, so its page can be opened again from the drafts. */
+    fun place(key: String, place: JSONObject) = write("place.$key", place.toString())
+    fun place(key: String) = read("place.$key")?.let { runCatching { JSONObject(it) }.getOrNull() }
 
-@Composable
-fun Drafts(app: App, live: Live) {
-    SheetTitle("Drafts on this phone")
-    val drafts = live.data.drafts()
-    if (drafts.isEmpty()) Blank("No drafts yet", "Start writing a post, reply or message to keep a draft here.")
-    for ((key, text) in drafts) {
-        val post = key.startsWith("compose:")
-        val message = key.startsWith("message:")
-        val cross = key.startsWith("crosspost:")
-        val fields = if (post || message || cross) runCatching { JSONObject(text) }.getOrNull() else null
-        val discussion = draftDiscussion(key, live.data.read("parent.$key"))
-        val malformed = (post || message || cross) && fields == null
-        val title = fields?.optString("title").orEmpty().ifBlank { when {
-            malformed -> "Unreadable draft"
-            cross -> "Crosspost"
-            post -> "Untitled post"
-            message -> "Message"
-            key.startsWith("reply:") -> "Reply"
-            else -> "Edit"
-        } }
-        val detail = if (malformed) "" else fields?.optString(if (message) "to" else "sub") ?: text.take(120)
-        Line(title, detail, glyph = Icons.Edit) {
-            app.show {
-                SheetTitle(title.take(100))
-                if (malformed) Label("This draft couldn’t be opened.", androidx.compose.ui.Modifier.padding(16.dp))
-                else if (post) SheetRow("Continue post", Icons.Edit) { app.open(ComposeScreen("", savedKey = key)) }
-                else if (message) SheetRow("Continue message", Icons.Edit) { app.open(MessageScreen(key.substringAfter(":"))) }
-                else if (discussion != null) {
-                    val action = when {
-                        cross -> "Crosspost"
-                        key.startsWith("edit:") -> "Edit"
-                        discussion.second.isEmpty() -> "Add a comment"
-                        else -> "Reply"
-                    }
-                    Label("Choose $action in the discussion to continue this draft.", androidx.compose.ui.Modifier.padding(16.dp))
-                    SheetRow("Open discussion", Icons.Comment) {
-                        app.open(ThreadScreen(discussion.first, comment = discussion.second))
-                    }
-                } else Label("Open the original post or comment to continue this draft.", androidx.compose.ui.Modifier.padding(16.dp))
-                val copy = when {
-                    malformed -> ""
-                    fields == null -> text
-                    message -> listOf(fields.optString("title"), fields.optString("text")).filter { it.isNotBlank() }.joinToString("\n")
-                    else -> {
-                        val kind = fields.optString("kind")
-                        draftCopy(fields.optString("title"), fields.optString("body"),
-                            if (kind == "LINK") fields.optString("link") else "",
-                            if (kind == "PHOTO") fields.optString("notes") else "",
-                            if (kind == "POLL") fields.optJSONArray("options").words() else emptyList(),
-                            fields.optInt("days", 3).coerceIn(1, 7))
-                    }
-                }
-                if (copy.isNotBlank()) SheetRow("Copy text", Icons.Copy) {
-                    app.copy(copy, "Draft")
-                    app.hide()
-                }
-                SheetRow("Delete draft", Icons.Trash, colors.danger) {
-                    app.ask("Delete draft?", "This removes only the draft on this phone.", "Delete") {
-                        if (live.data[key] == text) live.data.remove(key)
-                    }
-                }
-            }
-        }
-    }
+    fun remove(key: String) { for (part in listOf("draft", "drafted", "parent", "place")) write("$part.$key", null) }
 }

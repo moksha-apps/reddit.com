@@ -163,7 +163,7 @@ class MeScreen : Screen {
         }
         Line("Switch or add account", app.profiles.label(app.profiles.current), glyph = Icons.Person) { app.show { Accounts(app) } }
         Head("Your things")
-        Line("Drafts on this phone", glyph = Icons.Edit) { app.show { Drafts(app, live) } }
+        Line("Drafts", glyph = Icons.Edit) { app.open(DraftsScreen()) }
         fun part(one: Part) = app.open(ProfileScreen(self.name, one))
         Line("Saved", glyph = Icons.Bookmark) { part(Part.SAVED) }
         Line("Opened on this phone", glyph = Icons.Clock) { app.open(HistoryScreen()) }

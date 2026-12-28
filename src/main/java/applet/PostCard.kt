@@ -45,7 +45,7 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "", inHidden: Bo
                 Swipe.REPLY -> if (post.locked || post.archived || post.removed.isNotEmpty()) app.tell("Replies are closed")
                 else app.member("comment") {
                     app.open(ThreadScreen(post.id, post.sub, start = post))
-                    app.open(ReplyScreen(post.id, post.id, post.path, post.sub, post.title))
+                    app.open(ReplyScreen(post.id, post.id, post.path, post.sub, post.title, post.author))
                 }
                 Swipe.OFF -> {}
             }
@@ -203,7 +203,8 @@ fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, rep
         }
         Spacer(Modifier.weight(1f))
         if (held.waiting > 0) Spacer(Modifier.size(6.dp).background(colors.quiet, CircleShape).semantics { contentDescription = "Waiting for Reddit" })
-        Tap(if (held.saved) Icons.BookmarkFill else Icons.Bookmark, if (held.saved) "Remove from saved" else "Save", Modifier.pops(held.saved), if (held.saved) colors.accent else colors.quiet, 22.dp) { live.marks.save(post.id, post.sub) }
+        if (post.author.isNotEmpty() && post.author == live.account.self?.name) Tap(Icons.Stats, "Insights on Reddit", tint = colors.quiet, size = 22.dp) { app.reveal(post.path, "Post insights") }
+        else Tap(if (held.saved) Icons.BookmarkFill else Icons.Bookmark, if (held.saved) "Remove from saved" else "Save", Modifier.pops(held.saved), if (held.saved) colors.accent else colors.quiet, 22.dp) { live.marks.save(post.id, post.sub) }
         Tap(Icons.Share, "Share", tint = colors.quiet, size = 22.dp) { app.show { ShareSheet(app, live, post) } }
     }
 }
@@ -395,15 +396,12 @@ fun FlairSheet(app: App, live: Live, post: Post) {
     LaunchedEffect(post.id) { offered = live.reader.read("flairs", "name" to post.sub) }
     val flairs = offered?.rows.orEmpty().filterIsInstance<Flair>()
     fun pick(flair: Flair?) { app.hide(); live.marks.flair(post, flair) }
-    SheetTitle("Flair")
+    SheetTitle("Change flair")
     when {
         offered == null -> Label("Loading…", Modifier.padding(24.dp), 15, colors.quiet)
         offered?.good != true -> Label("The flairs didn’t load. Try again in a moment.", Modifier.padding(24.dp), 15, colors.quiet)
         flairs.isEmpty() -> Label("r/${post.sub} has no flairs to choose from.", Modifier.padding(24.dp), 15, colors.quiet)
-        else -> {
-            if (offered?.head?.optBoolean("required") != true) SheetChoice("None", now.isEmpty()) { pick(null) }
-            for (one in flairs) SheetChoice(one.text, one.text == now) { pick(one) }
-        }
+        else -> Box(Modifier.padding(bottom = 12.dp)) { Column { Flairs(flairs, { it.text == now }, offered?.head?.optBoolean("required") == true) { pick(it) } } }
     }
 }
 
@@ -413,16 +411,20 @@ fun PostSheet(app: App, live: Live, post: Post) {
     val held = live.marks.of(post.id)
     fun act(run: () -> Unit) { app.hide(); run() }
     val own = post.author == live.account.self?.name
+    @Composable
+    fun crosspost() = SheetRow("Crosspost", Icons.Cross) { act { app.member("crosspost") { app.open(ComposeScreen("", post)) } } }
     SheetTitle(if (own) "Your post" else post.subName)
     if (own) {
-        if (post.type == "text" || post.body != null) SheetRow("Edit post", Icons.Edit) { act { app.open(EditScreen(post.id, post.sub, post.path, post.body, post.cut, held.edited)) } }
+        if (post.type == "text" || post.body != null) SheetRow("Edit text", Icons.Edit) { act { app.open(EditScreen(post.id, post.sub, post.path, post.body, post.cut, held.edited, title = post.title)) } }
         if (!post.sub.startsWith("u_")) SheetRow("Change flair", Icons.Tag) { app.show { FlairSheet(app, live, post) } }
-        SheetRow(if (held.nsfw) "Remove 18+ mark" else "Mark as 18+", Icons.Eye) { act { live.marks.adult(post.id) } }
+        SheetRow(if (held.nsfw) "Remove 18+ mark" else "Mark as 18+", Icons.Warn) { act { live.marks.adult(post.id) } }
         SheetRow(if (held.spoiler) "Remove spoiler mark" else "Mark as spoiler", Icons.EyeOff) { act { live.marks.spoiler(post.id) } }
-        SheetRow(if (held.replies) "Turn off reply alerts" else "Turn on reply alerts", if (held.replies) Icons.BellOff else Icons.Bell) { act { live.marks.replies(post.id, post.sub) } }
+        SheetRow(if (held.replies) "Turn off reply notifications" else "Turn on reply notifications", if (held.replies) Icons.BellOff else Icons.Bell) { act { live.marks.replies(post.id, post.sub) } }
+        SheetRow("Insights", Icons.Stats, detail = "Opens on Reddit") { app.reveal(post.path, "Post insights") }
+        if (post.crosspostable) crosspost()
     } else SheetRow(if (held.followed) "Stop following this post" else "Follow this post", if (held.followed) Icons.BellOff else Icons.Bell) { act { live.marks.follow(post.id, post.sub) } }
     SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { act { live.marks.save(post.id, post.sub) } }
-    if (post.crosspostable) SheetRow("Crosspost", Icons.Cross) { act { app.member("crosspost") { app.open(ComposeScreen("", post)) } } }
+    if (!own && post.crosspostable) crosspost()
     if (post.text.isNotEmpty() || post.body != null) SheetRow("Copy text", Icons.Copy) { act { app.copy(post.title + "\n\n" + (held.edited ?: post.body?.let(::plain) ?: post.text), "Text") } }
     SheetRow("Copy link", Icons.Link) { act { app.copy(Site.ORIGIN + post.path, "Link") } }
     if (post.flair.isNotEmpty() && !post.personal) SheetRow("More with ${post.flair}", Icons.Tag) {
@@ -436,15 +438,14 @@ fun PostSheet(app: App, live: Live, post: Post) {
             app.ask(if (muted) "Unmute ${post.subName}?" else "Mute ${post.subName}?", if (muted) "Its posts can show up in your feeds again." else "Its posts stop showing up in your feeds. You can undo this in Settings.", if (muted) "Unmute" else "Mute") { live.marks.mute(post.sub, post.subId) }
         }
     }
-    if (!post.gone && !post.personal) SheetRow("Open u/${post.author}", Icons.Person) { app.open(ProfileScreen(post.author)) }
+    if (!own && !post.gone && !post.personal) SheetRow("Open u/${post.author}", Icons.Person) { app.open(ProfileScreen(post.author)) }
     if (!own && !post.gone) {
         SheetRow("Block u/${post.author}", Icons.Block) { act { app.member("block people") { live.marks.block(post.author, post.authorId) } } }
         SheetRow("Get help for the author", Icons.Help) {
             app.ask("Open this profile on Reddit?", "Choose Get them help and support in the profile menu if Reddit offers it.", "Open profile") { app.reveal(Site.user(post.author), "Help and support") }
         }
     }
-    if (own) SheetRow("Post insights", Icons.Stats, detail = "Opens on Reddit") { app.reveal(post.path, "Post insights") }
     SheetRow("Open original page", Icons.Globe) { app.reveal(post.path, "Reddit") }
-    if (own) SheetRow("Delete post", Icons.Trash, colors.danger) { app.ask("Delete this post?", "It can’t be brought back. The comments stay.", "Delete", danger = true) { live.marks.delete(post.id, post.sub) } }
+    if (own) SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete this post?", "Comments stay, but the post and your name go. This can’t be undone.", "Delete", danger = true) { live.marks.delete(post.id, post.sub) } }
     else SheetRow("Report", Icons.Flag, colors.danger, "Opens on Reddit") { app.reveal(post.path, "Report this post") }
 }

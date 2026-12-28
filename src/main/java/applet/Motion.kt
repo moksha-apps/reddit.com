@@ -36,6 +36,10 @@ object Motion {
 
     /** How long something waits before it shows that it is loading, so a fast answer never flashes. */
     const val patience = 120L
+    /** When a page has come far enough in for the keyboard to rise without a stutter. */
+    const val arrive = 280L
+    /** How long typing rests before a search goes out. */
+    const val typing = 250L
     /** How far a page starts from its place, as a part of the width. */
     const val step = .18f
 

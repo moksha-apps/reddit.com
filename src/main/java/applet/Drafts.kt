@@ -1,0 +1,108 @@
+package applet
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+/** One thing that was written and not sent. [sub] is the community it was meant for, when that is known. */
+@Immutable
+private class Unsent(val key: String, val title: String, val sub: String, val detail: String, val glyph: Glyph, val at: Long)
+
+/** What the reader wrote and did not send. [from] is the draft whose composer is open under this page. */
+class DraftsScreen(private val from: String = "") : Screen {
+    override val key = "drafts"
+    override val bare = true
+    private val list = LazyListState()
+    private var choosing by mutableStateOf(false)
+    private var chosen by mutableStateOf(emptySet<String>())
+
+    @Composable
+    override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card)) {
+        LaunchedEffect(Unit) { live.mine.start() }
+        val rows = live.drafts.drafts().mapNotNull { (key, text) -> read(live, key, text) }.sortedByDescending { it.at }
+        TopBar(app, if (choosing) "${chosen.size} selected" else "Drafts") {
+            if (rows.isNotEmpty() || choosing) TextButton(if (choosing) "Done" else "Select", size = 14) { choosing = !choosing; chosen = emptySet() }
+        }
+        if (rows.isEmpty()) Blank("No drafts", "Anything you start and don’t post waits here.", Modifier.weight(1f))
+        else LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+            items(rows, { it.key }) { one ->
+                val on = one.key in chosen
+                ListRow({ if (choosing) chosen = if (on) chosen - one.key else chosen + one.key else open(app, live, one) }, Modifier.animateItem().semantics { if (choosing) selected = on },
+                    lead = { if (one.sub.isEmpty()) Box(Modifier.size(36.dp).background(colors.field, colors.box), Alignment.Center) { Icon(one.glyph, colors.accent, size = 19.dp) } else Avatar(live.mine.communities.find { it.name.equals(one.sub, true) }?.icon.orEmpty(), 36.dp, name = one.sub.removePrefix("u_"), square = !one.sub.startsWith("u_")) },
+                    trail = {
+                        if (choosing) Box(Modifier.size(48.dp), Alignment.Center) { Box(Modifier.size(22.dp).border(1.5.dp, if (on) colors.strong else colors.quiet, colors.box).background(if (on) colors.strong else colors.card, colors.box), Alignment.Center) { if (on) Icon(Icons.Check, colors.onStrong, size = 16.dp) } }
+                        else Tap(Icons.Trash, "Delete draft", tint = colors.quiet, size = 21.dp) { delete(app, live, setOf(one.key)) }
+                    }) {
+                    Label(one.title, size = 15, weight = FontWeight.Medium, lines = 2, height = 21f)
+                    Label(listOf(one.detail, since(one.at)).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 1)
+                }
+            }
+        }
+        if (choosing && chosen.isNotEmpty()) Box(Modifier.fillMaxWidth().background(colors.page).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Pill("Delete ${chosen.size}", wide = true, fill = colors.danger, ink = colors.card) { delete(app, live, chosen) }
+        }
+    }
+
+    private fun delete(app: App, live: Live, keys: Set<String>) =
+        app.ask(if (keys.size == 1) "Delete this draft?" else "Delete ${keys.size} drafts?", if (keys.size == 1) "It can’t be brought back." else "They can’t be brought back.", "Delete", danger = true) {
+            // The composer under this page would write its draft again.
+            if (from in keys) app.visits.stack.filterIsInstance<ComposeScreen>().find { it.key == from }?.empty(live)
+            keys.forEach { live.drafts.remove(it) }
+            choosing = false
+            chosen = emptySet()
+        }
+
+    private fun read(live: Live, key: String, text: String): Unsent? {
+        val at = live.drafts.drafted(key)
+        if (key.startsWith("compose:")) {
+            val post = runCatching { JSONObject(text) }.getOrNull() ?: return null
+            val sub = post.optString("sub")
+            val files = post.optInt("files")
+            return Unsent(key, post.optString("title").ifBlank { post.optString("body") }.ifBlank { "Untitled post" }, sub,
+                listOf(name(sub).ifEmpty { "No community yet" }, if (files == 0) "" else if (post.optString("kind") == "VIDEO") "video" else counted(files.toLong(), "picture"), if (post.optString("kind") == "POLL") "poll" else "").filter { it.isNotEmpty() }.joinToString(" · "), Icons.Edit, at)
+        }
+        val place = live.drafts.place(key)
+        val sub = place?.optString("sub").orEmpty()
+        val kind = when (key.substringBefore(':')) { "reply" -> "Comment"; "edit" -> "Edit"; "crosspost" -> "Crosspost"; "message" -> "Message"; "write" -> key.substringAfter(':'); else -> return null }
+        val words = if (key.startsWith("crosspost:")) runCatching { JSONObject(text).optString("title") }.getOrDefault("") else text
+        return Unsent(key, words.ifBlank { kind }, sub, listOf(kind, name(sub)).filter { it.isNotEmpty() }.joinToString(" · "), if (kind == "Message") Icons.Mail else if (place == null && !key.startsWith("reply:")) Icons.Edit else Icons.Comment, at)
+    }
+
+    private fun name(sub: String) = if (sub.isEmpty()) "" else if (sub.startsWith("u_")) "Your profile" else "r/$sub"
+
+    private fun open(app: App, live: Live, draft: Unsent) {
+        val key = draft.key
+        if (key == from) { app.leave(); return }
+        if (key.startsWith("compose:")) {
+            app.leave()
+            val next = ComposeScreen("", savedKey = key)
+            // A composer that is open under this page has saved its own words, so the draft takes its place.
+            if (app.visits.top is ComposeScreen) app.replace(next) else app.open(next)
+            return
+        }
+        val place = live.drafts.place(key)
+        val post = draftDiscussion(key, live.drafts.read("parent.$key"))
+        when {
+            key.startsWith("message:") -> app.open(MessageScreen(key.substringAfter(':')))
+            place != null && key.startsWith("reply:") -> app.open(ReplyScreen(place.optString("id"), place.optString("post"), place.optString("path"), place.optString("sub"), place.optString("title"), place.optString("author")))
+            post != null -> app.open(ThreadScreen(post.first, post.second))
+            else -> app.tell("Open the post it belongs to and it will be there")
+        }
+    }
+
+    override suspend fun top(app: App) { list.animateScrollToItem(0) }
+
+    override fun back(app: App): Boolean {
+        if (!choosing) return false
+        choosing = false
+        chosen = emptySet()
+        return true
+    }
+}

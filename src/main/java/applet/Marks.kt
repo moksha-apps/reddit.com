@@ -123,10 +123,10 @@ class Marks(private val app: App, private val live: Live) {
     fun adult(id: String) { val one = of(id); post(one, "adultPost", one.nsfw, !one.nsfw, "change this post") { one.nsfw = it } }
     fun spoiler(id: String) { val one = of(id); post(one, "spoilerPost", one.spoiler, !one.spoiler, "change this post") { one.spoiler = it } }
 
-    fun replies(id: String, sub: String) {
+    fun replies(id: String, sub: String, aloud: Boolean = true) {
         val one = of(id)
         val to = !one.replies
-        post(one, if (id.startsWith("t3_")) "repliesPost" else "repliesComment", one.replies, to, "change this", sub, { if (it == Outcome.DONE) app.tell(if (to) "Reply notifications are on" else "Reply notifications are off") }) { one.replies = it }
+        post(one, if (id.startsWith("t3_")) "repliesPost" else "repliesComment", one.replies, to, "change this", sub, { if (it == Outcome.DONE && aloud) app.tell(if (to) "Reply notifications are on" else "Reply notifications are off") }) { one.replies = it }
     }
 
     /** Marks everything that happened as read. */
@@ -240,7 +240,12 @@ class Marks(private val app: App, private val live: Live) {
             one.waiting++
             val ended = live.actions.press("send", JSONObject().put("kind", if (id.startsWith("t3_")) "deletePost" else "deleteComment").put("id", id).put("sub", sub))
             one.waiting--
-            if (ended.outcome == Outcome.DONE) { one.gone = true; app.tell("Deleted"); (app.visits.top as? ThreadScreen)?.let { if (it.id == id) app.leave() } }
+            if (ended.outcome == Outcome.DONE) {
+                one.gone = true
+                // A deleted post has no page left to stand on, so the reader ends among their other posts.
+                if ((app.visits.top as? ThreadScreen)?.id == id) { app.leave(); app.choose(Tab.ME) }
+                app.tell(if (id.startsWith("t3_")) "Post deleted" else "Comment deleted")
+            }
             else settle(ended, "delete this") {}
         }
     }

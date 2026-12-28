@@ -41,7 +41,7 @@ interface Screen {
 }
 
 /** Something to be sure about before it happens. */
-class Question(val title: String, val text: String, val yes: String, val no: String = "Cancel", val danger: Boolean = false, val not: () -> Unit = {}, val run: () -> Unit)
+class Question(val title: String, val text: String, val yes: String, val no: String = "Cancel", val danger: Boolean = false, val not: () -> Unit = {}, val can: () -> Boolean = { true }, val form: (@Composable () -> Unit)? = null, val run: () -> Unit)
 
 class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: () -> Unit)
 
@@ -211,7 +211,9 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     fun show(content: @Composable ColumnScope.() -> Unit) { sheet = content }
     fun hide() { sheet = null }
-    fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = false, not: () -> Unit = {}, run: () -> Unit) { sheet = null; question = Question(title, text, yes, no, danger, not, run) }
+    fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = false, not: () -> Unit = {}, run: () -> Unit) { sheet = null; question = Question(title, text, yes, no, danger, not, run = run) }
+    /** Asks for a few words in [form] before [run]. */
+    fun fill(title: String, yes: String, can: () -> Boolean, form: @Composable () -> Unit, run: () -> Unit) { sheet = null; question = Question(title, "", yes, can = can, form = form, run = run) }
     fun answered() { question = null }
 
     fun tell(text: String, action: String? = null, glyph: Glyph? = null, run: () -> Unit = {}) { toast = Toast(text, action, glyph, run) }

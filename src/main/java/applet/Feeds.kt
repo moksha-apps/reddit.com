@@ -131,7 +131,7 @@ class EditFeedScreen(private val path: String, private val name: String, private
         LaunchedEffect(words) {
             results = null; failed = false
             if (words.isBlank()) return@LaunchedEffect
-            delay(250)
+            delay(Motion.typing)
             val answer = live.reader.read("search", "at" to Site.search(words.trim(), "communities", "", "", ""))
             failed = !answer.good && answer.status != "empty"
             results = answer.rows.filterIsInstance<Community>()
