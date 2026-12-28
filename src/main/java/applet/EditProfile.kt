@@ -28,7 +28,7 @@ class EditProfileScreen(private val person: Profile?) : Screen {
     private var busy by mutableStateOf(false)
     private var trouble by mutableStateOf("")
 
-    private fun changed(text: String?, value: String) = text != null && text.trim() != prefs[value]?.toString().orEmpty()
+    private fun changed(text: String?, value: String) = text != null && prefs.text(value).let { it != null && it != text.trim() }
     private val edited get() = changed(name, "displayName") || changed(about, "about")
 
     private fun save(app: App, live: Live) {
@@ -53,8 +53,8 @@ class EditProfileScreen(private val person: Profile?) : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-        val shownName = name ?: prefs["displayName"]?.toString().orEmpty()
-        val shownAbout = about ?: prefs["about"]?.toString().orEmpty()
+        val shownName = name ?: prefs.text("displayName").orEmpty()
+        val shownAbout = about ?: prefs.text("about").orEmpty()
         WriteBar(app, "Edit profile", "Save", prefs.ready && edited && shownName.length <= NAME && shownAbout.length <= ABOUT, busy) { save(app, live) }
         Column(Modifier.weight(1f).verticalScroll(scroll).navigationBarsPadding().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
@@ -71,8 +71,9 @@ class EditProfileScreen(private val person: Profile?) : Screen {
                 if (trouble.isNotEmpty()) Banner(trouble, glyph = Icons.Warn)
                 prefs.Known(live) {
                     Column {
-                        Entry("Display name", "${shownName.length}/$NAME", Modifier.padding(horizontal = 16.dp)) { Field(shownName, { name = it }, live.account.self?.name.orEmpty(), one = true, enabled = !busy) }
-                        Entry("About", "${shownAbout.length}/$ABOUT", Modifier.padding(16.dp)) { Field(shownAbout, { about = it }, "A few words about you", Modifier.heightIn(min = 84.dp), enabled = !busy) }
+                        Entry("Display name", "${shownName.length}/$NAME", Modifier.padding(horizontal = 16.dp)) { Field(shownName, { name = it }, live.account.self?.name.orEmpty(), one = true, enabled = !busy && prefs.text("displayName") != null) }
+                        Entry("About", "${shownAbout.length}/$ABOUT", Modifier.padding(16.dp)) { Field(shownAbout, { about = it }, "A few words about you", Modifier.heightIn(min = 84.dp), enabled = !busy && prefs.text("about") != null) }
+                        if (prefs.text("displayName") == null || prefs.text("about") == null) Label("Part of your profile couldn’t be read from Reddit, so it can’t be changed here now.", Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), 13, colors.quiet)
                         if (shownName.length > NAME || shownAbout.length > ABOUT) Label("Reddit takes up to $NAME characters for the name and $ABOUT for the rest.", Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), 13, colors.danger)
                         Way("Social links", detail = "Opens on Reddit", open = site)
                         Way("Active communities", detail = "Reddit’s page sets who sees them", open = site)

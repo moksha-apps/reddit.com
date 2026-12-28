@@ -126,8 +126,8 @@ fun SheetRow(label: String, glyph: Glyph? = null, tint: Color = colors.text, det
 
 /** A row in a sheet where one of several is chosen. */
 @Composable
-fun SheetChoice(label: String, chosen: Boolean, glyph: Glyph? = null, detail: String = "", choose: () -> Unit) =
-    Row(Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = choose).ruled().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+fun SheetChoice(label: String, chosen: Boolean, glyph: Glyph? = null, detail: String = "", enabled: Boolean = true, choose: () -> Unit) =
+    Row(Modifier.fillMaxWidth().selectable(chosen, enabled = enabled, role = Role.RadioButton, onClick = choose).ruled().alpha(if (enabled) 1f else .5f).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         glyph?.let { Icon(it, colors.text, Modifier.padding(end = 14.dp), 21.dp) }
         Column(Modifier.weight(1f).padding(end = 14.dp)) {
             Label(label, size = 15, weight = FontWeight.Medium)

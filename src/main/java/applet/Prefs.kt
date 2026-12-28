@@ -19,8 +19,9 @@ class Prefs(val page: String) {
     val address = "/settings/$page"
     val ready get() = phase == "loaded"
 
-    operator fun get(name: String) = values[name]
-    fun on(name: String) = values[name] as? Boolean ?: false
+    /** Whether [name] is on, or null when Reddit did not say so plainly. Nothing may be made of that. */
+    fun on(name: String) = values[name] as? Boolean
+    fun text(name: String) = values[name] as? String
 
     suspend fun read(live: Live) {
         if (phase == "loading") return
@@ -28,11 +29,13 @@ class Prefs(val page: String) {
         val answer = live.reader.read("settings", "name" to page)
         if (!answer.good) { phase = "failed"; return }
         rows = answer.rows.filter { it !is Values }
+        values.clear()
+        fixed = emptySet()
         answer.rows.filterIsInstance<Values>().firstOrNull()?.let { found ->
             fixed = found.fixed
-            for (name in found.values.keys()) values[name] = found.values.get(name)
+            for (name in found.values.keys()) if (!found.values.isNull(name)) values[name] = found.values.get(name)
         }
-        for (one in rows) if (one is Choice) values[one.id] = one.chosen
+        for (one in rows) if (one is Choice && one.chosen in one.options) values[one.id] = one.chosen
         phase = "loaded"
     }
 
@@ -54,7 +57,7 @@ class Prefs(val page: String) {
             if (part.isNotEmpty()) ask.put("part", part)
             live.actions.turn(ask)
         }) { ended, last ->
-            if (ended.outcome == Outcome.FAILED) { values[name] = last; app.tell("Reddit didn’t take this change") } else app.tell("Not confirmed by Reddit")
+            if (ended.outcome == Outcome.FAILED) { values[name] = last; app.tell(ended.message.ifEmpty { "Reddit didn’t take this change" }) } else app.tell("Not confirmed by Reddit")
         }
 
     /** Sends the text of one field. The answer says whether Reddit has it. */
@@ -64,14 +67,18 @@ class Prefs(val page: String) {
 
     /** A switch. With [turned] Reddit keeps the opposite of what the row says. */
     @Composable
-    fun Flag(app: App, live: Live, name: String, mark: String, title: String, detail: String = "", turned: Boolean = false, part: String = "") =
-        Toggle(title, detail, on(name) != turned, name !in fixed) { to -> change(app, live, name, mark, on(name), to != turned, part) { it } }
+    fun Flag(app: App, live: Live, name: String, mark: String, title: String, detail: String = "", turned: Boolean = false, part: String = "") {
+        val now = on(name)
+        Toggle(title, if (now == null) UNREAD else detail, now != null && now != turned, now != null && name !in fixed) { to -> if (now != null) change(app, live, name, mark, now, to != turned, part) { it } }
+    }
 
     /** One of a few, each shown on the page. */
     @Composable
     fun Pick(app: App, live: Live, name: String, mark: String, options: List<Pair<String, String>>, words: Map<String, String> = emptyMap()) {
-        val now = values[name]?.toString().orEmpty()
-        for ((value, label) in options) SheetChoice(label, value == now) {
+        val now = text(name).orEmpty()
+        val known = options.any { it.first == now }
+        if (!known) Label(UNREAD, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), 13, colors.quiet)
+        for ((value, label) in options) SheetChoice(label, value == now, enabled = known) {
             if (value != now) change(app, live, name, mark, now, value, "") { wanted -> words[wanted] ?: options.first { it.first == wanted }.second }
         }
     }
@@ -82,11 +89,12 @@ class Prefs(val page: String) {
         for (row in rows) when (row) {
             is Heading -> Eyebrow(row.title)
             is Choice -> {
-                val now = values[row.id]?.toString().orEmpty()
+                val now = text(row.id).orEmpty()
                 val options = LEVELS.filter { it.first in row.options }
                 val change = { to: String -> change(app, live, row.id, row.id, now, to, "") { wanted -> LEVELS.first { it.first == wanted }.second } }
                 val label = SAID[now] ?: now
                 if (options.isEmpty() || row.id in fixed) Way(row.title, label) { app.reveal(address, "Notification settings") }
+                else if (options.none { it.first == now }) Way(row.title, detail = "$UNREAD. Opens on Reddit") { app.reveal(address, "Notification settings") }
                 else if (options.size == 2) Toggle(row.title, "", now != "NONE") { on -> change(if (on) options.first { it.first != "NONE" }.first else "NONE") }
                 else Way(row.title, label) { app.show { SheetTitle(row.title); for ((name, _) in options) SheetChoice(SAID.getValue(name), name == now) { app.hide(); change(name) } } }
             }
@@ -94,6 +102,8 @@ class Prefs(val page: String) {
         }
     }
 }
+
+private const val UNREAD = "Couldn’t be read from Reddit"
 
 /** The words on Reddit's own page, which the page is asked for, and the words shown here. */
 private val LEVELS = listOf("PUSH_AND_INBOX" to "All on", "INBOX_ONLY" to "Inbox", "NONE" to "All off")

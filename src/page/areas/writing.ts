@@ -23,6 +23,9 @@ async function mark(flair: string, adult: boolean, spoiler: boolean, affiliate: 
   for (const [name, on] of [["isNsfw", adult], ["isSpoiler", spoiler], ["isBrandAffiliate", affiliate]] as const) {
     const box = root.querySelector<HTMLElement>(`faceplate-switch-input[name="${name}"]`);
     if (!box) { if (on) throw new Unready("missing"); continue; }
+    // Reddit draws the switch from this mark. When the switch itself says something else, neither can be believed.
+    const said = attr(box, "aria-checked");
+    if (said && said !== String(has(box, "checked"))) throw new Unready("unclear");
     if (has(box, "checked") !== on) {
       if (has(box, "disabled")) throw new Unready("missing");
       box.click();
@@ -153,7 +156,7 @@ export const writing: Area = {
       const choice = await need(find, signal);
       const chosen = () => attr(find(), "aria-checked") === "true";
       // The dialog names the flair the post has now. What is marked in it can be a choice nobody saved.
-      if ((attr(modal, "current-flair-id") || "") === String(value)) return { target: null, answers: [], names: "" };
+      if (modal.getAttribute("current-flair-id") === String(value)) return { target: null, answers: [], names: "" };
       if (!chosen()) choice.click();
       const target = await need(() => within<HTMLElement>(modal, 'button[slot="primaryButton"]:not([disabled])'), signal);
       return { target, answers: ["UpdatePostFlair", "ClearPostFlair"], names: String(id), holds: chosen };

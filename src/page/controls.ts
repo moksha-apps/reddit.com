@@ -1,9 +1,10 @@
+import type { Ready } from "./area.ts";
 import { attr, deep, until, unwrap, wait, words } from "./dom.ts";
 import { html } from "./transport.ts";
 
 /** Why a control could not be prepared, in a word the applet knows. */
 export class Unready extends Error {
-  constructor(readonly reason: "missing" | "refused" | "slow") { super(`The control is ${reason}`); }
+  constructor(readonly reason: "missing" | "refused" | "slow" | "unclear") { super(`The control is ${reason}`); }
 }
 
 const HOST = "mk-stage";
@@ -83,8 +84,27 @@ export async function choose(trigger: () => HTMLElement | null, label: RegExp, s
   throw new Unready("slow");
 }
 
-/** A menu words its item by what a press will do, so "Remove from saved" means saved now. */
-export const undoes = (item: Element) => /^(remove|un|stop|turn off|don.t)/i.test(words(item));
+/** Whether a control says "true" or "false" in the attribute [name]. Anything else is not an answer, and stops the press. */
+export function told(control: Element, name: string): boolean {
+  const said = attr(control, name);
+  if (said !== "true" && said !== "false") throw new Unready("unclear");
+  return said === "true";
+}
+
+/** A switch as it has to be pressed for [value], or nothing to press. It is looked at once more right before the press. */
+export const flip = (control: HTMLElement, name: string, value: boolean): Pick<Ready, "target" | "holds"> =>
+  told(control, name) === value ? { target: null } : { target: control, holds: () => control.isConnected && attr(control, name) === String(!value) };
+
+/**
+ * An item that turns something on or off, for the wish [value]. A menu words its item by what a press will do, so
+ * "Remove from saved" means saved now. Words that say neither are never guessed.
+ */
+export function toggle(item: HTMLElement, value: unknown): Pick<Ready, "target" | "holds"> {
+  const said = words(item);
+  const undoes = /^(remove|un|stop|turn off|disable|don.t)|\bnot\b/i.test(said);
+  if (typeof value !== "boolean" || !undoes && !/^(add|save|hide|follow|favorite|mark|mute|turn on|enable|get|receive|send|start)/i.test(said)) throw new Unready("unclear");
+  return undoes === value ? { target: null } : { target: item, holds: () => item.isConnected && words(item) === said };
+}
 
 /** Waits for Reddit's comment editor to open and gives its text field and its Send button. */
 export async function editor(root: ParentNode, signal: AbortSignal): Promise<{ field: HTMLElement; target: HTMLElement }> {

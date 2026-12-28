@@ -1,5 +1,5 @@
 import type { Area, Ask, Read, Ready, Result, Row, Stage } from "../area.ts";
-import { bring, choose, confirm, editor, need, undoes, Unready } from "../controls.ts";
+import { bring, choose, confirm, editor, need, toggle, told, Unready } from "../controls.ts";
 import { attr, deep, has, link, number, pause, time, until, unwrap, wait, words } from "../dom.ts";
 import { following, post, posts } from "../posts.ts";
 import { rich } from "../rich.ts";
@@ -95,13 +95,17 @@ async function said(ask: Ask, signal: AbortSignal): Promise<{ id: string; host: 
 }
 
 /** The arrow to press for a wish of 1, -1 or 0. Pressing a lit arrow takes the vote back. */
-async function arrow(root: () => ParentNode | null | undefined, wish: unknown, signal: AbortSignal): Promise<HTMLElement | null> {
+async function arrow(root: () => ParentNode | null | undefined, wish: unknown, signal: AbortSignal): Promise<Pick<Ready, "target" | "holds">> {
   const up = await need(() => root()?.querySelector<HTMLElement>("button[upvote]"), signal);
   const down = await need(() => root()?.querySelector<HTMLElement>("button[downvote]"), signal);
-  const lit = (button: Element) => attr(button, "aria-pressed") === "true";
-  if (wish === 1) return lit(up) ? null : up;
-  if (wish === -1) return lit(down) ? null : down;
-  return lit(up) ? up : lit(down) ? down : null;
+  const [liked, disliked] = [told(up, "aria-pressed"), told(down, "aria-pressed")];
+  if (liked && disliked) throw new Unready("unclear");
+  const now = liked ? 1 : disliked ? -1 : 0;
+  if (now === wish) return { target: null };
+  return {
+    target: wish === 1 || !wish && liked ? up : down,
+    holds: () => attr(up, "aria-pressed") === String(liked) && attr(down, "aria-pressed") === String(disliked),
+  };
 }
 
 /** A switch in the menu of a post or a comment. */
@@ -109,7 +113,7 @@ const item = (part: (ask: Ask, signal: AbortSignal) => Promise<{ id: string; hos
   async (ask, signal): Promise<Ready> => {
     const { id, host } = await part(ask, signal);
     const found = await choose(() => deep(host, trigger), label, signal);
-    return { target: undoes(found) === ask.value ? null : found, answers: [operation], names: id };
+    return { ...toggle(found, ask.value), answers: [operation], names: id };
   };
 const POST_MENU = "shreddit-post-overflow-menu button";
 const COMMENT_MENU = "#overflow-trigger";
@@ -175,11 +179,11 @@ export const reading: Area = {
   stages: {
     async votePost(ask, signal) {
       const { id, node } = await card(ask, signal);
-      return { target: await arrow(() => node.shadowRoot, ask.value, signal), answers: ["UpdatePostVoteState"], names: id };
+      return { ...await arrow(() => node.shadowRoot, ask.value, signal), answers: ["UpdatePostVoteState"], names: id };
     },
     async voteComment(ask, signal) {
       const { id, host } = await said(ask, signal);
-      return { target: await arrow(() => host.querySelector("shreddit-comment-action-row")?.shadowRoot, ask.value, signal), answers: ["UpdateCommentVoteState"], names: id };
+      return { ...await arrow(() => host.querySelector("shreddit-comment-action-row")?.shadowRoot, ask.value, signal), answers: ["UpdateCommentVoteState"], names: id };
     },
     /** A vote in a poll. Reddit takes one vote and shows the results from then on, so it cannot be changed. */
     async votePoll(ask, signal) {

@@ -149,7 +149,8 @@ class Actions(private val session: Session, private val account: Account, privat
                                 }
                                 "answered" -> return@withLock Ended(Outcome.FAILED, ready.optString("message"))
                                 // Nothing was pressed, so preparing it again is safe.
-                                "failed" -> if (ready.optString("reason") != "slow" || attempt > 0) return@withLock Ended(Outcome.FAILED)
+                                "failed" -> if (ready.optString("reason") == "unclear") return@withLock Ended(Outcome.FAILED, UNREAD)
+                                else if (ready.optString("reason") != "slow" || attempt > 0) return@withLock Ended(Outcome.FAILED)
                                 else -> if (attempt > 0) return@withLock Ended(Outcome.FAILED)
                             }
                         } finally { lost.cancel() }
@@ -302,6 +303,7 @@ class Actions(private val session: Session, private val account: Account, privat
     /** What would exist twice when it is sent twice. Everything else ends the same however often it is sent. */
     private companion object {
         val ONCE = setOf("comment", "post", "message", "makeFolder")
+        const val UNREAD = "Reddit’s own control couldn’t be read, so nothing was changed."
         const val EARLIER = "Reddit did not confirm the last one you sent here. Look for it before you send this."
     }
 }

@@ -1,5 +1,5 @@
 import type { Area, Ask, Result, Row } from "../area.ts";
-import { bring, cards, choose, confirm, fresh, need, undoes, Unready } from "../controls.ts";
+import { bring, cards, choose, confirm, fresh, need, toggle, told, Unready } from "../controls.ts";
 import { attr, all, deep, has, link, number, wait, unwrap, words } from "../dom.ts";
 import { rich } from "../rich.ts";
 import { html, json, Refused } from "../transport.ts";
@@ -35,13 +35,14 @@ export const communities: Area = {
       const [host, about] = await Promise.all([header(ask, signal), json(`/r/${name(ask.name)}/about.json`, signal).catch(() => null)]);
       const control = await need(() => { const found = deep(host, "shreddit-join-button"); return found?.shadowRoot?.querySelector("button") ? found : null; }, signal);
       const joined = about?.data?.user_is_subscriber;
-      if (typeof joined === "boolean" && joined !== has(control, "subscribed")) { control.toggleAttribute("subscribed", joined); await wait(150); }
-      return { target: has(control, "subscribed") === ask.value ? null : control.shadowRoot!.querySelector<HTMLElement>("button"), answers: ["UpdateSubredditSubscriptions"], names: String(ask.id) };
+      if (typeof joined !== "boolean") throw new Unready("unclear");
+      if (joined !== has(control, "subscribed")) { control.toggleAttribute("subscribed", joined); await wait(150); }
+      return { holds: () => has(control, "subscribed") === joined, target: joined === ask.value ? null : control.shadowRoot!.querySelector<HTMLElement>("button"), answers: ["UpdateSubredditSubscriptions"], names: String(ask.id) };
     },
     async favorite(ask, signal) {
       const host = await header(ask, signal);
       const found = await choose(() => deep(deep(host, "shreddit-subreddit-overflow-control")?.shadowRoot ?? document.createElement("i"), "button"), /favorite/i, signal);
-      return { target: undoes(found) === ask.value ? null : found, answers: ["UpdateSubredditFavoriteState"], names: String(ask.id) };
+      return { ...toggle(found, ask.value), answers: ["UpdateSubredditFavoriteState"], names: String(ask.id) };
     },
     async mute(ask, signal) {
       const answers = ["UpdateSubredditMuteSettings", "DeleteSubredditMuteSettings"];
@@ -52,7 +53,7 @@ export const communities: Area = {
       }
       const host = await header(ask, signal);
       const found = await choose(() => deep(deep(host, "shreddit-subreddit-overflow-control")?.shadowRoot ?? document.createElement("i"), "button"), /mute/i, signal);
-      return { target: undoes(found) ? found : null, answers, names: String(ask.id) };
+      return { ...toggle(found, false), answers, names: String(ask.id) };
     },
     async level(ask, signal) {
       const host = await header(ask, signal);
@@ -78,11 +79,11 @@ export const communities: Area = {
       const form = await need(() => (made?.isConnected ? made : [...document.querySelectorAll("custom-feed-details-form")].pop())?.shadowRoot, signal, 12_000);
       const field = await need(() => deep<HTMLElement>(form, 'input[name="displayName"]'), signal);
       const secret = await need(() => deep<HTMLElement>(form, '[data-testid="private-toggle"]'), signal);
-      if ((attr(secret, "aria-checked") === "true") !== !!ask.value) { secret.click(); await wait(200); }
+      if (told(secret, "aria-checked") !== !!ask.value) { secret.click(); await wait(200); }
       const target = await need(() => all<HTMLElement>(form, "button").find(one => /^(submit|create)/i.test(words(one))), signal);
       return {
         field, target, answers: ["CustomFeedCreate"], names: "",
-        holds: () => secret.isConnected && attr(secret, "aria-checked") === String(ask.value),
+        holds: () => secret.isConnected && attr(secret, "aria-checked") === String(!!ask.value),
         result: reply => {
           const path = JSON.parse(reply)?.data?.createMultireddit?.multireddit?.path;
           return typeof path === "string" && /^\/user\/[\w-]+\/m\/\w+\/?$/.test(path) ? path.replace(/\/?$/, "/") : "";

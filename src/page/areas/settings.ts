@@ -1,5 +1,5 @@
 import type { Area, Ready, Result, Row } from "../area.ts";
-import { bring, cards, fresh, need, Unready } from "../controls.ts";
+import { bring, cards, flip, fresh, need, Unready } from "../controls.ts";
 import { all, attr, deep, link, until, wait, within, words } from "../dom.ts";
 import { html, Refused } from "../transport.ts";
 
@@ -49,10 +49,11 @@ export const settings: Area = {
     async setting({ name, at, value, part }, signal): Promise<Ready> {
       const row = await place(String(name), String(at), signal);
       const ready = (target: HTMLElement | null, field?: HTMLElement) => ({ target, field, answers: ANSWERS, names: "" });
-      const flip = (control: HTMLElement) => ready((attr(control, "aria-checked") === "true") === value ? null : control);
-      if (typeof value === "boolean" && !part) return flip(await need(() => within(row, "faceplate-switch-input"), signal));
+      const turn = (control: HTMLElement) => ({ ...ready(null), ...flip(control, "aria-checked", value === true) });
+      if (typeof value === "boolean" && !part) return turn(await need(() => within(row, "faceplate-switch-input"), signal));
       const open = await question(row, signal);
-      if (part) return flip(await need(() => within(open, `faceplate-switch-input[aria-label="${CSS.escape(String(part))}"]`), signal));
+      if (part && typeof value !== "boolean") throw new Unready("missing");
+      if (part) return turn(await need(() => within(open, `faceplate-switch-input[aria-label="${CSS.escape(String(part))}"]`), signal));
       const save = await need(() => open.querySelector<HTMLElement>('button[slot="primary-button"]'), signal);
       if (value === undefined) return ready(save, await need(() => within(open, "input[type=text], textarea"), signal));
       const wish = String(value).toLowerCase();
@@ -61,10 +62,12 @@ export const settings: Area = {
       // Two answers that begin alike cannot be told apart, and one of them could let more people in.
       if (fits.length > 1) throw new Unready("missing");
       const option = fits[0]!;
-      const chosen = () => { const now = options().filter(one => attr(one, "aria-selected") === "true"); return now.length === 1 && now[0] === option; };
-      if (attr(option, "aria-selected") === "true") return ready(null);
+      const marked = () => options().filter(one => attr(one, "aria-selected") === "true");
+      const chosen = () => { const now = marked(); return now.length === 1 && now[0] === option; };
+      if (marked().length > 1) throw new Unready("unclear");
+      if (chosen()) return ready(null);
       // A question with Save keeps the choice until then. One with Done has saved it already.
-      if (!/save/i.test(words(save))) return ready(option);
+      if (!/save/i.test(words(save))) return { ...ready(option), holds: () => option.isConnected && words(option).toLowerCase().startsWith(wish) && marked().length < 2 && !chosen() };
       option.click();
       await need(chosen, signal);
       return { ...ready(save), holds: chosen };
@@ -83,7 +86,10 @@ export const settings: Area = {
       for (const [key, value] of Object.entries(mine.preferences ?? {})) if (value === null || typeof value !== "object") values[key] = value;
       for (const [key, value] of Object.entries(mine.preferences?.sensitiveAdsPreferences ?? {})) values[key] = value;
       if (mine.preferences?.globalCommunityPostFeedSort) values.sort = mine.preferences.globalCommunityPostFeedSort.sort;
-      if (mine.redditor?.profile) Object.assign(values, { displayName: mine.redditor.profile.title ?? "", about: mine.redditor.profile.publicDescriptionText ?? "", isNsfw: !!mine.redditor.profile.isNsfw, isTopListingAllowed: !!mine.redditor.profile.isTopListingAllowed });
+      // What Reddit leaves out stays out, so that it is never shown as "off" or as empty words. It writes no words as null.
+      const profile = mine.redditor?.profile ?? {};
+      for (const [key, text] of [["displayName", profile.title], ["about", profile.publicDescriptionText]] as const) if (text === null || typeof text === "string") values[key] = text ?? "";
+      for (const key of ["isNsfw", "isTopListingAllowed"]) if (typeof profile[key] === "boolean") values[key] = profile[key];
       const fixed = Object.entries<any>(mine.preferencesState ?? {}).filter(([, one]) => one?.state === "DISABLED").map(([key]) => key);
       const rows: Row[] = [{ k: "values", id: which, values, fixed }];
       for (const one of nodes(found.identity?.blockedRedditorsInfo ?? found.blockedRedditorsInfo)) rows.push({ k: "person", id: one.id, name: String(one.displayName ?? one.name ?? "").replace(/^u\//, ""), icon: link(one.icon?.url), karma: 0 });
@@ -91,7 +97,10 @@ export const settings: Area = {
       for (const section of found.notificationSettingsLayoutByChannel?.sections ?? []) {
         const choices = (section.rows ?? []).filter((row: any) => row.messageType);
         if (choices.length) rows.push({ k: "heading", id: `heading:${section.id}`, title: section.title });
-        for (const row of choices) rows.push({ k: "choice", id: row.messageType, title: row.displayName, options: row.options.rows.map((one: any) => one.option), chosen: row.options.rows.find((one: any) => one.isSelected)?.option ?? "" });
+        for (const row of choices) {
+          const chosen = row.options.rows.filter((one: any) => one.isSelected === true);
+          rows.push({ k: "choice", id: row.messageType, title: row.displayName, options: row.options.rows.map((one: any) => one.option), chosen: chosen.length === 1 ? chosen[0].option : "" });
+        }
       }
       return { rows };
     },

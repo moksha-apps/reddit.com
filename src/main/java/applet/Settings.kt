@@ -87,7 +87,7 @@ private fun privacySettings(prefs: Prefs = Prefs("privacy"), more: Prefs = Prefs
         }
     }
     LaunchedEffect(Unit) { if (!more.ready) more.read(live) }
-    Way("Ad topics to see less", if (more.ready) TOPICS.count { !more.on(it.first) }.toString() else "") {
+    Way("Ad topics to see less", if (more.ready && TOPICS.all { more.on(it.first) != null }) TOPICS.count { more.on(it.first) == false }.toString() else "") {
         app.open(SettingsPage("Ad topics to see less", more.address) { _, _ ->
             more.Known(live) { Column { for ((name, topic, part) in TOPICS) more.Flag(app, live, name, "sensitive-ads", "See fewer: $topic", turned = true, part = part) } }
         })
