@@ -144,11 +144,10 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
                 bars.show()
                 if (phase == Phase.SIGN_IN) {
                     profiles.lapse()
-                    if (profiles.joining()) { adding = true; signIn("Add an account") }
+                    if (profiles.joining()) signIn(if (profiles.attempt?.made == true) "Add an account" else "Sign in again")
                 }
                 if (phase == Phase.READY) {
-                    adding = false
-                    profiles.joining()
+                    profiles.joined()
                     profiles.left()?.let { from ->
                         tell("Now using u/" + live.account.self?.name.orEmpty(), "Undo") { profiles.select(this@App, from) }
                     }
@@ -255,9 +254,6 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         visitSite(if (reading) MAIN else ACTION, path, title, reading)
     }
 
-    /** A profile that was just made for another account, until somebody signs in there. */
-    private var adding = false
-
     fun signIn(title: String = "Sign in to Reddit") = visitSite(MAIN, "/login/", title)
 
     fun signOut() {
@@ -305,12 +301,11 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
             Phase.GUEST -> if (live.account.guestReturned(page == MAIN)) returns++
             else -> live.account.reconnect()
         }
-        val here = profiles.current
-        val before = profiles.order.firstOrNull { it != here }
-        if (adding && here != "default" && before != null && live.account.phase != Phase.READY) scope.launch {
+        val attempt = profiles.attempt
+        if (attempt != null && live.account.phase != Phase.READY) scope.launch {
             delay(4_000)
-            if (adding && this@App.live === live && !away && live.account.phase == Phase.SIGN_IN)
-                tell("No account was added", "Go back") { profiles.select(this@App, before, here) }
+            if (profiles.attempt != null && this@App.live === live && !away && live.account.phase == Phase.SIGN_IN)
+                tell(if (attempt.made) "No account was added" else "Nobody signed in", "Go back") { profiles.abandon(this@App) }
         }
     }
 

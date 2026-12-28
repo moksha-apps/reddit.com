@@ -28,7 +28,7 @@ fun Accounts(app: App) {
         ListRow({ if (active) app.hide() else profiles.select(app, id) }, Modifier.semantics { selected = active }, if (active) "Keep using this account" else "Switch to this account",
             lead = { Portrait(profiles, id) }, trail = if (active) ({ Icon(Icons.Check, colors.danger, Modifier.padding(end = 8.dp), 20.dp) }) else null) { Names(profiles, id) }
     }
-    SheetRow("Add another account", Icons.Plus) { profiles.select(app) }
+    SheetRow("Add another account", Icons.Plus) { profiles.join(app) }
     if (app.live != null) SheetRow("Manage accounts", Icons.Settings) { app.open(AccountsScreen()) }
     Label("Each account keeps its own sign-in, drafts and settings inside the Reddit applet.", Modifier.padding(16.dp), 13, colors.quiet)
 }
@@ -48,7 +48,7 @@ class AccountsScreen : SettingsPage("Manage accounts", "", { app, _ ->
     val profiles = app.profiles
     Eyebrow("On this phone")
     Order(app)
-    SheetRow("Add another account", Icons.Plus) { profiles.select(app) }
+    SheetRow("Add another account", Icons.Plus) { profiles.join(app) }
     if (profiles.pending) Banner("Some browser data still needs removal. Reopen the applet to finish.", glyph = Icons.Warn)
     Eyebrow("When you switch")
     Toggle("Ask which account opens links", on = profiles.asks) { profiles.ask(it) }
@@ -103,14 +103,14 @@ fun AccountOptions(app: App, id: String) {
     SheetTitle(profiles.name(id))
     if (active) SheetRow("Notifications", Icons.Bell, value = if (live?.data?.read("alerts") == "true") "On" else "Off") { app.open(notificationSettings()) }
     else SheetRow("Switch to this account", Icons.Swap) { profiles.select(app, id) }
-    if (!active || live?.account?.phase != Phase.READY) SheetRow("Sign in again", Icons.Reload) { if (active) app.signIn() else profiles.select(app, id, join = true) }
+    if (!active || live?.account?.phase != Phase.READY) SheetRow("Sign in again", Icons.Reload) { if (active) app.signIn() else profiles.join(app, id) }
     if (id != "default") SheetRow("Remove from this phone", Icons.Leave, colors.danger) {
         val drafts = profiles.drafts(id)
         app.ask("Remove ${profiles.name(id)}?", "You’ll be signed out here only." + when (drafts) {
             0 -> ""
             1 -> " 1 draft for this account is deleted from this phone."
             else -> " $drafts drafts for this account are deleted from this phone."
-        }, "Remove", danger = true) { profiles.select(app, if (active) "default" else profiles.current, id) }
+        }, "Remove", danger = true) { profiles.remove(app, id) }
     }
     else if (active && live?.account?.phase == Phase.READY) SheetRow("Sign out", Icons.Leave, colors.danger) { app.signOut() }
     else if (!active) Label("The first account stays on this phone. Switch to it to sign it out.", Modifier.padding(16.dp), 13, colors.quiet)

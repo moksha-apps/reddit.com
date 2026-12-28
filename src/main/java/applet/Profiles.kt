@@ -1,6 +1,7 @@
 package applet
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.sdk.Session
@@ -55,6 +56,13 @@ class Profiles(private val context: Context) {
     /** This profile was opened to sign in, said once. */
     fun joining() = prefs.getBoolean("joining", false).also { if (it) prefs.edit().remove("joining").apply() }
 
+    /** A sign-in that was started from the account [from] and has not ended. It [made] its own slot, or uses one that was here before. */
+    class Attempt(val slot: String, val from: String, val made: Boolean)
+    val attempt get() = prefs.getString("attempt", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        ?.let { Attempt(it.optString("slot"), it.optString("from"), it.optBoolean("made")) }?.takeIf { it.slot == current }
+    /** Somebody is signed in here, so this slot is an account like any other. */
+    fun joined() = prefs.edit().remove("joining").remove("attempt").apply()
+
     fun label(id: String) = if (id == "default") "Main account" else "Account " + prefs.getInt("number.$id", 0)
 
     fun local() = context.getSharedPreferences("local.$current", Context.MODE_PRIVATE)
@@ -79,8 +87,50 @@ class Profiles(private val context: Context) {
 
     val pending get() = prefs.getStringSet("pending", emptySet()).orEmpty().isNotEmpty()
 
-    fun select(app: App, target: String? = null, remove: String? = null, join: Boolean = target == null) {
-        if (switching || target != null && target !in order || remove == "default") return
+    fun select(app: App, id: String) = change(app) { edit, order ->
+        if (id != current) edit.putString("left", current)
+        id.takeIf { it in order }
+    }
+
+    /** Opens a new slot to sign in, or the slot [id] again. */
+    fun join(app: App, id: String? = null) = change(app) { edit, order ->
+        val slot = id ?: ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }.also {
+            order += it
+            val number = prefs.getInt("last", 1) + 1
+            edit.putInt("number.$it", number).putInt("last", number)
+        }
+        edit.putString("left", current).putBoolean("joining", true)
+            .putString("attempt", JSONObject().put("slot", slot).put("from", current).put("made", id == null).toString())
+        slot.takeIf { it in order }
+    }
+
+    /**
+     * Ends a sign-in without an account and goes back to where it started. Its slot goes only when this attempt made
+     * it, Reddit says that nobody is signed in there, and nothing was ever kept in it.
+     */
+    fun abandon(app: App) = change(app) { edit, order ->
+        val attempt = attempt ?: return@change null
+        val unused = attempt.made && app.live?.account?.phase == Phase.SIGN_IN && attempt.slot != attempt.from && local().all.isEmpty()
+        if (unused) erase(edit, order, attempt.slot)
+        attempt.from.takeIf { it in order } ?: "default"
+    }
+
+    /** Takes an account off this phone. Only the reader's own answer to that question may lead here. */
+    fun remove(app: App, id: String) = change(app) { edit, order ->
+        erase(edit, order, id)
+        if (id == current) "default" else current
+    }
+
+    /** The first account always stays. */
+    private fun erase(edit: SharedPreferences.Editor, order: MutableList<String>, id: String) {
+        if (id == "default" || !order.remove(id)) return
+        edit.remove("number.$id").remove("unconfirmed.$id").remove("face.$id")
+            .putStringSet("pending", prefs.getStringSet("pending", emptySet()).orEmpty() + id)
+    }
+
+    /** Lets pending writes end, stores what [plan] changes and opens the slot it names. Without a name nothing is stored. */
+    private fun change(app: App, plan: (SharedPreferences.Editor, MutableList<String>) -> String?) {
+        if (switching) return
         app.hide()
         switching = true
         app.scope.launch {
@@ -96,23 +146,9 @@ class Profiles(private val context: Context) {
                         catch (_: ClientFailure) { false }
                     if (flushed != true) prefs.edit().putBoolean("unconfirmed.$current", true).apply()
                 }
-                if (remove != null && remove !in order || target != null && target !in order) return@launch
                 val next = order.toMutableList()
-                val edit = prefs.edit()
-                val destination = target ?: ByteArray(16).also { SecureRandom().nextBytes(it) }
-                    .joinToString("") { "%02x".format(it) }.also {
-                        next.add(it)
-                        val n = prefs.getInt("last", 1) + 1
-                        edit.putInt("number.$it", n).putInt("last", n)
-                    }
-                if (remove != null) {
-                    next.remove(remove)
-                    edit.remove("number.$remove").remove("unconfirmed.$remove").remove("face.$remove")
-                        .putStringSet("pending", prefs.getStringSet("pending", emptySet()).orEmpty() + remove)
-                }
-                if (destination !in next) return@launch
-                if (remove == null && destination != current) edit.putString("left", current) else edit.remove("left")
-                edit.putBoolean("joining", join)
+                val edit = prefs.edit().remove("left").remove("joining").remove("attempt")
+                val destination = plan(edit, next) ?: return@launch
                 val saved = withContext(Dispatchers.IO) {
                     edit.putString("order", next.joinToString(",")).putString("active", destination).commit()
                 }
