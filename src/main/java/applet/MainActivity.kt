@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
                 app.away = signal.visible
                 if (signal.visible) app.playback.stop()
                 live.account.visiting = signal.visible
-                if (signal.visible) { if (live.account.phase == Phase.READY) live.account.doubt() } else app.returned()
+                if (signal.visible) { if (live.account.phase == Phase.READY) live.account.doubt() } else app.returned(signal.context)
             }
             else -> Unit
         }

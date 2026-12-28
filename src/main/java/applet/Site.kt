@@ -11,7 +11,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.json.JSONObject
 
-/** The page everything is read from. It stays at Reddit's front, so its proof of the account lasts. */
+/** The reading page stays at home for private reads. Guests can open the public Popular page here. */
 const val MAIN = "main"
 /** The page for what needs a real address: a new post, a comment, and Reddit itself when it is shown. */
 const val ACTION = "action"
@@ -21,6 +21,7 @@ fun encoded(text: String): String = URLEncoder.encode(text, "UTF-8")
 /** The addresses Reddit's own pages use for their lists. */
 object Site {
     const val ORIGIN = "https://www.reddit.com"
+    const val POPULAR = "/r/popular/"
     fun community(name: String, sort: String, time: String) = "/svc/shreddit/community-more-posts/$sort/?name=${encoded(name)}" + if (time.isEmpty()) "" else "&t=$time"
     /** [path] is `/user/<who>/m/<feed>`. */
     fun custom(path: String, sort: String, time: String) = path.trim('/').split('/').let { "/svc/shreddit/feeds/custom-feed?curator=${encoded(it[1])}&feedName=${encoded(it[3])}&sort=$sort" } + if (time.isEmpty()) "" else "&t=$time"
@@ -47,9 +48,14 @@ class Reader(private val session: Session, private val account: Account) {
         val ask = JSONObject().put("kind", kind)
         for ((name, value) in fields) ask.put(name, value)
         val guest = account.phase == Phase.GUEST
+        if (kind == "popular") {
+            if (!guest) return UNAVAILABLE
+            account.openPopular()
+        }
         return if (guest) withTimeoutOrNull(8_000) {
             if (account.connection.first { it != ReaderState.WAITING } == ReaderState.CONNECTED &&
-                account.phase == Phase.GUEST) collect(ask, true, early) else UNAVAILABLE
+                account.phase == Phase.GUEST && (kind != "popular" || account.onPopular))
+                collect(ask, true, early) else UNAVAILABLE
         } ?: UNAVAILABLE else collect(ask, false, early)
     }
 

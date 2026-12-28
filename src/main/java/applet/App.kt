@@ -222,12 +222,17 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         else if (phase != null && phase != Phase.STARTING) ask("Sign in to $word", "You sign in on Reddit’s own website.", "Sign in") { signIn() }
     }
 
-    /** Keep the main reader in place for every visit except sign-in. */
-    fun reveal(path: String, title: String) = visitSite(ACTION, path, title)
+    /** Reveal the exact page the guest was reading, including any posts loaded since the first batch. */
+    fun reveal(path: String, title: String) {
+        val account = live?.account ?: return
+        val reading = path == Site.POPULAR && account.phase == Phase.GUEST && account.onPopular &&
+            account.connection.value == ReaderState.CONNECTED
+        visitSite(if (reading) MAIN else ACTION, path, title, reading)
+    }
 
     fun signIn() = visitSite(MAIN, "/login/", "Sign in to Reddit")
 
-    private fun visitSite(page: String, path: String, title: String) {
+    private fun visitSite(page: String, path: String, title: String, current: Boolean = false) {
         val live = live ?: return
         if (opening || away) return
         sheet = null
@@ -243,7 +248,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
                         live.desk.left()
                         if (!live.actionPage.await()) return@withTimeoutOrNull false
                     }
-                    (firstHome || live.session.loadPath(page, route)) && live.session.showWebsite(page,
+                    (current || firstHome || live.session.loadPath(page, route)) && live.session.showWebsite(page,
                         WebsiteSheet(title, color = palette.page.argb(), accent = palette.accent.argb()))
                 }
                 if (shown != true) visitFailed()
@@ -259,14 +264,14 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     }
 
     /** The reader closed Reddit. They may have changed the account there, which only Reddit can say. */
-    fun returned() {
+    fun returned(page: String) {
         val live = live ?: return
         live.account.returned()
         when (live.account.phase) {
             Phase.READY -> scope.launch { if (live.account.prove()) { live.mine.stale(); live.inbox.look() } }
             Phase.GUEST -> {
-                // Reopen the reading document after sign-in, a site notice or a network failure.
-                live.account.reconnect()
+                // A delayed Popular feed can now be read in place, without a second navigation.
+                if (page != MAIN || !live.account.onPopular) live.account.reconnect()
                 returns++
             }
             else -> live.account.reconnect()

@@ -33,6 +33,11 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         private set
     private val reader = MutableStateFlow(ReaderState.WAITING)
     val connection = reader.asStateFlow()
+    var onPopular = false
+        private set
+    private var openingPopular = false
+    private var document = ""
+    private var replacing = ""
     var ownerScope by mutableStateOf<String?>(null)
         private set
     var self by mutableStateOf<Self?>(null)
@@ -65,7 +70,17 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                     session.observeObjects(Query(MAIN, "session", emptyMap(), "memory", emptyList(), "memory"), Bounds(0, 1)).use { watch ->
                         watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collectLatest { state ->
                             if (state !is FeedState.Rows) return@collectLatest
-                            when (state.items.singleOrNull()?.value?.optJSONObject("value")?.optString("phase")) {
+                            val page = state.items.singleOrNull()?.value?.optJSONObject("value") ?: return@collectLatest
+                            val status = page.optString("phase")
+                            val mark = page.optString("mark")
+                            // A late homepage snapshot cannot release a read waiting for the new Popular document.
+                            if (openingPopular && status != "ready" && (mark == replacing ||
+                                !page.optBoolean("popular") && status in setOf("signin", "public"))) return@collectLatest
+                            document = mark
+                            onPopular = page.optBoolean("popular")
+                            if (status == "pending") return@collectLatest
+                            openingPopular = false
+                            when (status) {
                                 "unavailable" -> unavailable()
                                 "public" -> {
                                     if (self != null || covered) unavailable()
@@ -115,15 +130,25 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         if (phase != Phase.GUEST) phase = Phase.STUCK
     }
 
-    /** A guest reconnect keeps the current tab, filters and list position. */
-    fun reconnect() {
+    /** Only the explicit guest listing moves the main reader away from the homepage. */
+    fun openPopular(refresh: Boolean = false) {
+        if (phase != Phase.GUEST || visiting || here || covered || self != null) return
+        if (refresh || !onPopular && !openingPopular) reload(true)
+    }
+
+    fun reconnect() = reload(phase == Phase.GUEST && (onPopular || openingPopular))
+
+    private fun reload(popular: Boolean) {
+        openingPopular = popular
+        replacing = document
+        onPopular = false
         generation++
         if (phase != Phase.GUEST) phase = Phase.STARTING
         reader.value = ReaderState.WAITING
         here = false
         limit()
         scope.launch {
-            try { if (!session.loadPath(MAIN, "/")) unavailable() }
+            try { if (!session.loadPath(MAIN, if (popular) Site.POPULAR else "/")) unavailable() }
             catch (_: ClientFailure) { unavailable() }
         }
     }
@@ -149,6 +174,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** The reader closed Reddit. Asking who is signed in needs no proof, so both can happen at once. */
     fun returned() {
         if (doubt) said = scope.async { asked() }
+        if (phase == Phase.GUEST && onPopular && here) scope.launch { hold() }
     }
 
     fun lost() {

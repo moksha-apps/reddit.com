@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { writing } from "../src/page/areas/writing.ts";
 import { viewer, account, sessionPhase } from "../src/page/identity.ts";
+import { popularRows, POPULAR } from "../src/page/popular.ts";
 import { story } from "../src/page/posts.ts";
 import { guest, run } from "../src/page/read.ts";
 import { areas } from "../src/page/areas/index.ts";
@@ -82,9 +83,9 @@ function guestFixture(t) {
     requests.push({ path, options });
     return { ok: page.status === 200, status: page.status, url: origin + path, text: async () => page.body };
   });
-  const load = async (at = "/svc/shreddit/feeds/popular-feed?sort=BEST", kind = "posts") => {
+  const load = async (at = "/svc/shreddit/community-more-posts/HOT/?name=test", kind = "posts", signal = new AbortController().signal) => {
     const replies = [];
-    await guest(JSON.stringify({ kind, at }), new AbortController().signal, {
+    await guest(JSON.stringify({ kind, at }), signal, {
       publish(entries, { complete }) {
         assert.ok(complete);
         replies.push(entries.map(row => row.value));
@@ -95,9 +96,9 @@ function guestFixture(t) {
   return { load, requests, change: next => { attrs = next; }, page };
 }
 
-test("a public Reddit shell loads Popular and communities without account cookies", async t => {
+test("a public Reddit shell loads communities without account cookies", async t => {
   const { load, requests, change } = guestFixture(t);
-  for (const at of [undefined, "/svc/shreddit/community-more-posts/HOT/?name=test"]) {
+  for (const at of [undefined, "/svc/shreddit/community-more-posts/NEW/?name=test"]) {
     const [[head, item]] = await load(at);
     assert.equal(head.status, "ok");
     assert.equal(item.id, "t3_public");
@@ -132,15 +133,114 @@ test("missing, ambiguous and private pages finish guest requests without fetchin
   assert.equal(requests.length, 0);
 });
 
-test("an unrecognized Popular page and a refusal never become empty listings", async t => {
+test("a refused community request is reported once", async t => {
   const { load, requests, page } = guestFixture(t);
-  page.body = "notice";
-  assert.equal((await load())[0][0].status, "unavailable");
   page.status = 403;
   const [[head]] = await load();
   assert.equal(head.status, "error");
   assert.equal(head.code, 403);
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 1);
+});
+
+function card(id, attributes = {}, hidden = "") {
+  const values = {
+    id: "t3_" + id, permalink: "/r/test/comments/" + id + "/example/", "post-title": "Post " + id,
+    "comment-count": "7", score: "24", "vote-type": "upvote", ...attributes,
+  };
+  return {
+    getAttribute: key => values[key] ?? null,
+    hasAttribute: key => key in values,
+    closest: selector => hidden && selector.includes(hidden) ? {} : null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+}
+
+function popularFixture(t) {
+  const fixture = guestFixture(t);
+  fixture.change({ "user-logged-in": "false" });
+  const cards = [];
+  const main = { querySelectorAll: selector => selector === "shreddit-post" ? cards : [] };
+  const shell = document.querySelector;
+  document.querySelector = selector => selector === "main, [role=main]" ? main : shell(selector);
+  document.readyState = "interactive";
+  location.pathname = POPULAR;
+  return { ...fixture, cards, popular: signal => fixture.load(POPULAR, "popular", signal) };
+}
+
+test("guest Popular reads deferred, visible cards in site order without any programmatic request", async t => {
+  const { cards, requests, popular, load, change } = popularFixture(t);
+  const pending = popular();
+  cards.push(card("a"), card("a"), card("b", {}, "aside"), card("c", {}, "[hidden]"),
+    card("d", {}, "shreddit-ad-post"), card("e", { permalink: "/r/test/comments/other/" }),
+    card("f", { "user-logged-in": "true" }), card("g", { permalink: "https://www.reddit.com/r/test/comments/g/post/" }),
+    card("h", { permalink: "https://example.com/r/test/comments/h/post/" }));
+  const [[head, ...posts]] = await pending;
+  assert.equal(head.status, "ok");
+  assert.equal(head.next, "");
+  assert.deepEqual(posts.map(post => post.id), ["t3_a", "t3_g"]);
+  assert.equal(posts[1].path, "/r/test/comments/g/post/");
+  assert.equal(posts[0].title, "Post a");
+  assert.equal(posts[0].sub, "test");
+  assert.equal(posts[0].score, 24);
+  assert.equal(posts[0].vote, 0);
+  assert.equal(posts[0].comments, 7);
+  for (const attrs of [{}, { "user-logged-in": "false" }]) {
+    change(attrs);
+    const [[denied]] = await load("/svc/shreddit/feeds/popular-feed?sort=BEST");
+    assert.equal(denied.status, "unavailable");
+  }
+  assert.equal(requests.length, 0);
+});
+
+test("Popular requires guest proof before reading rendered cards and stops at a bounded window", t => {
+  const { cards, change } = popularFixture(t);
+  change({});
+  cards.push(card("a"));
+  assert.deepEqual(popularRows(document), []);
+  cards.push(card("b", { "user-logged-in": "false" }));
+  assert.deepEqual(popularRows(document).map(row => row.id), ["t3_b"]);
+  change({ "logged-in-user-id": "old" });
+  assert.deepEqual(popularRows(document), []);
+  change({ "user-logged-in": "false" });
+  for (let index = 0; index < 50; index++) cards.push(card(String(index)));
+  assert.equal(popularRows(document).length, 40);
+});
+
+test("Popular rechecks guest proof before publishing a completed read", async t => {
+  const { cards, popular, change, requests } = popularFixture(t);
+  cards.push(card("a"));
+  const pending = popular();
+  change({});
+  assert.deepEqual(await pending, []);
+  assert.equal(requests.length, 0);
+});
+
+test("Popular drops results after login, document replacement, navigation and cancellation", async t => {
+  const { popular, requests, cards, change } = popularFixture(t);
+  const original = document;
+  for (const interrupt of [
+    () => change({ "user-logged-in": "true", "logged-in-user-id": "new" }),
+    () => { globalThis.document = { ...original }; },
+    () => { location.pathname = "/login/"; },
+    controller => controller.abort(),
+  ]) {
+    const controller = new AbortController();
+    const pending = popular(controller.signal);
+    interrupt(controller);
+    cards.push(card("abc"));
+    assert.deepEqual(await pending, []);
+    cards.length = 0;
+    globalThis.document = original;
+    location.pathname = POPULAR;
+    change({ "user-logged-in": "false" });
+  }
+  for (const pathname of ["/", "/r/test/", "/login/", "/r/popular/hot/"]) {
+    location.pathname = pathname;
+    const [[head]] = await popular();
+    assert.equal(head.status, "unavailable");
+  }
+  assert.equal(requests.length, 0);
 });
 
 test("split Unicode rows retain order and the real continuation", async () => {

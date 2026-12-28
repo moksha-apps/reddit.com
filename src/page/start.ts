@@ -1,5 +1,6 @@
 import { feed, readBatch, type PageRuntime } from "@moksha/page";
 import { sessionPhase, viewer } from "./identity.ts";
+import { isPopular } from "./popular.ts";
 import { quiet } from "./quiet.ts";
 import { guest, run } from "./read.ts";
 import { prepare, settle } from "./stage.ts";
@@ -42,6 +43,7 @@ export function start(page: PageRuntime) {
   // The account is proven only once this page has drawn itself, which takes seconds. The posts come in that time.
   let requested = false;
   let phase = "";
+  let onPopular = false;
   let name = "";
   let owner = "";
   let made = "";
@@ -56,9 +58,11 @@ export function start(page: PageRuntime) {
       if (person) ahead(HOME, () => viewer(page.document)?.id === person.id);
     }
     const next = sessionPhase(page.document, person);
-    if (next !== phase || created && created !== made) {
+    const popular = isPopular(page.location);
+    if (next !== phase || popular !== onPopular || created && created !== made) {
+      onPopular = popular;
       made = created || made;
-      page.feed("session").set({ phase: next });
+      page.feed("session").set({ phase: next, popular, mark });
       page.feed("visit").set({ phase: next, path: page.location.pathname, made, mark });
       phase = next;
     }

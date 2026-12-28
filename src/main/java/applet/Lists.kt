@@ -22,8 +22,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 class Listing(private val live: Live, private val kind: String, private val at: String, private vararg val fields: Pair<String, Any>,
               private val arrange: (List<applet.Row>) -> List<applet.Row> = { it }) {
     val rows = mutableStateListOf<applet.Row>()
+    val popular get() = kind == "popular"
     /** Its loading shapes look like posts and not like lines. */
-    val posts get() = kind == "posts" || kind == "search"
+    val posts get() = popular || kind == "posts" || kind == "search"
     var loading by mutableStateOf(false)
         private set
     /** The last read did not work. */
@@ -57,7 +58,13 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         failed = false
         load(lastRequest)
     }
-    suspend fun refresh(): Boolean { job?.cancelAndJoin(); load(""); job?.join(); return !failed }
+    suspend fun refresh(): Boolean {
+        job?.cancelAndJoin()
+        if (popular) live.account.openPopular(refresh = true)
+        load("")
+        job?.join()
+        return !failed
+    }
     fun drop(id: String) { rows.removeAll { it.id == id } }
 
     private fun load(from: String) {
@@ -75,6 +82,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                         reconnect = answer.status == "unavailable"
                         autoRetry = answer.code != 429 && answer.code != 403 && answer.code != 401
                         problem = when {
+                            reconnect && popular -> "No public posts were available to read. Open Reddit to check the page or choose another browser in Moksha Settings."
                             reconnect -> "Reddit didn’t send a readable page. Open Reddit to check for a notice, or reconnect."
                             answer.code == 429 -> "Reddit asked you to slow down. Wait before trying again."
                             answer.code == 401 && live.account.phase == Phase.GUEST -> "Reddit requires sign-in for this page."
@@ -160,7 +168,13 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
         if (!listing.failed && !listing.loaded) listing.tried = app.returns
         listing.start()
     }
-    LaunchedEffect(listing, app.returns, listing.failed) { if (listing.canRetryOnReturn && listing.tried != app.returns) { listing.tried = app.returns; listing.retry(onReturn = true) } }
+    LaunchedEffect(listing, app.returns, listing.failed, listing.loading) {
+        if (listing.tried != app.returns && !listing.loading &&
+            (listing.canRetryOnReturn || listing.popular && listing.loaded && !listing.failed)) {
+            listing.tried = app.returns
+            listing.retry(onReturn = true)
+        }
+    }
     if (listing.loaded || listing.failed) SideEffect { app.fresh = false }
     // A short message cannot be scrolled, so bars that slid away over the loading shapes would never come back.
     val short = (listing.loaded || listing.failed) && listing.rows.isEmpty()
@@ -207,6 +221,9 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                         listing.next.isNotEmpty() && shown.size < listing.rows.size && !listing.loading -> Pill("Load more", quiet = true) { listing.more() }
                         listing.next.isNotEmpty() -> Box(Modifier.fillMaxWidth().height(88.dp), Alignment.Center) { Ring() }
                         listing.rows.isEmpty() -> Blank(empty.first, empty.second)
+                        listing.popular -> Pill("Continue on Reddit", Modifier.padding(16.dp), quiet = true) {
+                            app.reveal(Site.POPULAR, "Popular on Reddit")
+                        }
                         else -> Label("That’s everything", Modifier.padding(24.dp), 14, colors.quiet)
                     }
                 }

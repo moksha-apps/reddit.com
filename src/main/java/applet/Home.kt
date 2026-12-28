@@ -51,7 +51,7 @@ fun SheetChoice(label: String, chosen: Boolean, glyph: Glyph? = null, choose: ()
 class HomeScreen : Screen {
     override val key = "home"
     override val address get() = when (feed) {
-        Feed.POPULAR -> "/r/popular/"
+        Feed.POPULAR -> Site.POPULAR
         Feed.NEWS -> "/news/"
         else -> "/"
     }
@@ -62,6 +62,8 @@ class HomeScreen : Screen {
     private val lists = HashMap<String, Pair<Listing, LazyListState>>()
 
     private fun held(live: Live): Pair<Listing, LazyListState> {
+        if (feed == Feed.POPULAR && live.account.phase == Phase.GUEST)
+            return lists.getOrPut(Site.POPULAR) { Listing(live, "popular", Site.POPULAR) to LazyListState() }
         val at = if (feed == Feed.POPULAR) feed.at + sort.name + (if (sort == Sort.TOP) "&t=${span.name}" else "") else feed.at
         return lists.getOrPut(at) { Listing(live, "posts", at) to LazyListState() }
     }
@@ -89,7 +91,9 @@ class HomeScreen : Screen {
                 empty = "Nothing here yet" to "Explore communities or try a different feed.", header = {
                     item("controls") {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
-                            if (feed == Feed.POPULAR) {
+                            if (guest && feed == Feed.POPULAR) {
+                                Chip("Sort and region on Reddit", glyph = Icons.Globe) { app.reveal(address, "Popular on Reddit") }
+                            } else if (feed == Feed.POPULAR) {
                                 Chip(sort.label, glyph = Icons.Sort, more = true) {
                                     app.show { SheetTitle("Sort by"); for (one in Sort.entries) SheetChoice(one.label, one == sort) { sort = one; app.hide() } }
                                 }

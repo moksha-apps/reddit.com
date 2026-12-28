@@ -3,6 +3,7 @@ import type { Ask, Read, Result, Row } from "./area.ts";
 import { bytes } from "./rich.ts";
 import { Refused } from "./transport.ts";
 import { publicShell, viewer } from "./identity.ts";
+import { isPopular, popular, POPULAR } from "./popular.ts";
 import { publicPages } from "./areas/reading.ts";
 import { areas } from "./areas/index.ts";
 
@@ -48,7 +49,24 @@ function publish(feed: FeedHandle, result: Result, done: boolean, owner: string,
 /** A missing sign-in marker must not throw and leave the host retrying an unpublished feed. */
 export function guest(key: string, signal: AbortSignal, feed: FeedHandle) {
   if (signal.aborted) return;
-  const { kind } = JSON.parse(key) as Ask;
+  const { kind, at } = JSON.parse(key) as Ask;
+  if (kind === "popular") {
+    const doc = document;
+    const confirmed = viewer(doc) === null;
+    const current = () => document === doc && isPopular(location) &&
+      (viewer(doc) === null || !confirmed && publicShell(doc)) ? "popular" : null;
+    if (current() && (at === POPULAR || at?.startsWith("rest:")))
+      return run(key, signal, feed, current, () => popular(doc, signal));
+    return publish(feed, { rows: [], status: "unavailable" }, true, "", kind);
+  }
+  // Never send a guest back to the restricted programmatic Popular listing.
+  if (at && kind === "posts") {
+    let url: URL;
+    try { url = new URL(at, location.origin); }
+    catch { return publish(feed, { rows: [], status: "error" }, true, "", kind); }
+    if (url.origin === location.origin && url.pathname.startsWith("/svc/shreddit/feeds/popular-feed"))
+      return publish(feed, { rows: [], status: "unavailable" }, true, "", kind);
+  }
   if (kind === "me") return run(key, signal, feed, () => "identity");
   const person = viewer(document);
   if (person === null) return run(key, signal, feed, () => viewer(document) === null ? "guest" : null);

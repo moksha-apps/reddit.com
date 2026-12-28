@@ -5,9 +5,11 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 ## 1. Accounts and onboarding
 
 - [ ] Sign in for the first time.
-- [x] ✅ Synthetic checks read Popular and community posts without cookies on a public page with no account marker. Missing pages, conflicting account details and access refusals yield no posts.
-- [ ] Confirm live guest posts load through Browse without an account. On the previous phone build, Popular still had no posts after 15 seconds.
-- [ ] Open Browse, Explore interests, Theme and Moksha Settings while the account check is pending. Open Reddit directly, return and confirm the feed recovers without losing the selected sort.
+- [x] ✅ Browse without an account opened immediately in the previous phone build. WebView showed public Popular posts on Reddit while the applet’s listing request returned 403.
+- [x] ✅ Synthetic checks read delayed Popular cards in site order without requesting the restricted listing. They reject duplicates, hidden cards, mismatched links, stale documents and changes in account proof.
+- [x] ✅ Synthetic community reads without an account marker omit cookies and report a refusal once.
+- [ ] Compare the native guest Popular cards with the public website on each engine. Check that a late page can populate the feed after returning from Open Reddit and that login or a redirect cannot supply guest rows.
+- [ ] Open Explore interests, Theme and Moksha Settings while the account check is pending.
 - [ ] Pick interests and first communities.
 - [ ] Switch between two signed-in profiles and verify that each restores only its own drafts and searches.
 - [ ] Reorder profiles and reopen. Remove a temporary named profile and verify browser data removal across restart.
@@ -22,7 +24,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 - [x] ✅ Synthetic checks match article links after removing common tracking fields and keep different article identifiers distinct.
 - [ ] Check News groups across pages, promoted and affiliate labels when supplied, and sensitive titles in the discussion picker.
 - [ ] Change how a feed is sorted.
-- [ ] ⚠️ Verify regional Popular options on Reddit before adding a native country selector. The app opens Reddit for region choices.
+- [ ] ⚠️ Guest Popular shows up to 40 rendered posts. Check Sort and region on Reddit, Continue on Reddit, pull to refresh and Back. Confirm the website’s supported sort and country choices before adding native guest controls.
 - [ ] Change the view.
 - [ ] Vote on a post.
 - [ ] Vote in a poll.
@@ -178,7 +180,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 - [ ] Choose Classic Light and Classic Dark under You, Theme and restart after each change. Check the picker from sign-in and recovery too.
 - [x] ✅ Compare the default Dev APK browser policy with the generated file byte for byte.
 - [x] ✅ Open Moksha Settings during recovery and return with Back. The default Dev upgrade showed Android System WebView selected.
-- [ ] ⚠️ The previous phone build stalled on both WebView and GeckoView. On each engine, verify that browser errors offer immediate recovery and that a silent startup or guest read offers recovery within eight seconds.
+- [ ] ⚠️ GeckoView sometimes reported an unreadable page on the phone. Check Reconnect, Open Reddit and Moksha Settings after a browser failure, then check the guest feed’s reload and website actions. Verify a silent startup or guest read offers recovery within eight seconds on both engines.
 - [ ] Use TalkBack during a network failure and a website visit. Verify that only the foreground controls can receive focus and that the hidden action page adds no duplicate retry button.
 - [ ] Confirm the first signed-in website visit, receipt recovery, sign-out and expiry still work with the second browser page deferred.
 - [ ] Open You, Settings, then Moksha Settings with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
