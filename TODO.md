@@ -5,10 +5,11 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 ## 1. Accounts and onboarding
 
 - [ ] Sign in for the first time.
-- [x] ✅ Browse without an account opened immediately in the previous phone build. WebView showed public Popular posts on Reddit while the applet’s listing request returned 403.
+- [x] ✅ On the phone at `79f17d7`, "Browse without an account" opened immediately. WebView showed public Popular posts on Reddit while the applet received HTTP 403 for its separate listing request.
 - [x] ✅ Synthetic checks read delayed Popular cards in site order without requesting the restricted listing. They reject duplicates, hidden cards, mismatched links, stale documents and changes in account proof.
+- [x] ✅ In a synthetic test, a page change woke the guest reader and it returned two cards together. The reader stopped observing after delivery or cancellation and returned no cards if the guest signed in during the wait.
 - [x] ✅ Synthetic community reads without an account marker omit cookies and report a refusal once.
-- [ ] Compare the native guest Popular cards with the public website on each engine. Check that a late page can populate the feed after returning from Open Reddit and that login or a redirect cannot supply guest rows.
+- [ ] ⚠️ Recheck the 403 case on a phone with WebView and GeckoView. Compare native guest Popular cards and their order with the public page in Open Reddit. Check that late cards appear after Back and that a sign-in or redirect leaves no guest rows.
 - [ ] Open Explore interests, Theme and Moksha Settings while the account check is pending.
 - [ ] Pick interests and first communities.
 - [ ] Switch between two signed-in profiles and verify that each restores only its own drafts and searches.
@@ -53,20 +54,23 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 - [ ] Look through a gallery.
 - [ ] Watch a video.
 - [ ] Open the viewer’s discussion panel, scroll comments and collapse with Back. Check video position and gallery selection.
-- [ ] Check that a successful outside link returns to the discussion when selected. Cancel a second link and verify the original feed position. Check the browser guidance on GeckoView.
+- [ ] Open a supported article in WebView and try Reader. Scroll down and back up to check the compact and full return header. With the discussion preference enabled, verify that returning opens the linked post’s discussion.
+- [ ] Cancel an outside link and verify the original feed position. Check that GeckoView offers a route to Moksha Settings for outside links.
 - [ ] ⚠️ A simultaneous article and discussion panel still requires support from the isolated link view.
 
 ## 4. Explore and search
 
 - [ ] Find and join a community.
 - [ ] ⚠️ Explore opens Answers on Reddit. Check a question, follow-up, progress, history and clearing options on that page.
-- [ ] Search Reddit.
+- [x] ✅ The host preview displayed guest Popular and Search with synthetic data.
+- [ ] Search Reddit as a guest on both engines. Check live suggestions, results and a query with no matches. Use Back to return to the same Popular post.
+- [ ] When signed in, check search results for posts, communities, comments, media and people. Check time filters and sorting.
 - [ ] Clear recent searches.
 - [ ] Search inside a community.
 
 ## 5. Community membership
 
-- [ ] Browse a community.
+- [ ] Browse a public community as a guest on both engines. Check the posts against Reddit and return to Popular.
 - [ ] Show only one flair.
 - [ ] Leave a community.
 - [ ] Choose how much a community notifies you.
@@ -156,7 +160,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 
 ## Preference coverage
 
-- [ ] Check help, content policy, version, app info and data requests. Verify a supported update path and add dependency licenses.
+- [ ] Check help, content policy, version, app info and data requests. Verify a supported update path.
+- [ ] Check that people can read the font licenses in the app and add any missing dependency notices.
 - [ ] Set gender, feed location, profile maturity, activity visibility by community, follower visibility, discoverability and ad personalization or topic exclusions.
 - [ ] Choose app and content languages, translation, mature content and blur, recommendations, hidden words, blocked people and muted communities.
 - [ ] Set comment defaults, automatic moderator folding, link handling and the attached post panel.
@@ -176,10 +181,33 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 
 ## Remaining verification
 
-- [x] ✅ The Dev upgrade opened with the Moksha palette during startup and recovery.
+- [x] ✅ At `5f883dd`, all 18 Node tests, strict TypeScript, the applet check and the default Dev build passed.
+- [x] ✅ The Dev APK's browser trust policy matched the generated file byte for byte. The Reader script, Zen Maru Gothic regular, medium and bold, IBM Plex Mono and both font license notices matched their source files.
+- [x] ✅ Code review found no outstanding issues in the revised Reddit layout or the guest reader timing change.
+
+### Guest reader timing
+
+A Node fixture measured the time between starting a guest Popular read and receiving 20 synthetic cards. Each median covers 15 samples per revision. The fixture excludes browser work, network time and drawing.
+
+| When the cards appeared | `9e38a6f` median | `5f883dd` median |
+| --- | ---: | ---: |
+| Already present | Under 1 ms | Under 1 ms |
+| After 15 ms | 152 ms | 43 ms |
+| After 175 ms | 304 ms | 203 ms |
+
+- [ ] On a phone, time the interval between choosing "Browse without an account" and seeing the first live native Popular card in each engine. Record access failures separately.
+
+### Layout and navigation
+
+- [x] ✅ An earlier Dev upgrade showed the Moksha palette during startup and recovery.
+- [ ] Check the default Moksha theme on a phone. Look for cream bars and sheets, a white reading area, Zen Maru Gothic text and IBM Plex Mono counts and times.
 - [ ] Choose Classic Light and Classic Dark under You, Theme and restart after each change. Check the picker from sign-in and recovery too.
-- [x] ✅ Compare the default Dev APK browser policy with the generated file byte for byte.
-- [x] ✅ Open Moksha Settings during recovery and return with Back. The default Dev upgrade showed Android System WebView selected.
+- [ ] In each theme, check the outlined plus and Create label, the selected tab line on the bottom bar and side rail, rounded-square community pictures and round profile pictures.
+- [ ] Check vote colors and unread count contrast in each theme. At the largest text size, check that badges, counts and navigation labels stay legible.
+
+### Browser access and accessibility
+
+- [x] ✅ On an earlier Dev upgrade, Moksha Settings opened during recovery with Android System WebView selected. Back returned to recovery.
 - [ ] ⚠️ GeckoView sometimes reported an unreadable page on the phone. Check Reconnect, Open Reddit and Moksha Settings after a browser failure, then check the guest feed’s reload and website actions. Verify a silent startup or guest read offers recovery within eight seconds on both engines.
 - [ ] Use TalkBack during a network failure and a website visit. Verify that only the foreground controls can receive focus and that the hidden action page adds no duplicate retry button.
 - [ ] Confirm the first signed-in website visit, receipt recovery, sign-out and expiry still work with the second browser page deferred.
