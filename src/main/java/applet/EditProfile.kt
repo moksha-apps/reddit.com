@@ -40,7 +40,7 @@ class EditProfileScreen(private val person: Profile?) : Screen {
                 for ((text, value, mark) in listOf(Triple(name, "displayName", "display-name"), Triple(about, "about", "description"))) {
                     if (text == null || !changed(text, value)) continue
                     val ended = prefs.write(live, value, mark, text.trim())
-                    if (ended.outcome == Outcome.DONE) continue
+                    if (ended.outcome.stands) continue
                     val what = if (value == "about") "your description" else "your name"
                     trouble = if (ended.outcome == Outcome.UNSURE) "Reddit didn’t confirm $what. Check your profile before you save again." else ended.message.ifEmpty { "Reddit didn’t take $what. Nothing else was sent." }
                     return@go

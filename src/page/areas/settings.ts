@@ -52,16 +52,19 @@ export const settings: Area = {
       if (value === undefined) return ready(save, await need(() => within(open, "input[type=text], textarea"), signal));
       const wish = String(value).toLowerCase();
       const options = () => all<HTMLElement>(open, '[role="option"]');
-      const fits = await need(() => { const found = options().filter(one => words(one).toLowerCase().startsWith(wish)); return found.length ? found : null; }, signal);
+      const fitting = () => options().filter(one => words(one).toLowerCase().startsWith(wish));
+      const fits = await need(() => { const found = fitting(); return found.length ? found : null; }, signal);
       // Two answers that begin alike cannot be told apart, and one of them could let more people in.
-      if (fits.length > 1) throw new Unready("missing");
+      if (fits.length > 1) throw new Unready("unclear");
       const option = fits[0]!;
       const marked = () => options().filter(one => attr(one, "aria-selected") === "true");
-      const chosen = () => { const now = marked(); return now.length === 1 && now[0] === option; };
-      if (marked().length > 1) throw new Unready("unclear");
+      // The answer that stands now has to be known, and the wanted one has to be the only one with these words.
+      const sure = () => { const now = fitting(); return now.length === 1 && now[0] === option && marked().length === 1; };
+      const chosen = () => sure() && marked()[0] === option;
+      if (!sure()) throw new Unready("unclear");
       if (chosen()) return ready(null);
       // A question with Save keeps the choice until then. One with Done has saved it already.
-      if (!/save/i.test(words(save))) return { ...ready(option), holds: () => option.isConnected && words(option).toLowerCase().startsWith(wish) && marked().length < 2 && !chosen() };
+      if (!/save/i.test(words(save))) return { ...ready(option), holds: () => sure() && !chosen() };
       option.click();
       await need(chosen, signal);
       return { ...ready(save), holds: chosen };
@@ -87,7 +90,7 @@ export const settings: Area = {
       const fixed = Object.entries<any>(mine.preferencesState ?? {}).filter(([, one]) => one?.state === "DISABLED").map(([key]) => key);
       const rows: Row[] = [{ k: "values", id: which, values, fixed }];
       for (const one of nodes(found.identity?.blockedRedditorsInfo ?? found.blockedRedditorsInfo)) rows.push({ k: "person", id: one.id, name: String(one.displayName ?? one.name ?? "").replace(/^u\//, ""), icon: link(one.icon?.url), karma: 0 });
-      for (const one of nodes(mine.mutedSubreddits)) rows.push({ k: "community", id: one.id, name: String(one.prefixedName ?? one.name ?? "").replace(/^r\//, ""), icon: link(one.styles?.icon), text: "", weekly: 0, active: 0, joined: false, muted: true });
+      for (const one of nodes(mine.mutedSubreddits)) rows.push({ k: "community", id: one.id, name: String(one.prefixedName ?? one.name ?? "").replace(/^r\//, ""), icon: link(one.styles?.icon), text: "", weekly: 0, active: 0, joined: null, muted: true });
       for (const section of found.notificationSettingsLayoutByChannel?.sections ?? []) {
         const choices = (section.rows ?? []).filter((row: any) => row.messageType);
         if (choices.length) rows.push({ k: "heading", id: `heading:${section.id}`, title: section.title });

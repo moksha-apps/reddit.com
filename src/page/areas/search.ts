@@ -15,7 +15,7 @@ function found(node: Element): Row | null {
     const button = node.querySelector("shreddit-join-button");
     const [visitors = 0, posts = 0] = numbers(node);
     return { k: "community", id: attr(button, "subreddit-id") || words(node.querySelector('[data-testid="search-community-title"]')), name: attr(button, "name") || path(node.querySelector("a")).split("/")[2] || "",
-      icon: link(attr(node.querySelector("img"), "src")), text: words(node.querySelector('[data-testid="search-subreddit-desc-text"]')), weekly: visitors, active: posts, joined: has(button, "subscribed") };
+      icon: link(attr(node.querySelector("img"), "src")), text: words(node.querySelector('[data-testid="search-subreddit-desc-text"]')), weekly: visitors, active: posts, joined: has(button, "subscribed") || null };
   }
   if (kind === "search-author") {
     const name = path(node.querySelector("a")).split("/")[2] ?? "";

@@ -58,25 +58,27 @@ export const communities: Area = {
     async level(ask, signal) {
       const host = await header(ask, signal);
       const found = await choose(() => deep(deep(host, "shreddit-notification-frequency-control")?.shadowRoot ?? document.createElement("i"), "button"), LEVELS[String(ask.value)] ?? /^$/, signal);
-      return { target: found, answers: ["UpdateSubredditMuteAndNotificationLevelSettings"], names: String(ask.id) };
+      const said = words(found);
+      return { target: found, holds: () => found.isConnected && words(found) === said, answers: ["UpdateSubredditMuteAndNotificationLevelSettings"], names: String(ask.id) };
     },
     /** Puts a community or a person into a custom feed, or takes them out. */
     async folder(ask, signal) {
       const path = folder(ask.at);
       const host = await bring(FOLDERS + name(ask.id), signal);
       const row = await need(() => [...host.querySelectorAll("custom-feed-list-item")].find(one => attr(one, "label") === path), signal);
-      // Reddit's list never marks a person who is in a feed, and it can be a minute behind for a community. The button
-      // follows the mark, so taking something out sets it first.
-      if (!ask.value && !has(row, "added")) { row.setAttribute("added", ""); await wait(300); }
+      // Reddit's list never marks a person who is in a feed, and it can be a minute behind for a community. Without the
+      // mark nothing proves there is something to take out.
+      if (!ask.value && !has(row, "added")) throw new Unready("unclear");
       const target = await need(() => deep(row.shadowRoot ?? row, "custom-feed-add-button")?.shadowRoot?.querySelector<HTMLElement>("button"), signal, 12_000);
-      return { target: has(row, "added") === ask.value ? null : target, answers: [ask.value ? "CustomFeedAddSubreddits" : "CustomFeedRemoveSubreddits"], names: String(ask.id) };
+      return { target: has(row, "added") === ask.value ? null : target, holds: () => row.isConnected && has(row, "added") !== ask.value, answers: [ask.value ? "CustomFeedAddSubreddits" : "CustomFeedRemoveSubreddits"], names: String(ask.id) };
     },
     /** A new custom feed. A `value` of true keeps it from everybody else. */
     async makeFolder(ask, signal) {
       const host = await bring(`/svc/shreddit/custom-feed-create-modal?subredditIds=${name(ask.with ?? "")}`, signal);
       // Reddit moves the open question to the end of the page, out of the part that brought it.
       const made = host.querySelector("custom-feed-details-form");
-      const form = await need(() => (made?.isConnected ? made : [...document.querySelectorAll("custom-feed-details-form")].pop())?.shadowRoot, signal, 12_000);
+      const only = () => { const found = document.querySelectorAll("custom-feed-details-form"); return found.length === 1 ? found[0] : null; };
+      const form = await need(() => (made?.isConnected ? made : only())?.shadowRoot, signal, 12_000);
       const field = await need(() => deep<HTMLElement>(form, 'input[name="displayName"]'), signal);
       const secret = await need(() => deep<HTMLElement>(form, '[data-testid="private-toggle"]'), signal);
       if (told(secret, "aria-checked") !== !!ask.value) { secret.click(); await wait(200); }
@@ -214,7 +216,7 @@ export const communities: Area = {
           const title = (attr(button, "name") || words(node.querySelector("h4"))).replace(/^r\//, "");
           if (!id || !title || seen.has(id)) continue;
           seen.add(id);
-          rows.push({ k: "community", id, name: title, icon: link(attr(node.querySelector("img"), "src")), text: words(node.querySelector("p:not(:has(faceplate-number)), h6, [data-testid*=description]")), weekly: number(attr(node.querySelector("faceplate-number"), "number")), active: 0, joined: has(button, "subscribed") });
+          rows.push({ k: "community", id, name: title, icon: link(attr(node.querySelector("img"), "src")), text: words(node.querySelector("p:not(:has(faceplate-number)), h6, [data-testid*=description]")), weekly: number(attr(node.querySelector("faceplate-number"), "number")), active: 0, joined: has(button, "subscribed") || null });
         }
       }
       return { rows };

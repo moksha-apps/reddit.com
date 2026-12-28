@@ -81,7 +81,7 @@ data class About(override val id: String, val name: String, val title: String, v
 @Immutable data class Person(override val id: String, val name: String, val icon: String, val karma: Long, val role: String = "") : Row
 /** One page of a community's wiki. */
 @Immutable data class Leaf(override val id: String, val name: String, val page: String) : Row
-@Immutable data class Community(override val id: String, val name: String, val icon: String, val text: String, val weekly: Long, val joined: Boolean, val favorite: Boolean, val muted: Boolean, val members: Long = 0) : Row
+@Immutable data class Community(override val id: String, val name: String, val icon: String, val text: String, val weekly: Long, val joined: Boolean?, val favorite: Boolean, val muted: Boolean, val members: Long = 0) : Row
 @Immutable data class Custom(override val id: String, val name: String, val path: String, val icon: String, val count: Int, val added: Boolean) : Row
 @Immutable data class Topic(override val id: String, val name: String, val path: String) : Row
 @Immutable data class Heading(override val id: String, val title: String) : Row
@@ -154,7 +154,7 @@ fun row(o: JSONObject): Row? {
         "rule" -> Rule(id, s("title"), blocks(o.optJSONArray("body")))
         "person" -> Person(id, s("name"), s("icon"), n("karma"), s("role"))
         "leaf" -> Leaf(id, s("name"), s("page"))
-        "community" -> Community(id, s("name"), s("icon"), s("text"), n("weekly"), b("joined"), b("favorite"), b("muted"), n("members"))
+        "community" -> Community(id, s("name"), s("icon"), s("text"), n("weekly"), maybe("joined"), b("favorite"), b("muted"), n("members"))
         "custom" -> Custom(id, s("name"), s("path"), s("icon"), n("count").toInt(), b("added"))
         "topic" -> Topic(id, s("name"), s("path"))
         "heading" -> Heading(id, s("title"))

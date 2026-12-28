@@ -25,8 +25,14 @@ object Json : Codec<JSONObject> {
 /** The host takes 32,768 bytes for one command. This leaves room for what it is sent along with. */
 private const val SENT_MAX = 31_500
 
-/** [CHANGED] is a wish the reader took back before Reddit answered. */
-enum class Outcome { DONE, FAILED, UNSURE, CHANGED }
+/**
+ * [DONE] is a change this applet made, and only that can be undone. [SAME] means that nothing was pressed, because it
+ * already stood so. [CHANGED] is a wish the reader took back before Reddit answered.
+ */
+enum class Outcome { DONE, SAME, FAILED, UNSURE, CHANGED;
+    /** Reddit now has it as it was asked for. */
+    val stands get() = this == DONE || this == SAME
+}
 
 /** How a write ended. [message] is Reddit's own reason, and [result] is the id of what it made. */
 class Ended(val outcome: Outcome, val message: String = "", val result: String = "")
@@ -68,12 +74,12 @@ class Actions(private val session: Session, private val account: Account, privat
         busy(true)
         wish.job = scope.launch {
             var held = from
-            var result = Ended(Outcome.DONE)
+            var result = Ended(Outcome.SAME)
             try {
                 while (wish.to != held) {
                     @Suppress("UNCHECKED_CAST") val next = wish.to as T
                     result = press(next)
-                    if (result.outcome != Outcome.DONE) break
+                    if (!result.outcome.stands) break
                     held = next
                 }
             } finally {
@@ -121,7 +127,7 @@ class Actions(private val session: Session, private val account: Account, privat
                         try {
                             val ready = withTimeoutOrNull(patience) { watch.ready.await() } ?: return@withLock Ended(Outcome.FAILED)
                             when (ready.optString("phase")) {
-                                "already" -> return@withLock Ended(Outcome.DONE)
+                                "already" -> return@withLock Ended(Outcome.SAME)
                                 "ready" -> {
                                     val args = JSONObject().put("key", key)
                                     if (text != null) args.put("text", text)
@@ -311,10 +317,10 @@ class Actions(private val session: Session, private val account: Account, privat
     }
 
     /** What would exist twice when it is sent twice. Everything else ends the same however often it is sent. */
-    private companion object {
-        val ONCE = setOf("comment", "post", "message", "makeFolder")
+    companion object {
+        private val ONCE = setOf("comment", "post", "message", "makeFolder")
         const val UNREAD = "Reddit’s own control couldn’t be read, so nothing was changed."
-        const val EARLIER = "Reddit did not confirm the last one you sent here. Look for it before you send this."
+        private const val EARLIER = "Reddit did not confirm the last one you sent here. Look for it before you send this."
     }
 }
 

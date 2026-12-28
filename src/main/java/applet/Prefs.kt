@@ -63,7 +63,7 @@ class Prefs(val page: String) {
     /** Sends the text of one field. The answer says whether Reddit has it. */
     suspend fun write(live: Live, name: String, mark: String, text: String): Ended =
         live.actions.press("send", JSONObject().put("kind", "setting").put("id", mark).put("name", page).put("at", mark), text)
-            .also { if (it.outcome == Outcome.DONE) values[name] = text }
+            .also { if (it.outcome.stands) values[name] = text }
 
     /** A switch. With [turned] Reddit keeps the opposite of what the row says. */
     @Composable

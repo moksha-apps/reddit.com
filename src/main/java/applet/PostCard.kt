@@ -42,7 +42,7 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
     Box(Modifier.animateContentSize(Motion.grow())) {
         if (held.hidden) Row(Modifier.fillMaxWidth().background(colors.field).ruled().padding(start = 16.dp, end = 4.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
             Label("Post hidden", Modifier.weight(1f), 14, colors.text, FontWeight.Bold)
-            TextButton("Undo", size = 14) { live.marks.hide(post.id, false) }
+            TextButton(if (held.hideDone) "Undo" else "Show again", size = 14) { live.marks.hide(post.id, false) }
         } else Swipes(app, { swipe ->
             when (swipe) {
                 Swipe.UPVOTE -> app.vote(live, post.id, post.sub, 1, post.archived)

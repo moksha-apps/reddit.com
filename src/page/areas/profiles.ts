@@ -1,6 +1,6 @@
 import type { Area, Result, Row } from "../area.ts";
 import { bring, need, Unready } from "../controls.ts";
-import { attr, deep, link } from "../dom.ts";
+import { deep, has, link, wait } from "../dom.ts";
 import { json, Refused } from "../transport.ts";
 import { unblock } from "./settings.ts";
 import { plain } from "./communities.ts";
@@ -8,11 +8,14 @@ import { plain } from "./communities.ts";
 export const profiles: Area = {
   stages: {
     async follow({ name, id, value }, signal) {
-      const host = await bring(`/svc/shreddit/user-hover-card/${encodeURIComponent(String(name))}`, signal);
+      // The card leaves its mark out both when nobody is followed and when it does not know, so the account itself is asked.
+      const [host, about] = await Promise.all([bring(`/svc/shreddit/user-hover-card/${encodeURIComponent(String(name))}`, signal), json(`/user/${encodeURIComponent(String(name))}/about.json`, signal).catch(() => null)]);
       const control = await need(() => host.querySelector("follow-button"), signal, 3000).catch(() => { throw new Unready("missing"); });
-      const now = control.hasAttribute("is-followed") && attr(control, "is-followed") !== "false";
+      const now = about?.data?.subreddit?.user_is_subscriber;
+      if (typeof now !== "boolean" || about.data.id && `t2_${about.data.id}` !== id && about.data.subreddit.name !== id) throw new Unready("unclear");
+      if (now !== has(control, "is-followed")) { control.toggleAttribute("is-followed", now); await wait(150); }
       const target = await need(() => deep<HTMLElement>(control, `[slot="button-${now ? "unfollow" : "follow"}"] button`), signal);
-      return { target: now === value ? null : target, answers: ["UpdateProfileFollowState"], names: String(id) };
+      return { target: now === value ? null : target, holds: () => target.isConnected && has(control, "is-followed") === now, answers: ["UpdateProfileFollowState"], names: String(id) };
     },
     /** Reddit blocks at the first press here, so the applet asks before it prepares this. */
     async block({ name, id, value }, signal) {
@@ -67,7 +70,7 @@ export const profiles: Area = {
       const rows: Row[] = [];
       for (const one of Array.isArray(found?.data) ? found.data : []) {
         const called = String(one?.sr ?? one?.display_name ?? "");
-        if (/^\w{2,30}$/.test(called) && one.name) rows.push({ k: "community", id: String(one.name), name: called, icon: link(plain(one.community_icon) || plain(one.icon_img)), text: "", weekly: 0, members: Number(one.subscribers) || 0, joined: false, favorite: false, muted: false });
+        if (/^\w{2,30}$/.test(called) && one.name) rows.push({ k: "community", id: String(one.name), name: called, icon: link(plain(one.community_icon) || plain(one.icon_img)), text: "", weekly: 0, members: Number(one.subscribers) || 0, joined: null, favorite: false, muted: false });
       }
       return { rows: rows.slice(0, 20) };
     },
