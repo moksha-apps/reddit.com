@@ -401,8 +401,8 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         val lit = row.id in own || comment.isNotEmpty() && row.id.removePrefix("t1_") == comment.removePrefix("t1_")
         val start = if (flat) 16 else row.inset + if (row.depth > 0) 2 else 0
         Swipes(app, { swipe -> when (swipe) {
-            Swipe.UPVOTE -> live.marks.vote(row.id, sub, 1)
-            Swipe.DOWNVOTE -> live.marks.vote(row.id, sub, -1)
+            Swipe.UPVOTE -> app.vote(live, row.id, sub, 1, post?.archived == true)
+            Swipe.DOWNVOTE -> app.vote(live, row.id, sub, -1, post?.archived == true)
             Swipe.SAVE -> live.marks.save(row.id, sub)
             Swipe.REPLY -> reply()
             Swipe.OFF -> Unit
@@ -451,7 +451,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                                     Icon(Icons.Reply, colors.text, Modifier.padding(end = 6.dp), 17.dp)
                                     Label("Reply", size = 14, weight = FontWeight.Bold)
                                 }
-                                Votes(held, row.hidden, { live.marks.vote(row.id, sub, it) }, height = 36.dp)
+                                Votes(held, row.hidden, { app.vote(live, row.id, sub, it, post?.archived == true) }, height = 36.dp, shut = post?.archived == true)
                             }
                         }
                     }

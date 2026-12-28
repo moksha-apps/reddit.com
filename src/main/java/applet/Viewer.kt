@@ -178,7 +178,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
     /** Vote and read the comments without leaving the picture first. */
     @Composable
     private fun RowScope.Doings(app: App, live: Live, post: Post, words: Boolean) {
-        Votes(live.marks.of(post.id), post.hidden, { live.marks.vote(post.id, post.sub, it) })
+        Votes(live.marks.of(post.id), post.hidden, { app.vote(live, post.id, post.sub, it, post.archived) }, shut = post.archived)
         val source = remember { MutableInteractionSource() }
         Box(Modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Open comments") {
             app.leave()
