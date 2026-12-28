@@ -29,9 +29,9 @@ function shape(post: Element): number {
 }
 
 function media(post: Element, type: string): Record<string, unknown> | null {
-  const box = post.querySelector('[slot="post-media-container"]');
+  const box = attr(post, "slot") === "post-media-container" ? post : post.querySelector('[slot="post-media-container"]');
   const player = post.querySelector("shreddit-player, shreddit-player-2");
-  if (player && (type === "video" || type === "gif" || type === "multi_media" || type === "crosspost")) {
+  if (player && (type === "video" || type === "gif" || type === "multi_media")) {
     const list = films(player);
     const first = list[list.length - 1];
     let seconds = 0;
@@ -87,21 +87,25 @@ export function story(address: string): string {
   return url.href;
 }
 
+/** Whether an element is a whole post: what every post has is there, makes sense, and belongs to this very post. */
+const complete = (node: Element): boolean => node.localName === "shreddit-post" && /^t3_[a-z0-9]+$/.test(attr(node, "id")) &&
+  /\/comments\/([a-z0-9]+)(\/|$)/.exec(attr(node, "permalink"))?.[1] === attr(node, "id").slice(3) &&
+  !!attr(node, "post-title").trim() && (!!attr(node, "author").trim() || has(node, "is-author-deleted")) && time(attr(node, "created-timestamp")) > 0;
+
 /**
  * Whether a post carries a warning, or null when this element cannot tell. Reddit leaves the attribute out on ordinary posts,
- * so its absence means no only where the attributes that every whole post has are there.
+ * so its absence means no only on a whole post.
  */
-function warning(node: Element, name: "nsfw" | "spoiler"): boolean | null {
-  if (has(node, name)) return true;
-  return node.localName === "shreddit-post" && ["post-title", "permalink", "author", "created-timestamp"].every(one => node.hasAttribute(one)) ? false : null;
-}
+const warning = (node: Element, name: "nsfw" | "spoiler"): boolean | null => has(node, name) ? true : complete(node) ? false : null;
 
 /** A post from its `shreddit-post` element. A whole one also has its body, which a list leaves out. */
 export function post(node: Element, whole = false): Row | null {
   const id = attr(node, "id");
   if (!/^t3_[a-z0-9]+$/.test(id)) return null;
   const type = attr(node, "post-type");
-  const text = node.querySelector('[slot="text-body"]');
+  const crossed = type === "crosspost";
+  // What a crosspost shows belongs to the first post, whose own warnings decide whether it is covered.
+  const text = [...node.querySelectorAll('[slot="text-body"]')].find(one => !crossed || one.closest("shreddit-post") === node && !one.closest('[slot="post-media-container"]')) ?? null;
   const content = text?.querySelector('[id$="-post-rtjson-content"], .md') ?? text;
   const flair = node.querySelector("shreddit-post-flair");
   const menu = node.querySelector("shreddit-post-overflow-menu");
@@ -126,19 +130,20 @@ export function post(node: Element, whole = false): Row | null {
     suggested: has(menu, "is-recommended-post") ? attr(menu, "recommendation-source") : "",
     joined: has(node, "is-subscribed"), crosspostable: has(node, "is-crosspostable"),
     text: whole ? "" : excerpt(content), ...(body ? { body: body.body, cut: body.cut } : {}),
-    media: media(node, type), poll: poll(node),
-    cross: type === "crosspost" && inside ? cross(inside) : null,
+    media: crossed ? null : media(node, type), poll: crossed ? null : poll(node),
+    cross: crossed && inside ? cross(inside) : null,
   };
 }
 
 function cross(node: Element): Record<string, unknown> {
   const box = node.closest('[slot="post-media-container"]') ?? node;
+  const type = attr(node, "post-type") || (box.querySelector("shreddit-player, shreddit-player-2") ? "video" : "image");
   const address = link(attr(node, "href") || attr(node, "permalink"));
   const community = /\/(r|user)\/([^/]+)\//.exec(address);
   return {
     path: address ? new URL(address).pathname : "", sub: community ? `${community[1] === "r" ? "r" : "u"}/${community[2]}` : "",
     title: words(box.querySelector('h2, h3, [id*="title"], [data-testid*=title]')) || attr(node, "aria-label") || words(node).slice(0, 300),
-    media: picture(box.querySelector("img[srcset]")), text: excerpt(box.querySelector('[id$="-post-rtjson-content"], .md'), 200),
+    media: media(box, type), text: excerpt(box.querySelector('[id$="-post-rtjson-content"], .md'), 200),
     nsfw: warning(node, "nsfw"), spoiler: warning(node, "spoiler"),
   };
 }

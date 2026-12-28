@@ -273,7 +273,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
         snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 && (grouped || state.layoutInfo.totalItemsCount >= listing.rows.size) && listing.next.isNotEmpty() && !listing.loading }
             .distinctUntilChanged().collect { if (it) listing.more() }
     }
-    SideEffect { reels.films = { shown.filterIsInstance<Post>().filter { it.media is Video && !app.covers(live.marks.of(it.id)) } } }
+    SideEffect { reels.films = { shown.filterIsInstance<Post>().map { it.filled }.filter { it.media is Video && !app.covers(live, it) } } }
     reels.Watch(app, state)
     val density = LocalDensity.current
     val room by remember(state, density) { derivedStateOf { with(density) { state.layoutInfo.run { viewportSize.height - beforeContentPadding - afterContentPadding }.coerceAtLeast(0).toDp() } } }

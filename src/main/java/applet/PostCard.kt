@@ -29,16 +29,25 @@ val Corner = RoundedCornerShape(3.dp)
 fun App.covers(held: Held) =
     (!held.known || held.nsfw == true && appearance.blur || held.spoiler == true) && !bare.containsKey(held.id)
 
-/** Asks for the warnings of a post on screen that came without them. */
+/** Asks for the warnings of a post on screen that came without them, when it has [something] to cover. */
 @Composable
-fun Looks(live: Live, held: Held) = LaunchedEffect(held.id, held.known) { live.marks.look(held.id) }
+fun Looks(live: Live, held: Held, something: Boolean) { if (something && !held.known) LaunchedEffect(held.id) { live.marks.look(held.id) } }
+
+/** It has a title and nothing else, so there is nothing to cover. */
+val Post.bare get() = media == null && poll == null && cross == null && text.isEmpty() && body.isNullOrEmpty()
+
+/** The post with what it shows: a crosspost has no pictures of its own, only those of the first post. */
+val Post.filled get() = if (media == null && cross?.media != null) copy(media = cross.media) else this
+
+/** Whether the pictures of a post are out of sight, by its own warnings or by those of the post they come from. */
+fun App.covers(live: Live, post: Post) = covers(live.marks.of(post.id)) || post.cross?.let { covers(live.marks.of(it.id)) } == true
 
 /** A post in a list, in the shape the reader chose. [inside] is the community whose own page this is. */
 @Composable
 fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
     val held = live.marks.of(post.id)
     if (held.gone) return
-    Looks(live, held)
+    Looks(live, held, !post.bare)
     Box(Modifier.animateContentSize(Motion.grow())) {
         if (held.hidden) Row(Modifier.fillMaxWidth().background(colors.field).ruled().padding(start = 16.dp, end = 4.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
             Label("Post hidden", Modifier.weight(1f), 14, colors.text, FontWeight.Bold)
@@ -88,14 +97,14 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
             Flags(post, held, edge.padding(top = 8.dp))
             val covered = app.covers(held)
             if (post.media != null) MediaBox(app, post, held, edge.padding(top = 10.dp))
-            else if (covered) Cover(app, held, edge.padding(top = 10.dp)) { app.bare[post.id] = Unit }
+            else if (covered && !post.bare) Cover(app, held, edge.padding(top = 10.dp)) { app.bare[post.id] = Unit }
             else if (post.text.isNotEmpty()) Label(post.text, edge.padding(top = 6.dp), 15, colors.quiet, lines = 3, height = 23f)
             if (!covered) post.poll?.let { PollBox(app, live, post, it, edge) }
-            if (!covered) post.cross?.let { CrossBox(app, live, it, edge) }
+            if (!covered) post.cross?.let { CrossBox(app, live, post, it, edge) }
         } else {
             Row(edge.fillMaxWidth()) {
                 Label(post.title, Modifier.weight(1f), 16, ink, FontWeight.Bold, 3, height = 21f)
-                Thumb(app, post, held, Modifier.padding(start = 12.dp))
+                Thumb(app, live, post, Modifier.padding(start = 12.dp))
             }
             Flags(post, held, edge.padding(top = 8.dp))
         }
@@ -229,7 +238,7 @@ fun MediaBox(app: App, post: Post, held: Held, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val wide = constraints.maxWidth.coerceIn(320, 1080)
         when {
-            covered -> Cover(app, held) { app.bare[post.id] = Unit }
+            covered -> Cover(app, held) { app.bare[held.id] = Unit }
             app.appearance.asks && !requested -> {
                 Pill(if (media is Video) "Load video preview" else "Load preview", Modifier.padding(vertical = 6.dp), quiet = true) { requested = true }
             }
@@ -323,17 +332,24 @@ private fun LinkName(media: Preview, post: Post) = Row(Modifier.fillMaxWidth().h
 /** A post in a grid, as its picture alone. */
 @Composable
 fun PostTile(app: App, live: Live, post: Post, modifier: Modifier) {
-    val held = live.marks.of(post.id)
-    Looks(live, held)
+    val source = remember(post) { post.filled }
+    val covered = app.covers(live, post)
+    if (source.still.isNotEmpty()) Looks(live, post)
     Box(modifier.background(colors.field).clickable(role = Role.Button) { app.open(ThreadScreen(post.id, post.sub, start = post)) }.semantics { contentDescription = post.title }, Alignment.Center) {
-        val still = post.still
+        val still = source.still
         when {
-            still.isEmpty() -> Icon(if (post.media is Preview) Icons.Link else Icons.Photo, colors.quiet)
-            app.covers(held) -> Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture")
+            still.isEmpty() -> Icon(if (source.media is Preview) Icons.Link else Icons.Photo, colors.quiet)
+            covered -> Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture")
             else -> Picture(still, 480, Modifier.fillMaxSize(), label = "Preview")
         }
-        (post.media as? Video)?.takeIf { it.seconds > 0 }?.let { Note(clock(it.seconds), Modifier.align(Alignment.BottomEnd).padding(5.dp)) }
+        (source.media as? Video)?.takeIf { it.seconds > 0 }?.let { Note(clock(it.seconds), Modifier.align(Alignment.BottomEnd).padding(5.dp)) }
     }
+}
+
+@Composable
+private fun Looks(live: Live, post: Post) {
+    Looks(live, live.marks.of(post.id), true)
+    post.cross?.let { Looks(live, live.marks.of(it.id), true) }
 }
 
 /** The smallest picture that stands for the post. */
@@ -345,11 +361,13 @@ private val Post.still get() = when (val media = media) {
 }
 
 @Composable
-private fun Thumb(app: App, post: Post, held: Held, modifier: Modifier) {
+private fun Thumb(app: App, live: Live, shown: Post, modifier: Modifier) {
+    val post = remember(shown) { shown.filled }
     val media = post.media ?: return
     val place = modifier.size(84.dp, 64.dp)
     val still = post.still
-    if (still.isEmpty() || app.covers(held)) {
+    if (still.isNotEmpty()) Looks(live, post)
+    if (still.isEmpty() || app.covers(live, post)) {
         Box(place.background(colors.field, Corner), Alignment.Center) { Icon(if (still.isNotEmpty()) Icons.EyeOff else if (media is Preview) Icons.Link else Icons.Photo, colors.quiet) }
         return
     }
@@ -398,22 +416,27 @@ fun PollBox(app: App, live: Live, post: Post, first: Poll, modifier: Modifier = 
 }
 
 @Composable
-fun CrossBox(app: App, live: Live, cross: Cross, modifier: Modifier = Modifier) {
+fun CrossBox(app: App, live: Live, post: Post, cross: Cross, modifier: Modifier = Modifier) {
     val held = live.marks.of(cross.id)
-    Looks(live, held)
-    val covered = app.covers(held)
-    Row(modifier.padding(top = 8.dp).fillMaxWidth().clip(Corner).border(1.dp, colors.line, Corner).clickable(role = Role.Button, onClickLabel = "Open original post") { app.follow(cross.path) }.padding(12.dp)) {
+    val something = cross.media != null || cross.text.isNotEmpty()
+    val source = remember(post) { post.filled }
+    val film = cross.media is Video
+    Looks(live, held, something)
+    val covered = something && app.covers(held)
+    Column(modifier.padding(top = 8.dp).fillMaxWidth().clip(Corner).border(1.dp, colors.line, Corner).clickable(role = Role.Button, onClickLabel = "Open original post") { app.follow(cross.path) }.padding(12.dp)) { Row {
         Column(Modifier.weight(1f)) {
             Label("Crossposted from ${cross.sub}", size = 13, color = colors.quiet, lines = 1)
             Label(cross.title, Modifier.padding(top = 4.dp), 15, colors.text, FontWeight.Bold, 3)
-            if (covered) Label(if (held.known) held.named("") else "Not checked yet", Modifier.padding(top = 4.dp), 14, colors.quiet)
+            if (covered) { if (!film) Label(if (held.known) held.named("") else "Not checked yet", Modifier.padding(top = 4.dp), 14, colors.quiet) }
             else if (cross.text.isNotEmpty()) Label(cross.text, Modifier.padding(top = 4.dp), 14, colors.quiet, lines = 3)
         }
-        cross.still?.let {
+        source.still.takeIf { it.isNotEmpty() && !film }?.let {
             val place = Modifier.padding(start = 12.dp).size(72.dp)
             if (covered) Box(place.background(colors.field, Corner), Alignment.Center) { Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture") }
-            else Picture(it.small.ifEmpty { it.url }, 320, place, Corner)
+            else Picture(it, 320, place, Corner)
         }
+    }
+        if (film) MediaBox(app, source, held, Modifier.padding(top = 10.dp))
     }
 }
 

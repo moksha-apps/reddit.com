@@ -98,7 +98,7 @@ class CommunityScreen(val name: String) : Screen {
                     else -> Bare("No matching posts", "Try another flair or change your hidden words in Settings.", Art.STRATA)
                 },
                 include = if (!posts) null else ({ row -> row is Post && when (section) {
-                    Section.MEDIA -> row.media is Stills || row.media is Video
+                    Section.MEDIA -> (row.media ?: row.cross?.media).let { it is Stills || it is Video }
                     Section.HIGHLIGHTS -> row.pinned
                     else -> flair.isEmpty() || row.flair == flair
                 } }),

@@ -92,7 +92,6 @@ fun FoundCard(app: App, live: Live, row: Found) {
     val post = remember(row) { row.post }
     val held = live.marks.of(row.id)
     if (held.gone || held.hidden) return
-    Looks(live, held)
     val opened = row.id in live.data.openedIds
     val open = { app.open(ThreadScreen(row.id, row.sub)) }
     Column(Modifier.fillMaxWidth().background(colors.card).ruled().semantics { if (opened) stateDescription = "Opened before" }.clickable(role = Role.Button, onClickLabel = "Open post", onClick = open)) {
@@ -109,7 +108,7 @@ fun FoundCard(app: App, live: Live, row: Found) {
 /** The picture of a found post, unless it should stay covered. */
 @Composable
 private fun Shot(app: App, live: Live, row: Found, held: Held, modifier: Modifier, wide: Int = 320) = Box(modifier.background(colors.field), Alignment.Center) {
-    Looks(live, held)
+    Looks(live, held, true)
     if (app.covers(held)) Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture")
     else Picture(row.image, wide, Modifier.fillMaxSize(), label = "Preview")
 }
@@ -118,7 +117,7 @@ private fun Shot(app: App, live: Live, row: Found, held: Held, modifier: Modifie
 class Tiles(val items: List<applet.Row>, val columns: Int) : applet.Row { override val id = "tiles:" + items.first().id }
 
 /** Puts what has a picture into lines of [columns]. */
-fun tiles(rows: List<applet.Row>, columns: Int): List<applet.Row> = rows.filter { it is Found && it.image.isNotEmpty() || it is Post && it.media != null }.chunked(columns) { Tiles(it.toList(), columns) }
+fun tiles(rows: List<applet.Row>, columns: Int): List<applet.Row> = rows.filter { it is Found && it.image.isNotEmpty() || it is Post && (it.media ?: it.cross?.media) != null }.chunked(columns) { Tiles(it.toList(), columns) }
 
 @Composable
 fun TileRow(app: App, live: Live, row: Tiles, height: Dp, modifier: Modifier = Modifier) =

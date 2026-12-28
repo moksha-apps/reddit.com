@@ -104,7 +104,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                     val whole = async {
                         if (post?.body != null && !again) return@async true
                         val answer = live.reader.read("post", "id" to id)
-                        val found = answer.rows.firstOrNull() as? Post
+                        val found = answer.rows.firstOrNull { it.id == id } as? Post
                         if (found != null) { live.marks.take(listOf(found)); post = found; sub = found.sub } else if (post == null) { if (answer.good || answer.status == "gate") missing = true else failed = true }
                         found != null
                     }
@@ -334,14 +334,14 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             MediaBox(app, post, held, Modifier.padding(horizontal = 16.dp))
             val edited = held.edited
             if (covered) {
-                if (post.media == null) Cover(app, held, Modifier.padding(horizontal = 16.dp)) { app.bare[id] = Unit }
+                if (post.media == null && !post.bare) Cover(app, held, Modifier.padding(horizontal = 16.dp)) { app.bare[id] = Unit }
             }
             else if (edited != null) Prose(paragraphs(edited), Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), open = app::follow, show = app.lifting())
             else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = app::follow, show = app.lifting()) }
             else if (post.text.isNotEmpty()) Label(post.text, Modifier.padding(horizontal = 16.dp), 16, height = 23f)
             if (!covered && post.body != null && post.cut) Pill("Read the rest on Reddit", Modifier.padding(horizontal = 16.dp), quiet = true) { app.reveal(post.path, "Reddit") }
             if (!covered) post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
-            if (!covered) post.cross?.let { CrossBox(app, live, it, Modifier.padding(horizontal = 16.dp)) }
+            if (!covered) post.cross?.let { CrossBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
             if (post.ratio > 0) Label("${(post.ratio * 100).toInt()}% upvoted", Modifier.padding(start = 16.dp, top = 8.dp), 13, colors.quiet)
             PostBar(app, live, post) { if (!closed && !post.locked && !post.archived && post.comments == 0L) answer(app) else app.scope.launch { state.animateScrollToItem(if (comment.isEmpty()) 1 else 2) } }
         }

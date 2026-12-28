@@ -1,7 +1,7 @@
 package applet
 
 import androidx.compose.runtime.*
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.*
 import org.json.JSONObject
@@ -93,17 +93,27 @@ class Marks(private val app: App, private val live: Live) {
         }
     }
 
-    private val looked = HashSet<String>()
+    /** How often each post was asked for. */
+    private val looked = HashMap<String, Int>()
     private val looks = Semaphore(2)
     /**
-     * Asks Reddit for the warnings of a post that is on screen and came without them. Each is asked for once, two at a time,
-     * and at most [LOOKS] in all. A post without an answer stays covered until the reader shows or opens it.
+     * Asks Reddit for the warnings of a post that is on screen and came without them. Two are asked for at a time and [LOOKS] in
+     * all, and one that did not load is tried [TRIES] times. One that began goes on after its row scrolled away. A post
+     * without an answer stays covered until the reader shows or opens it.
      */
     suspend fun look(id: String) {
-        if (of(id).known || !POST.matches(id) || looked.size >= LOOKS || !looked.add(id)) return
-        try {
-            looks.withPermit { if (!of(id).known) take(live.reader.read("post", "id" to id).rows.filter { it.id == id }) }
-        } catch (gone: CancellationException) { looked -= id; throw gone }
+        fun open() = POST.matches(id) && !of(id).known && (looked[id] ?: 0) < TRIES && (id in looked || looked.size < LOOKS)
+        while (open()) {
+            looks.withPermit {
+                if (open()) live.scope.launch {
+                    looked[id] = (looked[id] ?: 0) + 1
+                    val answer = live.reader.read("post", "id" to id)
+                    take(answer.rows.filter { it.id == id })
+                    if (answer.good) looked[id] = TRIES
+                }.join()
+            }
+            if (open()) delay(AGAIN)
+        }
     }
 
     private fun ask(kind: String, id: String, value: Any, vararg more: Pair<String, Any>) =
@@ -158,8 +168,14 @@ class Marks(private val app: App, private val live: Live) {
         live.actions.wish("fewerPost ${post.id}", false, true, {}, {}, { live.actions.turn(ask("fewerPost", post.id, it, "sub" to post.subId, "source" to post.suggested)) },
             { if (it.stands) app.tell("Reddit was asked to show fewer posts like this") }) { ended, _ -> settle(ended, "change your suggestions") {} }
     }
-    fun adult(id: String) { val one = of(id); val to = one.nsfw != true; post(one, "adultPost", !to, to, "change this post", done = { if (it.stands) one.nsfw = to }) { one.nsfw = it } }
-    fun spoiler(id: String) { val one = of(id); val to = one.spoiler != true; post(one, "spoilerPost", !to, to, "change this post", done = { if (it.stands) one.spoiler = to }) { one.spoiler = it } }
+    fun adult(id: String) = of(id).let { one -> warn(one, "adultPost", one.nsfw) { one.nsfw = it } }
+    fun spoiler(id: String) = of(id).let { one -> warn(one, "spoilerPost", one.spoiler) { one.spoiler = it } }
+
+    /** Puts a warning on a post at once, but takes one off only when Reddit confirmed it, so the cover stays until then. */
+    private fun warn(one: Held, kind: String, now: Boolean?, set: (Boolean?) -> Unit) {
+        val to = now != true
+        post(one, kind, !to, to, "change this post", done = { if (it.stands) set(to) }) { if (it) set(true) else if (to) set(now) }
+    }
 
     fun replies(id: String, sub: String, aloud: Boolean = true) {
         val one = of(id)
@@ -258,7 +274,7 @@ class Marks(private val app: App, private val live: Live) {
         live.actions.go {
             try {
                 val ended = live.actions.turn(ask("votePoll", post.id, option.id))
-                val now = (live.reader.read("post", "id" to post.id).rows.firstOrNull() as? Post)?.poll?.takeIf { it.options.none { left -> left.id.isNotEmpty() } }
+                val now = (live.reader.read("post", "id" to post.id).rows.firstOrNull { it.id == post.id } as? Post)?.poll?.takeIf { it.options.none { left -> left.id.isNotEmpty() } }
                 if (now != null) one.poll = now
                 // The counts stay unknown until Reddit tells them.
                 else if (ended.outcome == Outcome.DONE) one.poll = poll.copy(options = poll.options.map { it.copy(id = "", chosen = it.id == option.id, votes = -1) })
@@ -303,6 +319,8 @@ class Marks(private val app: App, private val live: Live) {
 
     private companion object {
         const val LOOKS = 100
+        const val TRIES = 2
+        const val AGAIN = 5_000L
         val POST = Regex("t3_[a-z0-9]+")
     }
 }

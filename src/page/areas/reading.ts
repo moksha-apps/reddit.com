@@ -170,10 +170,11 @@ function pages(page: typeof publicHtml): Record<string, Read> {
     },
 
     async post({ id }, signal): Promise<Result> {
+      if (!POST.test(String(id))) return { rows: [], status: "unavailable" };
       const root = await page(`/svc/shreddit/partial-feed-post/${id}?pvc=CommentsPage`, signal);
-      const node = root.querySelector("shreddit-post");
+      const node = root.querySelector(`shreddit-post[id="${id}"]`);
       const row = node && post(node, true);
-      return { rows: row ? [row] : [] };
+      return row || !root.querySelector("shreddit-post") ? { rows: row ? [row] : [] } : { rows: [], status: "unavailable" };
     },
 
     async thread({ at }, signal, early): Promise<Result> {
