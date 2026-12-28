@@ -418,7 +418,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
                 val idle = busy.isEmpty()
                 Row(Modifier.clip(CircleShape).background(colors.field).clickable(idle, role = Role.Button) { choosing = true }.heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(live.mine.communities.find { it.name.equals(sub, true) }?.icon.orEmpty(), 24.dp, Modifier.padding(end = 8.dp), sub)
+                    Avatar(live.mine.communities.find { it.name.equals(sub, true) }?.icon.orEmpty(), 24.dp, Modifier.padding(end = 8.dp), sub, square = true)
                     Label(place, size = 15, weight = FontWeight.Bold)
                     Icon(Icons.Down, colors.quiet, Modifier.padding(start = 6.dp), 16.dp)
                 }

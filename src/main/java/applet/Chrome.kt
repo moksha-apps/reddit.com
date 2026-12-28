@@ -13,8 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -56,31 +54,32 @@ class Bars : NestedScrollConnection {
 @Composable
 fun BottomBar(app: App, live: Live?, modifier: Modifier, rail: Boolean = false) {
     val edge = colors.line
-    val place = @Composable { tab: Tab, box: Modifier ->
+    val mark = colors.accent
+    val place = @Composable { tab: Tab, box: Modifier, top: Boolean ->
         val chosen = app.visits.tab == tab
         val count = if (tab == Tab.INBOX) live?.inbox?.count ?: 0 else 0
+        val tint = if (chosen) colors.accent else colors.quiet
         Column(box.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { app.choose(tab) }.clearAndSetSemantics {
             selected = chosen; role = Role.Tab; contentDescription = tab.label + if (count > 0) ", $count unread" else ""; onClick { app.choose(tab); true }
+        }.drawBehind {
+            // A wine line marks the open tab: along the top in the bottom bar, down the near edge on the side rail.
+            if (chosen) { val t = 2.5.dp.toPx(); if (top) drawRect(mark, size = size.copy(height = t)) else drawRect(mark, size = size.copy(width = t)) }
         }, Arrangement.Center, Alignment.CenterHorizontally) {
             Box(contentAlignment = Alignment.Center) {
-                if (tab.make == null) {
-                    val gold = Brush.verticalGradient(0f to Color(0xFFF7D98C), .48f to Color(0xFFE8BA5C), 1f to Color(0xFFD29A3C))
-                    Box(Modifier.size(width = 44.dp, height = 30.dp).clip(RoundedCornerShape(3.dp)).background(gold)
-                        .border(1.dp, Color(0xFFC99636), RoundedCornerShape(3.dp)), Alignment.Center) { Icon(tab.line, Color(0xFF2A1406), size = 20.dp) }
-                } else Icon(if (chosen) tab.fill else tab.line, if (chosen) colors.accent else colors.quiet)
+                Icon(if (chosen) tab.fill else tab.line, tint)
                 if (count > 0) Box(Modifier.offset(11.dp, (-8).dp).defaultMinSize(16.dp, 16.dp).background(colors.danger, CircleShape).padding(horizontal = 4.dp), Alignment.Center) {
-                    Label(if (count > 99) "99+" else count.toString(), size = 11, color = Color.White, weight = FontWeight.Bold, lines = 1)
+                    Label(if (count > 99) "99+" else count.toString(), size = 11, color = colors.onDanger, weight = FontWeight.Bold, lines = 1)
                 }
             }
-            if (tab.make != null) Label(tab.label, Modifier.padding(top = 2.dp), 11, if (chosen) colors.text else colors.quiet, if (chosen) FontWeight.Bold else FontWeight.Medium, 1, height = 14f)
+            Label(tab.label, Modifier.padding(top = 2.dp), 11, tint, if (chosen) FontWeight.Bold else FontWeight.Medium, 1, height = 14f)
         }
     }
     if (rail) Column(modifier.fillMaxHeight().background(colors.page).drawBehind { drawRect(edge, Offset(size.width - 1f, 0f), size.copy(width = 1f)) }
         .systemBarsPadding().width(80.dp).selectableGroup(), Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-        for (tab in Tab.entries) place(tab, Modifier.fillMaxWidth().height(60.dp))
+        for (tab in Tab.entries) place(tab, Modifier.fillMaxWidth().height(60.dp), false)
     } else Row(modifier.fillMaxWidth().background(colors.page).drawBehind { drawRect(edge, size = size.copy(height = 1f)) }
         .navigationBarsPadding().height(BarHeight).selectableGroup()) {
-        for (tab in Tab.entries) place(tab, Modifier.weight(1f).fillMaxHeight())
+        for (tab in Tab.entries) place(tab, Modifier.weight(1f).fillMaxHeight(), true)
     }
 }
 
@@ -98,11 +97,12 @@ fun Crown(app: App, title: String, close: Boolean = false, end: @Composable RowS
         end()
     }
 
-/** A round picture of a person or a community. Without one it shows the first letter of [name]. */
+/** A picture of a person or a community: round for people, a rounded square for communities. Without one it shows the first letter of [name]. */
 @Composable
-fun Avatar(url: String, size: Dp, modifier: Modifier = Modifier, name: String = "") {
-    if (url.isNotEmpty()) Picture(url, with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }, modifier.size(size), CircleShape)
-    else Box(modifier.size(size).background(colors.field, CircleShape).clearAndSetSemantics { }, Alignment.Center) {
+fun Avatar(url: String, size: Dp, modifier: Modifier = Modifier, name: String = "", square: Boolean = false) {
+    val shape = if (square) RoundedCornerShape((size.value * .22f).dp) else CircleShape
+    if (url.isNotEmpty()) Picture(url, with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }, modifier.size(size), shape)
+    else Box(modifier.size(size).background(colors.field, shape).clearAndSetSemantics { }, Alignment.Center) {
         Label(name.removePrefix("r/").removePrefix("u/").take(1).uppercase(), size = (size.value * .5f).toInt().coerceAtLeast(8), color = colors.strong, weight = FontWeight.Bold, lines = 1)
     }
 }

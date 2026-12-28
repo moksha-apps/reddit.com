@@ -79,7 +79,7 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
         val who = if (post.gone) "[deleted]" else "u/${post.author}"
         val open = { if (home) { if (!post.gone) app.open(ProfileScreen(post.author)) } else app.open(CommunityScreen(post.sub)) }
         Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClickLabel = if (home) "Open profile" else "Open community", onClick = open), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(post.icon, if (detail) 32.dp else 24.dp, Modifier.padding(end = 8.dp), if (home) post.author else post.sub)
+            Avatar(post.icon, if (detail) 32.dp else 24.dp, Modifier.padding(end = 8.dp), if (home) post.author else post.sub, square = !home)
             if (detail) Column {
                 Label(if (home) who else post.subName, size = 14, color = colors.text, weight = FontWeight.SemiBold, lines = 1)
                 Label((if (home) "" else "$who · ") + ago(post.at), if (post.gone || home) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Open profile") { app.open(ProfileScreen(post.author)) }, 13, colors.quiet, lines = 1)

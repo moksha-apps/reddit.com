@@ -73,7 +73,7 @@ fun SaidCard(app: App, live: Live, row: Said) {
     if (held.gone) return
     Column(Modifier.padding(bottom = 1.dp).fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.follow(row.path) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(row.icon, 20.dp, Modifier.padding(end = 6.dp), row.sub)
+            Avatar(row.icon, 20.dp, Modifier.padding(end = 6.dp), row.sub, square = true)
             Label(listOf(row.sub.let { if (it.isEmpty() || it.startsWith("r/") || it.startsWith("u/")) it else "r/$it" }, ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
         }
         Label(row.title, Modifier.padding(top = 6.dp), 15, colors.quiet, FontWeight.Medium, 2)
@@ -93,7 +93,7 @@ fun FoundCard(app: App, row: Found) =
     Row(Modifier.padding(bottom = 1.dp).fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.follow(row.path) }.padding(16.dp)) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(row.icon, 20.dp, Modifier.padding(end = 6.dp), row.subName)
+                Avatar(row.icon, 20.dp, Modifier.padding(end = 6.dp), row.subName, square = true)
                 Label("${row.subName} · ${ago(row.at)}", size = 13, color = colors.quiet, lines = 1)
             }
             Label(row.title, Modifier.padding(vertical = 6.dp), 16, if (app.seen.containsKey(row.id)) colors.quiet else colors.text, FontWeight.SemiBold, 3, height = 22f)
@@ -114,7 +114,7 @@ fun FoundCard(app: App, row: Found) =
 fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false) {
     val tie = live.marks.community(row.name)
     Row(Modifier.fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.open(CommunityScreen(row.name)) }.heightIn(min = 60.dp).padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(row.icon, 36.dp, Modifier.padding(end = 12.dp), row.name)
+        Avatar(row.icon, 36.dp, Modifier.padding(end = 12.dp), row.name, square = true)
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Label("r/${row.name}", size = 16, weight = FontWeight.SemiBold, lines = 1)
             if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), size = 13, color = colors.quiet, lines = 1)

@@ -95,7 +95,7 @@ class CommunityScreen(val name: String) : Screen {
         Column(Modifier.fillMaxWidth().background(colors.card)) {
             if (about != null && about.banner.isNotEmpty()) Picture(about.banner, with(LocalDensity.current) { 720.dp.roundToPx() }, Modifier.fillMaxWidth().height(96.dp))
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(about?.icon.orEmpty(), 52.dp, Modifier.padding(end = 12.dp), name)
+                Avatar(about?.icon.orEmpty(), 52.dp, Modifier.padding(end = 12.dp), name, square = true)
                 Column(Modifier.weight(1f)) {
                     Label(about?.name?.let { "r/$it" } ?: "r/$name", Modifier.semantics { heading() }, 20, colors.text, FontWeight.Bold, 1)
                     if (about != null) Label("${short(about.members)} members" + (if (about.nsfw) " · NSFW" else "") + if (about.type != "public") " · ${about.type}" else "", size = 13, color = colors.quiet, lines = 1)
