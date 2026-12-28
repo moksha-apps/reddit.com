@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 
 /** How each kind of row looks in a list. */
 @Composable
@@ -52,7 +53,7 @@ fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
 }
 
 @Composable
-fun Head(text: String) = Label(text, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp).semantics { heading() }, 17, colors.strong, FontWeight.Bold)
+fun Head(text: String) = Label(text.uppercase(), Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 10.dp).semantics { heading() }, 11, colors.danger, FontWeight.Medium, mono = true, spacing = 0.08.em)
 
 /** A plain line with a picture or a drawing in front. */
 @Composable
@@ -134,7 +135,7 @@ private fun NoticeRow(app: App, row: Notice) =
         Column(Modifier.weight(1f)) {
             Label(row.title, size = 15, weight = if (row.fresh) FontWeight.Bold else FontWeight.Medium, lines = 3)
             if (row.text.isNotEmpty()) Label(row.text, Modifier.padding(top = 2.dp), 14, colors.quiet, lines = 3)
-            Label(ago(row.at), Modifier.padding(top = 4.dp), 13, colors.quiet)
+            Label(ago(row.at), Modifier.padding(top = 4.dp), 13, if (row.fresh) colors.danger else colors.quiet, if (row.fresh) FontWeight.Medium else FontWeight.Normal, mono = true)
         }
     }
 

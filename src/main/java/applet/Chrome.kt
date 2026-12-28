@@ -13,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -61,19 +63,22 @@ fun BottomBar(app: App, live: Live?, modifier: Modifier, rail: Boolean = false) 
             selected = chosen; role = Role.Tab; contentDescription = tab.label + if (count > 0) ", $count unread" else ""; onClick { app.choose(tab); true }
         }, Arrangement.Center, Alignment.CenterHorizontally) {
             Box(contentAlignment = Alignment.Center) {
-                if (tab.make == null) Box(Modifier.size(width = 44.dp, height = 30.dp).background(colors.strong, RoundedCornerShape(12.dp)), Alignment.Center) { Icon(tab.line, colors.onStrong, size = 20.dp) }
-                else Icon(if (chosen) tab.fill else tab.line, if (chosen) colors.accent else colors.quiet)
-                if (count > 0) Box(Modifier.offset(11.dp, (-8).dp).defaultMinSize(16.dp, 16.dp).background(colors.chip, CircleShape).padding(horizontal = 4.dp), Alignment.Center) {
-                    Label(if (count > 99) "99+" else count.toString(), size = 11, color = colors.onChip, weight = FontWeight.Bold, lines = 1)
+                if (tab.make == null) {
+                    val gold = Brush.verticalGradient(0f to Color(0xFFF7D98C), .48f to Color(0xFFE8BA5C), 1f to Color(0xFFD29A3C))
+                    Box(Modifier.size(width = 44.dp, height = 30.dp).clip(RoundedCornerShape(3.dp)).background(gold)
+                        .border(1.dp, Color(0xFFC99636), RoundedCornerShape(3.dp)), Alignment.Center) { Icon(tab.line, Color(0xFF2A1406), size = 20.dp) }
+                } else Icon(if (chosen) tab.fill else tab.line, if (chosen) colors.accent else colors.quiet)
+                if (count > 0) Box(Modifier.offset(11.dp, (-8).dp).defaultMinSize(16.dp, 16.dp).background(colors.danger, CircleShape).padding(horizontal = 4.dp), Alignment.Center) {
+                    Label(if (count > 99) "99+" else count.toString(), size = 11, color = Color.White, weight = FontWeight.Bold, lines = 1)
                 }
             }
             if (tab.make != null) Label(tab.label, Modifier.padding(top = 2.dp), 11, if (chosen) colors.text else colors.quiet, if (chosen) FontWeight.Bold else FontWeight.Medium, 1, height = 14f)
         }
     }
-    if (rail) Column(modifier.fillMaxHeight().background(colors.card).drawBehind { drawRect(edge, Offset(size.width - 1f, 0f), size.copy(width = 1f)) }
+    if (rail) Column(modifier.fillMaxHeight().background(colors.page).drawBehind { drawRect(edge, Offset(size.width - 1f, 0f), size.copy(width = 1f)) }
         .systemBarsPadding().width(80.dp).selectableGroup(), Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
         for (tab in Tab.entries) place(tab, Modifier.fillMaxWidth().height(60.dp))
-    } else Row(modifier.fillMaxWidth().background(colors.card).drawBehind { drawRect(edge, size = size.copy(height = 1f)) }
+    } else Row(modifier.fillMaxWidth().background(colors.page).drawBehind { drawRect(edge, size = size.copy(height = 1f)) }
         .navigationBarsPadding().height(BarHeight).selectableGroup()) {
         for (tab in Tab.entries) place(tab, Modifier.weight(1f).fillMaxHeight())
     }
@@ -82,14 +87,14 @@ fun BottomBar(app: App, live: Live?, modifier: Modifier, rail: Boolean = false) 
 /** A page's own bar, with Back. */
 @Composable
 fun TopBar(app: App, title: String, close: Boolean = false, end: @Composable RowScope.() -> Unit = {}) =
-    Box(Modifier.fillMaxWidth().background(colors.card).statusBarsPadding()) { Crown(app, title, close, end) }
+    Box(Modifier.fillMaxWidth().background(colors.page).statusBarsPadding()) { Crown(app, title, close, end) }
 
 /** The row of a page's bar on its own, for a bar that slides away. */
 @Composable
 fun Crown(app: App, title: String, close: Boolean = false, end: @Composable RowScope.() -> Unit = {}) =
     Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Tap(if (close) Icons.Close else Icons.Back, if (close) "Close" else "Back") { app.back() }
-        Label(title, Modifier.padding(start = 8.dp).weight(1f).semantics { heading() }, 19, colors.strong, FontWeight.Bold, 1)
+        Label(title, Modifier.padding(start = 8.dp).weight(1f).semantics { heading() }, 20, colors.text, FontWeight.Bold, 1)
         end()
     }
 
@@ -97,8 +102,8 @@ fun Crown(app: App, title: String, close: Boolean = false, end: @Composable RowS
 @Composable
 fun Avatar(url: String, size: Dp, modifier: Modifier = Modifier, name: String = "") {
     if (url.isNotEmpty()) Picture(url, with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }, modifier.size(size), CircleShape)
-    else Box(modifier.size(size).background(colors.chip, CircleShape).clearAndSetSemantics { }, Alignment.Center) {
-        Label(name.removePrefix("r/").removePrefix("u/").take(1).uppercase(), size = (size.value * .5f).toInt().coerceAtLeast(8), color = colors.onChip, weight = FontWeight.Bold, lines = 1)
+    else Box(modifier.size(size).background(colors.field, CircleShape).clearAndSetSemantics { }, Alignment.Center) {
+        Label(name.removePrefix("r/").removePrefix("u/").take(1).uppercase(), size = (size.value * .5f).toInt().coerceAtLeast(8), color = colors.strong, weight = FontWeight.Bold, lines = 1)
     }
 }
 

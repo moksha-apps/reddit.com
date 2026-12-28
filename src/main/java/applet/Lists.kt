@@ -237,7 +237,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
 private fun Recovery(app: App, detail: String, action: String, retry: () -> Unit, waiting: Boolean = false) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp)) {
         Label(if (waiting) "Waiting for Reddit" else "Couldn’t load this page",
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite }, 20, colors.strong)
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite }, 20, colors.text)
         Label(detail, Modifier.padding(vertical = 8.dp), 15, colors.quiet)
         Pill(action, height = 44.dp, action = retry)
         Pill("Open Reddit", quiet = true) { app.reveal(app.visits.top.address.ifEmpty { "/" }, "Reddit") }

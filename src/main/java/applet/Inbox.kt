@@ -43,7 +43,7 @@ class InboxScreen : Screen {
         LaunchedEffect(live.inbox.count) { live.inbox.opened() }
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Label("Inbox", Modifier.weight(1f).semantics { heading() }, 20, colors.strong, FontWeight.Bold)
+                Label("Inbox", Modifier.weight(1f).semantics { heading() }, 20, colors.text, FontWeight.Bold)
                 Tap(Icons.Edit, "Write a message", tint = colors.quiet) { app.open(MessageScreen()) }
                 Tap(Icons.Dots, "More options", tint = colors.quiet) {
                     app.show {

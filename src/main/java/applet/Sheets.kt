@@ -38,10 +38,13 @@ fun SheetHost(app: App) {
             .semantics { contentDescription = "Close"; onClick { app.hide(); true } })
         Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().navigationBarsPadding().imePadding().padding(8.dp).widthIn(max = 560.dp).fillMaxWidth()
             .onSizeChanged { height = it.height.coerceAtLeast(1) }.graphicsLayer { translationY = (1f - open.value * (1f - app.lean.value * .15f)) * (size.height + 60.dp.toPx()) }
-            .clip(RoundedCornerShape(28.dp)).background(colors.card).pointerInput(Unit) { detectTapGestures { } }
+            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(colors.page).pointerInput(Unit) { detectTapGestures { } }
             .draggable(rememberDraggableState { delta -> scope.launch { open.snapTo((open.value - delta / height).coerceIn(0f, 1f)) } }, Orientation.Vertical,
                 onDragStopped = { speed -> if (speed > 900f || open.value < .7f) app.hide() else open.animateTo(1f, Motion.quick()) })
-            .semantics { paneTitle = "Options" }.verticalScroll(rememberScrollState()).padding(vertical = 16.dp), content = content)
+            .semantics { paneTitle = "Options" }.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp, bottom = 6.dp).size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(50)).background(colors.line))
+            content()
+        }
     }
 }
 
@@ -59,9 +62,9 @@ fun AskHost(app: App) {
     Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .6f * open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
         .systemBarsPadding().padding(24.dp), Alignment.Center) {
         Column(Modifier.widthIn(max = 315.dp).graphicsLayer { alpha = open.value; scaleX = .94f + .06f * open.value; scaleY = scaleX }
-            .clip(RoundedCornerShape(32.dp)).background(colors.card).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = question.title }) {
+            .clip(RoundedCornerShape(12.dp)).background(colors.page).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = question.title }) {
             Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 24.dp)) {
-                Label(question.title, Modifier.semantics { heading() }, 19, colors.strong, FontWeight.Bold)
+                Label(question.title, Modifier.semantics { heading() }, 19, colors.text, FontWeight.Bold)
                 Label(question.text, Modifier.padding(top = 12.dp), 15, colors.quiet)
             }
             Row(Modifier.align(Alignment.End).padding(12.dp)) {
@@ -86,7 +89,7 @@ fun SheetRow(label: String, glyph: Glyph? = null, tint: Color = colors.text, act
     }
 
 @Composable
-fun SheetTitle(text: String, modifier: Modifier = Modifier) = Label(text, modifier.padding(horizontal = 24.dp, vertical = 10.dp).semantics { heading() }, 20, colors.strong, FontWeight.Bold)
+fun SheetTitle(text: String, modifier: Modifier = Modifier) = Label(text, modifier.padding(horizontal = 24.dp, vertical = 10.dp).semantics { heading() }, 20, colors.text, FontWeight.Bold)
 
 @Composable
 fun LookSheet(app: App) {

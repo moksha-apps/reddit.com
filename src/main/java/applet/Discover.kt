@@ -170,7 +170,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
         if (past.isNotEmpty()) {
             item("recent") {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Label("Recent searches", Modifier.weight(1f).semantics { heading() }, 17, colors.strong, FontWeight.Bold)
+                    Label("Recent searches", Modifier.weight(1f).semantics { heading() }, 17, colors.text, FontWeight.Bold)
                     Pill("Clear", quiet = true) { live.recents.wipe() }
                 }
             }

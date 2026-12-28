@@ -68,7 +68,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL) : Screen {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(person?.icon.orEmpty(), 72.dp, Modifier.padding(end = 16.dp), name)
                 Column(Modifier.weight(1f)) {
-                    Label(person?.title?.ifEmpty { person.name } ?: name, Modifier.semantics { heading() }, 22, colors.strong, FontWeight.Bold, 2)
+                    Label(person?.title?.ifEmpty { person.name } ?: name, Modifier.semantics { heading() }, 22, colors.text, FontWeight.Bold, 2)
                     Label("u/${person?.name ?: name}" + if (person?.admin == true) " · Reddit staff" else "", size = 14, color = colors.quiet, lines = 1)
                 }
             }
@@ -139,7 +139,7 @@ class MeScreen : Screen {
         Row(Modifier.fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.open(ProfileScreen(self.name)) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(live.mine.picture, 56.dp, Modifier.padding(end = 14.dp), self.name)
             Column(Modifier.weight(1f)) {
-                Label("u/${self.name}", Modifier.semantics { heading() }, 20, colors.strong, FontWeight.Bold, 1)
+                Label("u/${self.name}", Modifier.semantics { heading() }, 20, colors.text, FontWeight.Bold, 1)
                 Label("See your profile", size = 14, color = colors.quiet)
             }
             Icon(Icons.Right, colors.quiet, size = 18.dp)

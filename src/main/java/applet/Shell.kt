@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 
 /** Everything on screen: the open pages, the bars and what floats over them. */
 @Composable
@@ -117,7 +118,7 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = 24.dp, end = 24.dp, top = 60.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Label("MOKSHA  ·  REDDIT.COM", size = 13, color = colors.quiet, weight = FontWeight.Medium)
+            Label("MOKSHA  ·  REDDIT.COM", size = 11, color = colors.quiet, weight = FontWeight.Medium, mono = true, spacing = 0.08.em)
             Label("Reddit", Modifier.semantics { heading() }, 32, colors.strong, FontWeight.Bold)
             Label(detail, Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 16, colors.text, height = 23f)

@@ -80,12 +80,14 @@ private class PressNode(private val source: InteractionSource) : Modifier.Node()
 
 @Composable
 fun Label(text: String, modifier: Modifier = Modifier, size: Int = 16, color: Color = colors.text, weight: FontWeight = FontWeight.Normal,
-          lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.3f) =
-    BasicText(text, modifier, maxLines = lines, overflow = TextOverflow.Ellipsis, style = style(size, color, weight, align, height))
+          lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.3f, mono: Boolean = false, spacing: TextUnit = TextUnit.Unspecified) =
+    BasicText(text, modifier, maxLines = lines, overflow = TextOverflow.Ellipsis, style = style(size, color, weight, align, height, mono, spacing))
 
 @Composable
-fun style(size: Int, color: Color, weight: FontWeight = FontWeight.Normal, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.3f) =
-    remember(size, color, weight, align, height) { TextStyle(color, size.sp, weight, lineHeight = height.sp, textAlign = align) }
+fun style(size: Int, color: Color, weight: FontWeight = FontWeight.Normal, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.3f, mono: Boolean = false, spacing: TextUnit = TextUnit.Unspecified) =
+    remember(size, color, weight, align, height, mono, spacing) {
+        TextStyle(color, size.sp, weight, fontFamily = if (mono) Mono else Sans, letterSpacing = spacing, lineHeight = height.sp, textAlign = align)
+    }
 
 @Composable
 fun Divider(modifier: Modifier = Modifier) {
@@ -114,7 +116,7 @@ fun Pill(text: String, modifier: Modifier = Modifier, quiet: Boolean = false, fi
 @Composable
 fun Blank(title: String, detail: String = "", modifier: Modifier = Modifier, action: String = "", run: () -> Unit = {}) =
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-        Label(title, size = 22, color = colors.strong, weight = FontWeight.Bold, height = 28f)
+        Label(title, size = 22, color = colors.text, weight = FontWeight.Bold, height = 28f)
         if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 8.dp), 15, colors.quiet)
         if (action.isNotEmpty()) Pill(action, Modifier.padding(top = 16.dp), height = 44.dp, action = run)
     }
@@ -200,8 +202,9 @@ fun <T> Tabs(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifier = 
 @Composable
 fun Chip(text: String, modifier: Modifier = Modifier, glyph: Glyph? = null, on: Boolean = false, more: Boolean = false, action: () -> Unit) =
     Box(modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = action), Alignment.Center) {
-        val ink = if (on) colors.onChip else colors.text
-        Row(Modifier.clip(RoundedCornerShape(50)).background(if (on) colors.chip else colors.field).heightIn(min = 34.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        val ink = if (on) colors.onStrong else colors.text
+        val shape = if (colors === MokshaLight) RoundedCornerShape(3.dp) else RoundedCornerShape(50)
+        Row(Modifier.clip(shape).background(if (on) colors.strong else colors.field).heightIn(min = 34.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             glyph?.let { Icon(it, ink, Modifier.padding(end = 6.dp), 16.dp) }
             Label(text, size = 14, color = ink, weight = FontWeight.SemiBold, lines = 1)
             if (more) Icon(Icons.Down, ink, Modifier.padding(start = 4.dp), 14.dp)
@@ -212,10 +215,10 @@ fun Chip(text: String, modifier: Modifier = Modifier, glyph: Glyph? = null, on: 
 @Composable
 fun Count(value: Long, color: Color, touched: Boolean, modifier: Modifier = Modifier, size: Int = 14) {
     val text = short(value)
-    if (!touched) Label(text, modifier, size, color, FontWeight.SemiBold, 1)
+    if (!touched) Label(text, modifier, size, color, FontWeight.SemiBold, 1, mono = true)
     else AnimatedContent(text, modifier, transitionSpec = {
         (slideInVertically(Motion.quick()) { it } + fadeIn(Motion.quick())) togetherWith (slideOutVertically(Motion.quick()) { -it } + fadeOut(Motion.quick()))
-    }, label = "count") { Label(it, size = size, color = color, weight = FontWeight.SemiBold, lines = 1) }
+    }, label = "count") { Label(it, size = size, color = color, weight = FontWeight.SemiBold, lines = 1, mono = true) }
 }
 
 /** A box to write in. A [plain] one has no ground of its own, for a page that is all text. */
@@ -249,10 +252,12 @@ fun Toggle(title: String, detail: String = "", on: Boolean, enabled: Boolean = t
             Label(title, size = 16, weight = FontWeight.Medium)
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet)
         }
-        val (off, ground, knob) = Triple(colors.quiet, colors.accent, colors.card)
+        val (off, ground, edge) = Triple(colors.field, colors.accent, colors.line)
         Spacer(Modifier.size(width = 46.dp, height = 28.dp).drawBehind {
-            drawRoundRect(lerp(off.copy(alpha = .5f), ground, at), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
-            drawCircle(knob, 11.dp.toPx(), Offset(14.dp.toPx() + at * 18.dp.toPx(), size.height / 2))
+            val round = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+            drawRoundRect(lerp(off, ground, at), cornerRadius = round)
+            if (at < 1f) drawRoundRect(edge, cornerRadius = round, style = Stroke(1.5.dp.toPx()), alpha = 1f - at)
+            drawCircle(Color.White, 10.dp.toPx(), Offset(14.dp.toPx() + at * 18.dp.toPx(), size.height / 2))
         })
     }
 }

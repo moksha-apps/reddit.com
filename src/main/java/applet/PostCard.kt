@@ -17,7 +17,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
-private val Corner = RoundedCornerShape(12.dp)
+private val Corner = RoundedCornerShape(3.dp)
 
 fun App.covers(post: Post, held: Held) =
     (held.nsfw && appearance.blur || held.spoiler) && !bare.containsKey(post.id)
@@ -121,13 +121,14 @@ fun Badge(text: String, glyph: Glyph? = null, ink: Color = colors.text) =
 @Composable
 fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier = Modifier) {
     val (up, down) = (held.vote == 1) to (held.vote == -1)
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        VoteTap(if (up) Icons.VoteUpFill else Icons.VoteUp, "Upvote", up, if (up) colors.accent else colors.quiet) { vote(1) }
-        val ink = if (up) colors.accent else if (down) colors.link else colors.text
+    val shape = if (colors === MokshaLight) RoundedCornerShape(3.dp) else RoundedCornerShape(50)
+    Row(modifier.clip(shape).background(colors.field), verticalAlignment = Alignment.CenterVertically) {
+        VoteTap(if (up) Icons.VoteUpFill else Icons.VoteUp, "Upvote", up, if (up) colors.up else colors.quiet) { vote(1) }
+        val ink = if (up) colors.up else if (down) colors.down else colors.text
         Box(Modifier.clearAndSetSemantics { contentDescription = if (hidden) "Score hidden" else counted(held.score, "point") }) {
             if (hidden) Label("Vote", size = 14, color = ink, weight = FontWeight.SemiBold) else Count(held.score, ink, held.touched)
         }
-        VoteTap(if (down) Icons.VoteDownFill else Icons.VoteDown, "Downvote", down, if (down) colors.link else colors.quiet) { vote(-1) }
+        VoteTap(if (down) Icons.VoteDownFill else Icons.VoteDown, "Downvote", down, if (down) colors.down else colors.quiet) { vote(-1) }
     }
 }
 
@@ -146,7 +147,7 @@ fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, rep
         Row(Modifier.padding(start = 4.dp).height(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Open comments") { reply?.invoke() ?: app.open(ThreadScreen(post.id, post.sub, start = post)) }.padding(horizontal = 10.dp)
             .semantics(true) { contentDescription = counted(post.comments, "comment") }, verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Comment, colors.quiet)
-            Label(short(post.comments), Modifier.padding(start = 6.dp).clearAndSetSemantics { }, 14, colors.text, FontWeight.SemiBold, 1)
+            Label(short(post.comments), Modifier.padding(start = 6.dp).clearAndSetSemantics { }, 14, colors.text, FontWeight.SemiBold, 1, mono = true)
         }
         Spacer(Modifier.weight(1f))
         if (held.waiting > 0) Spacer(Modifier.size(6.dp).background(colors.quiet, CircleShape).semantics { contentDescription = "Waiting for Reddit" })

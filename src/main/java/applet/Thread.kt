@@ -228,7 +228,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             }
             Bar(app)
         }
-        Column(Modifier.background(colors.card)) {
+        Column(Modifier.background(colors.page)) {
             TopBar(app, post?.subName.orEmpty()) {
                 Tap(Icons.Search, "Search comments") {
                     search = !search
@@ -351,8 +351,8 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(top = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(if (gone) "" else row.avatar, 24.dp, Modifier.padding(end = 8.dp).clip(CircleShape).clickable(enabled = !gone, onClickLabel = "Open profile") { app.open(ProfileScreen(row.author)) }, if (gone) "" else row.author)
                         Label(if (gone) "[deleted]" else row.author, Modifier.weight(1f, false), 13, if (row.author == live.account.self?.name) colors.accent else colors.text, FontWeight.SemiBold, 1)
-                        if (row.op) Mini("OP", colors.accent, colors.onAccent)
-                        if (row.mod) Mini("Mod", colors.chip, colors.onChip)
+                        if (row.op) Mini("OP", colors.down, colors.page)
+                        if (row.mod) Mini("Mod", colors.strong, colors.onStrong)
                         if (row.admin) Mini("Admin", colors.danger, colors.page)
                         if (row.pinned) Icon(Icons.Pin, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Pinned")
                         if (row.locked) Icon(Icons.Lock, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Locked")
@@ -394,7 +394,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         Label(text, Modifier.padding(start = 6.dp).background(fill, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp), 11, ink, FontWeight.Bold, 1)
 
     @Composable
-    private fun Bar(app: App) = Column(Modifier.fillMaxWidth().background(colors.card)) {
+    private fun Bar(app: App) = Column(Modifier.fillMaxWidth().background(colors.page)) {
         Divider()
         val post = post
         val shut = when { post == null -> ""; post.locked -> "Comments are locked"; post.archived -> "This post is archived"; else -> null }

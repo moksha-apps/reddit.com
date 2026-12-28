@@ -31,12 +31,12 @@ fun topInset(rows: Dp = BarHeight): Dp = WindowInsets.statusBars.asPaddingValues
 @Composable
 fun Framed(app: App, bar: @Composable ColumnScope.() -> Unit, content: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
     content()
-    Column(Modifier.fillMaxWidth().graphicsLayer { translationY = -app.bars.level * size.height }.background(colors.card)) {
+    Column(Modifier.fillMaxWidth().graphicsLayer { translationY = -app.bars.level * size.height }.background(colors.page)) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
         bar()
         Divider()
     }
-    Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(colors.card))
+    Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(colors.page))
 }
 
 /** A row in a sheet where one of several is chosen. */
@@ -81,7 +81,7 @@ class HomeScreen : Screen {
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Menu, "Communities and feeds") { app.show { Feeds(app, live) } }
-                Label("Home", Modifier.weight(1f).semantics { heading() }, 20, colors.strong, FontWeight.Bold)
+                Label("Home", Modifier.weight(1f).semantics { heading() }, 22, colors.text, FontWeight.Bold)
                 Tap(Icons.Search, "Search Reddit") { app.open(SearchScreen("")) }
                 Tap(Icons.Person, "You") { app.choose(Tab.ME) }
             }
