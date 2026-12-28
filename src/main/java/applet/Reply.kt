@@ -27,6 +27,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
     override fun Draw(app: App, live: Live) {
         val field = remember { FocusRequester() }
         LaunchedEffect(Unit) {
+            live.drafts.ready()
             if (script.text.isEmpty()) script.text = live.drafts[key].orEmpty()
             // Reddit's own form is opened while the reader writes, so sending does not wait for it.
             live.scope.launch { live.desk.open(path) }

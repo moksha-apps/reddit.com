@@ -73,12 +73,15 @@ class Desk(private val session: Session, private val account: Account, private v
            private val actionPage: Deferred<Boolean>) {
     /** The address the page was last sent to and stands ready at. */
     private var at = ""
+    /** Whose files the open form has, from the moment they are given to it. Nobody else may send that form. */
+    var filler by mutableStateOf<Any?>(null)
+        private set
 
-    /** Opens [path] and proves there that it is still the same person. */
-    suspend fun open(path: String, again: Boolean = false): Boolean {
+    /** Opens [path] and proves there that it is still the same person. A form that has files is kept only for [by], who gave them. */
+    suspend fun open(path: String, again: Boolean = false, by: Any? = null): Boolean {
         if (!actionPage.await()) return false
-        if (path == at && !again && proven()) return true
-        at = ""
+        if (path == at && !again && (filler == null || filler === by) && proven()) return true
+        left()
         return try {
             // The page that is still open can prove the account too, until the new one takes its place.
             val old = visit(session, "mark", 400) { true }
@@ -93,7 +96,9 @@ class Desk(private val session: Session, private val account: Account, private v
         val owner = if (proof != 0L) session.accountScope(MAIN) else null
         owner != null && session.verifyAccount(ACTION) && session.accountScope(ACTION) == owner && proof == account.proof.value
     } catch (_: ClientFailure) { false }
-    fun left() { at = "" }
+    fun fill(by: Any) { filler = by }
+    /** The page is not used again as it stands. */
+    fun left() { at = ""; filler = null }
     fun again() { if (at.isNotEmpty()) scope.launch { withTimeoutOrNull(12_000) { while (!proven()) delay(150) } } }
 }
 
@@ -101,7 +106,7 @@ class Desk(private val session: Session, private val account: Account, private v
 class App(val context: Activity, val appearance: Appearance, val scope: CoroutineScope) {
     val profiles = Profiles(context)
     val images = Images(context.applicationContext, scope)
-    val visits = Visits(scope)
+    val visits = Visits(scope) { it.close(this) }
     val bars = Bars()
     val playback = Playback(context.applicationContext, scope, images::bytes)
     var live by mutableStateOf<Live?>(null)
@@ -223,7 +228,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** Leaves the page, whatever is open inside it. */
     fun leave(): Boolean {
         val moved = visits.pop()
-        if (moved) { bars.show(); visits.leaving?.close(this) }
+        if (moved) bars.show()
         else if (visits.tab != Tab.HOME) { bars.show(); visits.select(Tab.HOME); return true }
         return moved
     }
@@ -357,9 +362,9 @@ enum class Tab(val label: String, val line: Glyph, val fill: Glyph, val make: ((
     ME("You", Icons.Person, Icons.PersonFill, { MeScreen() })
 }
 
-/** Each tab's own pages. The page under the top one stays composed, so Back has nothing to build. */
+/** Each tab's own pages. The page under the top one stays composed, so Back has nothing to build. A page that is taken away is told through [close]. */
 @Stable
-class Visits(private val scope: CoroutineScope) {
+class Visits(private val scope: CoroutineScope, private val close: (Screen) -> Unit) {
     var tab by mutableStateOf(Tab.HOME)
         private set
     private val stacks = Tab.entries.associateWith { tab -> mutableStateListOf<Screen>().apply { tab.make?.let { add(it()) } } }
@@ -389,7 +394,7 @@ class Visits(private val scope: CoroutineScope) {
         peeking = false
         leaving = null
         stack.add(screen)
-        if (stack.size > 2) stack.removeAt(stack.lastIndex - 1)
+        if (stack.size > 2) close(stack.removeAt(stack.lastIndex - 1))
         scope.launch { cover.snapTo(1f) }
     }
 
@@ -397,7 +402,7 @@ class Visits(private val scope: CoroutineScope) {
         if (stack.size < 2) return false
         motion?.cancel()
         peeking = false
-        leaving = stack.removeAt(stack.lastIndex)
+        leaving = stack.removeAt(stack.lastIndex).also(close)
         motion = scope.launch {
             cover.animateTo(0f, if (leaving?.rises == true) Motion.fall() else Motion.pageAway())
             leaving = null
@@ -422,7 +427,7 @@ class Visits(private val scope: CoroutineScope) {
     }
 
     fun reset() {
-        while (stack.size > 2) stack.removeAt(1)
+        while (stack.size > 2) close(stack.removeAt(1))
         pop()
     }
 
@@ -445,6 +450,6 @@ class Visits(private val scope: CoroutineScope) {
     fun clear() {
         leaving = null
         tab = Tab.HOME
-        for ((tab, stack) in stacks) { stack.clear(); tab.make?.let { stack.add(it()) } }
+        for ((tab, stack) in stacks) { stack.forEach(close); stack.clear(); tab.make?.let { stack.add(it()) } }
     }
 }

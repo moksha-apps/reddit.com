@@ -63,8 +63,6 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private var trouble by mutableStateOf("")
     private var refusal by mutableStateOf("")
     private var unsure by mutableStateOf(false)
-    /** Reddit's form already has the pictures, so they are not given to it twice. */
-    private var given = false
     private var selectionKind: Kind? = null
 
     private val titleLimit get() = rules?.head?.optInt("titleLimit")?.takeIf { it > 0 } ?: 300
@@ -94,8 +92,9 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         LaunchedEffect(Unit) {
             live.mine.start()
             if (!restored) {
-                restored = true
+                live.drafts.ready()
                 live.drafts[key]?.let { restore(it) }
+                restored = true
             }
             snapshotFlow { if (busy.isEmpty() && !live.account.covered) kept() else null }.collect { value ->
                 if (value == null) return@collect
@@ -209,7 +208,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                     Label(unassigned, Modifier.padding(top = 6.dp), 14, colors.quiet)
                     Row { TextButton("Copy captions", Modifier.offset(x = (-12).dp), size = 14) { app.copy(unassigned, "Captions") }; TextButton("Remove", enabled = idle, size = 14) { unassigned = "" } }
                 }
-                ShotGrid(shots, idle, idle && !given, if (shots.size < most && !given) ({ pick(app, live) }) else null, { drop(live, it) }) { app.open(CaptionScreen(it, shots.indexOf(it) + 1, shots.size)) }
+                ShotGrid(shots, idle, idle && !given(live), if (shots.size < most && !given(live)) ({ pick(app, live) }) else null, { drop(live, it) }) { app.open(CaptionScreen(it, shots.indexOf(it) + 1, shots.size)) }
                 Label("${shots.size} of $most." + if (shots.isEmpty()) "" else " Hold to reorder, tap to add a caption.", Modifier.padding(top = 10.dp, bottom = 14.dp), 14, colors.quiet)
             }
             Kind.VIDEO -> Column(Modifier.padding(bottom = 14.dp)) {
@@ -293,9 +292,14 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private suspend fun free(live: Live, shot: Shot) { try { live.session.release(shot.file) } catch (_: ClientFailure) { } catch (_: FileFailure) { } }
     private fun clear(live: Live) { selectionKind = null; val old = shots.toList(); shots.clear(); live.scope.launch { old.forEach { free(live, it) } } }
 
+    /** Reddit's form already has the pictures, or may have some of them, so they are not given to it twice. */
+    private fun given(live: Live) = live.desk.filler === this
+    /** Throws away the form that has these pictures. Nothing else could take them out of it. */
+    private fun discard(live: Live) { if (given(live)) live.desk.left() }
+
     private fun drop(live: Live, shot: Shot) {
         // Reddit's form cannot give back a single file, so what it has is thrown away with it.
-        if (given) { shots -= shot; keepNotes(); clear(live); given = false; live.desk.left(); if (kind == Kind.PHOTO) say("Pick the pictures again.") }
+        if (given(live)) { shots -= shot; keepNotes(); clear(live); discard(live); if (kind == Kind.PHOTO) say("Pick the pictures again.") }
         else shots -= shot
         live.scope.launch { free(live, shot) }
     }
@@ -304,14 +308,14 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
 
     /** Pictures and a video go into different fields of Reddit's form, so changing between them starts over. */
     private fun turn(live: Live, next: Kind) {
-        if (shots.isNotEmpty() && next != selectionKind && (next == Kind.PHOTO || next == Kind.VIDEO)) { keepNotes(); clear(live); given = false; live.desk.left() }
+        if (shots.isNotEmpty() && next != selectionKind && (next == Kind.PHOTO || next == Kind.VIDEO)) { keepNotes(); clear(live); discard(live) }
         kind = next
         say("")
     }
 
     private fun go(live: Live, to: String) {
         if (!to.equals(sub, true)) {
-            rules = null; savedFlair = null; flair = null; given = false
+            rules = null; savedFlair = null; flair = null; discard(live)
             say("")
             if (shots.isNotEmpty()) { keepNotes(); clear(live); say("Pick the pictures again for ${if (to.startsWith("u_")) "your profile" else "r/$to"}.") }
         }
@@ -325,7 +329,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         say("")
         live.scope.launch {
             try {
-                if (!live.desk.open("$form?type=IMAGE")) return@launch say("Couldn’t open Reddit’s form. Try again.")
+                if (!live.desk.open("$form?type=IMAGE", by = this@ComposeScreen)) return@launch say("Couldn’t open Reddit’s form. Try again.")
                 val picked = live.session.pickFiles(listOf(if (kind == Kind.VIDEO) "video/*" else "image/*"), most > 1)
                 val room = if (app.visits.top === this@ComposeScreen) (most - shots.size).coerceAtLeast(0) else 0
                 picked.drop(room).forEach { free(live, Shot(it)) }
@@ -352,16 +356,16 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
             try {
                 val words = listOf(body.text.trim(), if (kind == Kind.PHOTO) notes() else "").filter { it.isNotEmpty() }.joinToString("\n\n")
                 val open = if (cross != null) "$form?source_id=${cross.id}&composer_entry=crosspost_post_action_bar" else if (files) "$form?type=IMAGE" else "$form?type=${kind.word}" + if (kind == Kind.LINK) "&url=${encoded(link.trim())}" else ""
-                val opened = live.desk.open(open, again = !files)
+                val opened = live.desk.open(open, again = !files, by = this@ComposeScreen)
                 if (stopped) return@go
                 if (!opened) return@go failed(app, "Couldn’t open Reddit’s form. Nothing was posted.")
                 val ask = JSONObject().put("kind", "post").put("place", form).put("title", title.trim()).put("body", words.isNotEmpty())
                 if (files) {
-                    if (!given) {
+                    if (!given(live)) {
                         busy = if (kind == Kind.VIDEO) "Uploading video…" else "Uploading ${counted(shots.size.toLong(), "picture")}…"
+                        live.desk.fill(this@ComposeScreen)
                         val done = live.actions.attach(shots.map { it.file.handle }, kind == Kind.VIDEO)
                         if (done != Outcome.DONE) { keepNotes(); clear(live); live.desk.left(); return@go failed(app, if (kind == Kind.VIDEO) "Reddit didn’t take the video. Pick it again." else "Reddit didn’t take the pictures. Pick them again.") }
-                        given = true
                     }
                     ask.put("files", shots.size)
                 }
@@ -423,7 +427,9 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     fun empty(live: Live) {
         title = cross?.title.orEmpty(); body.text = ""; link = ""; unassigned = ""; flair = null; savedFlair = null
         options.clear(); options.addAll(listOf("", ""))
+        kind = Kind.TEXT; adult = false; spoiler = false; affiliate = false; replies = true; days = 3
         clear(live)
+        discard(live)
         say("")
     }
 
@@ -442,5 +448,5 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         return true
     }
 
-    override fun close(app: App) { app.live?.let { live -> clear(live); if (given) live.desk.left() } }
+    override fun close(app: App) { app.live?.let { live -> stopped = true; clear(live); discard(live) } }
 }

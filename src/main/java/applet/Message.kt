@@ -30,6 +30,7 @@ class MessageScreen(private val to: String = "", title: String = "", private val
     override fun Draw(app: App, live: Live) {
         LaunchedEffect(Unit) {
             var unreadable = false
+            live.drafts.ready()
             if (text.isEmpty()) live.drafts[key]?.let { saved ->
                 val old = runCatching { JSONObject(saved) }.getOrNull()
                 if (old == null) {

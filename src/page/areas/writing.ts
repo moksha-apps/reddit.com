@@ -50,10 +50,10 @@ const made = (reply: string): string => /"id"\s*:\s*"(t3_[a-z0-9]+)"/.exec(reply
 const MEDIA = "r-post-media-input";
 const FILES = "data-mk-files";
 
-/** How many of the added files Reddit has taken. */
+/** How many of the added files Reddit has taken, or -1 when it cannot be told. */
 function uploaded(): number {
   const value = (deep(document, MEDIA) as (HTMLElement & { value?: unknown }) | null)?.value;
-  try { return typeof value === "string" && value ? [JSON.parse(value)].flat().length : 0; } catch { return 0; }
+  try { return typeof value === "string" && value ? [JSON.parse(value)].flat().length : 0; } catch { return -1; }
 }
 
 /**
@@ -66,6 +66,8 @@ export const attach: Command<{ files: string[]; video?: boolean; target: string;
   const field = [`post-composer-toolbar-button-${args.video ? "video" : "image"}`, MEDIA]
     .map(name => deep(document, name)?.shadowRoot?.querySelector('input[type="file"]')).find(Boolean);
   if (!field) throw new Error("The form takes no files");
+  // Files from anything else would be posted along with these.
+  if (uploaded() !== 0) throw new Error("The form has files already");
   field.setAttribute(FILES, "");
   return {
     steps: [{ op: "attachFiles", target: { css: `[${FILES}]`, pierce: true }, files: args.files, via: "input", timeoutMs: 12_000 }],
@@ -108,6 +110,7 @@ export const writing: Area = {
       // A long video takes a while, so this waits far longer than for a control.
       const files = Number(ask.files ?? 0);
       if (files) await need(() => uploaded() >= files, signal, 180_000);
+      if (uploaded() !== files) throw new Unready("missing");
       const chosen = document.querySelector<HTMLInputElement>('r-post-composer-form > input[name="type"]');
       if (files && chosen?.value === "TEXT") throw new Unready("missing");
       const { flair = "", adult = false, spoiler = false } = ask as { flair?: string; adult?: boolean; spoiler?: boolean };
@@ -120,7 +123,7 @@ export const writing: Area = {
         return button && (field || !button.disabled) ? button : null;
       }, signal);
       await named();
-      return { target, field, answers: ["CreatePost"], names: "", holds: () => here() && title.value === ask.title && (!files || uploaded() >= files), result: made };
+      return { target, field, answers: ["CreatePost"], names: "", holds: () => here() && title.value === ask.title && uploaded() === files, result: made };
     },
 
     /** A message to a person or to the moderators of a community, on Reddit's own form. Its address names who it is for. */

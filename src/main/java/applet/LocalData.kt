@@ -2,6 +2,7 @@ package applet
 
 import android.content.SharedPreferences
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,6 +15,8 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
             else -> null
         }
     private var changes by mutableIntStateOf(0)
+    /** Waits until this can be read. A covered page would take a draft for missing, and then store that. */
+    suspend fun ready() { snapshotFlow { prefix != null }.first { it } }
 
     fun read(key: String): String? {
         changes
