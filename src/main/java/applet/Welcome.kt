@@ -67,14 +67,14 @@ fun WelcomeArt(modifier: Modifier = Modifier) {
 
 /** The stateless face of the welcome screen: the banner, the wordmark overline, the two-line title and the body line. */
 @Composable
-fun WelcomeFace(body: String, artHeight: Dp, modifier: Modifier = Modifier) =
+fun WelcomeFace(title: String, body: String, artHeight: Dp, modifier: Modifier = Modifier) =
     Column(modifier) {
         WelcomeArt(Modifier.fillMaxWidth().height(artHeight))
         Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Label("MOKSHA  ·  REDDIT.COM", size = 11, color = colors.danger, weight = FontWeight.Medium, mono = true, spacing = 0.08.em)
             Column(Modifier.semantics(mergeDescendants = true) { heading() }) {
                 Label("Reddit,", size = 32, color = colors.text, weight = FontWeight.Bold, height = 38f)
-                Label("Look around first", size = 32, color = colors.strong, weight = FontWeight.Bold, height = 38f)
+                Label(title, size = 32, color = colors.strong, weight = FontWeight.Bold, height = 38f)
             }
             Label(body, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, 16, colors.text, height = 23f)
         }

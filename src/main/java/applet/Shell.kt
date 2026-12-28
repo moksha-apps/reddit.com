@@ -124,6 +124,7 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
         app.profiles.lapsed -> "Reddit signed this account out. Sign in again to see your feeds, drafts and inbox."
         else -> "Read Popular and explore communities, or sign in for your own feed."
     }
+    val title = if (attempt == null) "Look around first" else if (attempt.made) "Add an account" else "Sign in again"
     // Signing in and browsing live in a bar pinned to the foot, so they never need a scroll to reach.
     val signs = live != null && !hidden
     val footer = signs || attempt != null
@@ -132,7 +133,7 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
         Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 520.dp).fillMaxSize()) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    WelcomeFace(detail, artHeight, Modifier.fillMaxWidth())
+                    WelcomeFace(title, detail, artHeight, Modifier.fillMaxWidth())
                     Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (app.ended || slow) Pill("Restart browser", wide = true, action = restart)
