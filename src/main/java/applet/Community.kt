@@ -25,6 +25,7 @@ class CommunityScreen(val name: String) : Screen {
     private var section by mutableStateOf(Section.POSTS)
     private var flair by mutableStateOf("")
     private var about by mutableStateOf<About?>(null)
+    private var checkedGuest = false
     /** Why Reddit does not open it: 403 for a private one and 404 for one that is not there. */
     private var gate by mutableStateOf<Pair<String, String>?>(null)
     private var sort by mutableStateOf(Sort.BEST)
@@ -51,11 +52,18 @@ class CommunityScreen(val name: String) : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        LaunchedEffect(app.returns, app.away) { if (!app.away && about == null) read(live) }
+        val guest = live.account.phase == Phase.GUEST
+        LaunchedEffect(app.returns, app.away) {
+            if (!app.away && about == null && !(guest && checkedGuest)) {
+                if (guest) checkedGuest = true
+                read(live)
+            }
+        }
         val (listing, state) = held(live)
         val flairs by remember(listing) { derivedStateOf { listing.rows.filterIsInstance<Post>().map { it.flair }.filter { it.isNotEmpty() }.distinct() } }
         Framed(app, {
             Crown(app, "r/${about?.name ?: name}") {
+                if (guest) Tap(Icons.Globe, "Open r/$name on Reddit") { app.reveal(address, "r/$name") }
                 Tap(Icons.Search, "Search in r/$name", tint = colors.quiet) { app.open(SearchScreen("", name)) }
                 about?.let { found -> Tap(Icons.Dots, "More options", tint = colors.quiet) { app.show { Menu(app, live, found) } } }
             }
@@ -67,7 +75,7 @@ class CommunityScreen(val name: String) : Screen {
                     live.scope.launch { read(live); if (gate == null) listing.refresh() }
                 }
             }
-            else Rows(app, live, listing, state, topInset(), empty = "No posts here" to "Nobody has posted in this community yet.", inside = name, viewKey = key, include = { row ->
+            else Rows(app, live, listing, state, topInset(), empty = "No posts to show" to if (guest) "Open r/$name on Reddit to check access." else "Try another sort or filter.", inside = name, viewKey = key, include = { row ->
                 row is Post && (flair.isEmpty() || row.flair == flair) && when (section) {
                     Section.POSTS -> true
                     Section.MEDIA -> row.media is Stills || row.media is Video

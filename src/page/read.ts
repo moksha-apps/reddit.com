@@ -5,6 +5,7 @@ import { Refused } from "./transport.ts";
 import { publicShell, viewer } from "./identity.ts";
 import { isPopular, popular, POPULAR } from "./popular.ts";
 import { publicPages } from "./areas/reading.ts";
+import { publicSearch } from "./areas/search.ts";
 import { areas } from "./areas/index.ts";
 
 const reads = new Map<string, Read>();
@@ -68,13 +69,29 @@ export function guest(key: string, signal: AbortSignal, feed: FeedHandle) {
       return publish(feed, { rows: [], status: "unavailable" }, true, "", kind);
   }
   if (kind === "me") return run(key, signal, feed, () => "identity");
-  const person = viewer(document);
-  if (person === null) return run(key, signal, feed, () => viewer(document) === null ? "guest" : null);
-  if (person === undefined && publicShell(document) && Object.hasOwn(publicPages, kind)) {
-    const current = () => viewer(document) === null || publicShell(document) ? "public" : null;
-    return run(key, signal, feed, current, publicPages[kind]);
+  const doc = document;
+  const person = viewer(doc);
+  const pathname = location.pathname;
+  const current = () => document === doc && location.pathname === pathname &&
+    (viewer(doc) === null || person === undefined && publicShell(doc)) ? "public" : null;
+  if (current()) {
+    if (kind === "search") return run(key, signal, feed, current, (ask, signal) => publicSearch(String(ask.at), signal));
+    if (person === null && (at?.startsWith("rest:") || signedOutRead(kind, at))) return run(key, signal, feed, current);
+    if (Object.hasOwn(publicPages, kind)) return run(key, signal, feed, current, publicPages[kind]);
   }
   publish(feed, { rows: [], status: "unavailable" }, true, "", kind);
+}
+
+/** Limit the signed-out reader to public destinations. Private lists require a verified owner. */
+function signedOutRead(kind: string, at = ""): boolean {
+  switch (kind) {
+    case "person": case "about": case "community": return true;
+    case "explore": return /^\/explore\/(?:[a-z0-9_]+\/)*(?:\?|$)/i.test(at);
+    case "wiki": return /^\/r\/[a-z0-9_]+\/wiki\//i.test(at);
+    case "more": return /^\/svc\/shreddit\/more-comments\//.test(at);
+    case "posts": return /^\/user\/[a-z0-9_-]+\/(?:(?:submitted|comments)\/)?(?:\?|$)/i.test(at);
+    default: return false;
+  }
 }
 
 /** Runs one ask. The applet names it in the feed's key, with a number that makes each ask its own. */

@@ -1,6 +1,6 @@
 import { feed, readBatch, type PageRuntime } from "@moksha/page";
 import { sessionPhase, viewer } from "./identity.ts";
-import { isPopular } from "./popular.ts";
+import { isPopular, popularNotice } from "./popular.ts";
 import { quiet } from "./quiet.ts";
 import { guest, run } from "./read.ts";
 import { prepare, settle } from "./stage.ts";
@@ -44,6 +44,7 @@ export function start(page: PageRuntime) {
   let requested = false;
   let phase = "";
   let onPopular = false;
+  let lastNotice = "";
   let name = "";
   let owner = "";
   let made = "";
@@ -59,10 +60,14 @@ export function start(page: PageRuntime) {
     }
     const next = sessionPhase(page.document, person);
     const popular = isPopular(page.location);
-    if (next !== phase || popular !== onPopular || created && created !== made) {
+    // A standalone notice can replace the whole page. It proves neither sign-out nor access.
+    const notice = popular && next === "unavailable" && !page.document.querySelector("shreddit-app")
+      ? popularNotice(page.document) ?? "" : "";
+    if (next !== phase || popular !== onPopular || notice !== lastNotice || created && created !== made) {
+      lastNotice = notice;
       onPopular = popular;
       made = created || made;
-      page.feed("session").set({ phase: next, popular, mark });
+      page.feed("session").set({ phase: next, popular, mark, notice });
       page.feed("visit").set({ phase: next, path: page.location.pathname, made, mark });
       phase = next;
     }

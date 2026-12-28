@@ -269,11 +269,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         live.account.returned()
         when (live.account.phase) {
             Phase.READY -> scope.launch { if (live.account.prove()) { live.mine.stale(); live.inbox.look() } }
-            Phase.GUEST -> {
-                // A delayed Popular feed can now be read in place, without a second navigation.
-                if (page != MAIN || !live.account.onPopular) live.account.reconnect()
-                returns++
-            }
+            Phase.GUEST -> if (live.account.guestReturned(page == MAIN)) returns++
             else -> live.account.reconnect()
         }
     }

@@ -18,3 +18,12 @@ fun readingPath(address: String): String? {
     if (uri.host !in setOf("reddit.com", "www.reddit.com") || !redditRoutes.matches(path)) return null
     return path
 }
+
+private val communityInput = Regex("(?:/?[rR]/)?([A-Za-z0-9_]{2,21})/?")
+private val specialFeeds = setOf("popular", "all", "mod", "random", "randnsfw", "friends")
+
+/** A single community name, never a URL, a combined feed or a special Reddit route. */
+fun communityName(input: String): String? {
+    val name = communityInput.matchEntire(input.trim())?.groupValues?.get(1) ?: return null
+    return name.takeUnless { it.lowercase() in specialFeeds }
+}

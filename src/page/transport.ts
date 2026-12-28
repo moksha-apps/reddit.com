@@ -67,7 +67,7 @@ export const html = async (address: string, signal: AbortSignal, form?: Record<s
 /** No session, prefetch, form or redirect while a public page lacks an account marker. */
 export async function publicHtml(address: string, signal: AbortSignal): Promise<Document> {
   const path = readable(address);
-  if (!/^\/svc\/shreddit\/(?:feeds\/news-feed|community-more-posts\/[a-z]+\/?|partial-feed-post\/t3_[a-z0-9]+|comments\/r\/[a-z0-9_-]+\/t3_[a-z0-9]+(?:\/t1_[a-z0-9]+)?)(?:\?|$)/i.test(path))
+  if (!/^\/svc\/shreddit\/(?:feeds\/news-feed|(?:r\/[a-z0-9_]+\/)?search\/|community-more-posts\/[a-z]+\/?|partial-feed-post\/t3_[a-z0-9]+|comments\/r\/[a-z0-9_-]+\/t3_[a-z0-9]+(?:\/t1_[a-z0-9]+)?)(?:\?|$)/i.test(path))
     throw new Error("Expected a public feed or discussion");
   const body = await request(path, signal, PARTIAL, undefined, true);
   return new DOMParser().parseFromString(body, "text/html");

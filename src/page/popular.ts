@@ -39,6 +39,23 @@ export function popularRows(doc: Document): Row[] {
   return rows;
 }
 
+// Only return a category. Never copy arbitrary page or post text into a notice.
+export function popularNotice(doc: Document): string | undefined {
+  const prompts = doc.querySelectorAll?.<HTMLElement>(
+    'h1, main h2, [role="dialog"], [role="alert"], shreddit-forbidden, xpromo-app-selector',
+  );
+  for (const node of prompts ?? []) {
+    if (node.closest('shreddit-post, shreddit-comment, aside, nav, template, [hidden], [aria-hidden="true"], .hidden') ||
+        !node.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    const text = node.innerText?.slice(0, 400).trim().replace(/\s+/g, " ");
+    if (!text) continue;
+    if (/^join (?:your favorite |more )?communities (?:on|in|with) the reddit app\b/i.test(text)) return "app";
+    if (/^(?:log in|sign in) to (?:continue|view (?:this page|this content))\b/i.test(text)) return "login";
+    if (/^(?:you['’]ve been blocked by network security|access denied|request blocked)\b/i.test(text)) return "restricted";
+  }
+  return undefined;
+}
+
 // A batch can arrive just after a read. Give its titles a frame to settle,
 // and retain a slower retry for redirects or a page that changes silently.
 function nextBatch(doc: Document, signal: AbortSignal, remaining: number) {
@@ -75,6 +92,8 @@ export async function popular(doc: Document, signal: AbortSignal): Promise<Resul
     if (doc.readyState !== "loading") {
       const rows = popularRows(doc);
       if (rows.length) return { rows };
+      const notice = popularNotice(doc);
+      if (notice) return { rows: [], status: "unavailable", extra: { notice } };
     }
     await nextBatch(doc, signal, end - Date.now());
   }

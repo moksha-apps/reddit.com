@@ -1,7 +1,7 @@
 import type { Area, Result, Row } from "../area.ts";
 import { attr, has, link, number, sized, time, words } from "../dom.ts";
 import { excerpt } from "../rich.ts";
-import { html } from "../transport.ts";
+import { html, publicHtml } from "../transport.ts";
 import { following } from "../posts.ts";
 
 const numbers = (root: Element | null) => [...root?.querySelectorAll("faceplate-number") ?? []].map(node => number(attr(node, "number")));
@@ -49,17 +49,21 @@ function found(node: Element): Row | null {
   return null;
 }
 
+function results(root: Document): Result {
+  const rows: Row[] = [];
+  const seen = new Set<string>();
+  for (const node of root.querySelectorAll('[data-testid="search-sdui-post"], [data-testid="search-community"], [data-testid="search-author"], [data-testid="search-sdui-comment-unit"], [data-id="search-media-post-unit"]')) {
+    const row = found(node);
+    if (row && !seen.has(row.id)) { seen.add(row.id); rows.push(row); }
+  }
+  return { rows, next: following(root) };
+}
+
 export const search: Area = {
-  reads: {
-    async search({ at }, signal): Promise<Result> {
-      const root = await html(String(at), signal);
-      const rows: Row[] = [];
-      const seen = new Set<string>();
-      for (const node of root.querySelectorAll('[data-testid="search-sdui-post"], [data-testid="search-community"], [data-testid="search-author"], [data-testid="search-sdui-comment-unit"], [data-id="search-media-post-unit"]')) {
-        const row = found(node);
-        if (row && !seen.has(row.id)) { seen.add(row.id); rows.push(row); }
-      }
-      return { rows, next: following(root) };
-    },
-  },
+  reads: { search: async ({ at }, signal) => results(await html(String(at), signal)) },
 };
+
+export async function publicSearch(at: string, signal: AbortSignal): Promise<Result> {
+  if (!/^\/svc\/shreddit\/(?:r\/[a-z0-9_]+\/)?search\/\?/i.test(at)) return { rows: [], status: "unavailable" };
+  return results(await publicHtml(at, signal));
+}

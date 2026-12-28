@@ -54,21 +54,31 @@ class Reader(private val session: Session, private val account: Account) {
         }
         return if (guest) withTimeoutOrNull(8_000) {
             if (account.connection.first { it != ReaderState.WAITING } == ReaderState.CONNECTED &&
-                account.phase == Phase.GUEST && (kind != "popular" || account.onPopular))
+                account.guestReadable && (kind != "popular" || account.onPopular))
                 collect(ask, true, early) else UNAVAILABLE
         } ?: UNAVAILABLE else collect(ask, false, early)
     }
 
     private suspend fun collect(ask: JSONObject, guest: Boolean, early: ((Answer) -> Unit)?): Answer {
         val person = account.self?.id
+        val generation = account.guestGeneration
+        fun active() = if (guest) account.guestReadable && generation == account.guestGeneration
+            else account.phase == Phase.READY && account.self?.id == person && !account.covered
         var first: Answer? = null
         val rows = ArrayList<Row>()
         var failures = 0
         while (failures < 3) {
             if (!guest && withTimeoutOrNull(20_000) { account.proof.first { it > 0 } } == null) return FAILED
-            val answer = once(if (guest) "guest" else "list", ask.put("nonce", count.incrementAndGet()).toString(), if (first == null) early else null)
-            if (guest != (account.phase == Phase.GUEST) || account.self?.id != person) return FAILED
-            if (answer == null) { failures++; delay(150); continue }
+            if (!active()) return FAILED
+            val preview = early?.takeIf { first == null }?.let { emit -> { part: Answer -> if (active()) emit(part) } }
+            val answer = once(if (guest) "guest" else "list", ask.put("nonce", count.incrementAndGet()).toString(), preview)
+            if (!active()) return FAILED
+            if (answer == null) {
+                if (guest) return UNAVAILABLE
+                failures++
+                delay(150)
+                continue
+            }
             val start = first ?: answer.also { first = it }
             // What did not fit one answer waits on the page.
             if (!answer.good) return answer

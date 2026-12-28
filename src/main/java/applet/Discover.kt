@@ -85,7 +85,8 @@ enum class Rank(val label: String) { RELEVANCE("Relevance"), HOT("Hot"), TOP("To
 class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS) : Screen {
     private var inside by mutableStateOf(inside)
     override val key = "search:$inside:$initial:$text"
-    override val address get() = if (asked.isEmpty()) "/search/" else (if (inside.isEmpty()) "/search/?q=" else "/r/$inside/search/?q=") + encoded(asked)
+    override val address get() = if (asked.isEmpty()) "/search/" else
+        (if (inside.isEmpty()) "/search/?q=" else "/r/$inside/search/?q=") + encoded(asked) + "&type=" + find.name.lowercase()
     private var text by mutableStateOf(text)
     /** The words the results on screen are for. */
     private var asked by mutableStateOf(text.trim())
@@ -96,6 +97,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
     private val lists = HashMap<String, Pair<Listing, LazyListState>>()
     private var ideas by mutableStateOf<List<Community>>(emptyList())
     private val field = FocusRequester()
+    private var suggestionsBlocked = false
 
     private fun held(live: Live): Pair<Listing, LazyListState> {
         // Reddit has no order for communities and people.
@@ -119,9 +121,14 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
         LaunchedEffect(Unit) { if (writing && asked.isEmpty()) { delay(250); runCatching { field.requestFocus() } } }
         LaunchedEffect(text, writing, inside) {
             ideas = emptyList()
-            if (!writing || inside.isNotEmpty() || text.trim().length < 2 || text.startsWith("u/")) { if (text.isBlank() || text.startsWith("u/")) ideas = emptyList(); return@LaunchedEffect }
+            if (!writing || suggestionsBlocked || inside.isNotEmpty() || text.trim().length < 2 ||
+                text.trim().removePrefix("/").startsWith("r/", true) || text.startsWith("u/")) return@LaunchedEffect
             delay(250)
-            live.reader.read("search", "at" to Site.search(text.trim(), "communities", "", "", "")).let { if (it.good) { live.marks.take(it.rows); ideas = it.rows.filterIsInstance<Community>().take(8) } }
+            val reply = live.reader.read("search", "at" to Site.search(text.trim(), "communities", "", "", ""))
+            if (reply.good) {
+                live.marks.take(reply.rows)
+                ideas = reply.rows.filterIsInstance<Community>().take(8)
+            } else if (reply.code in setOf(401, 403, 429)) suggestionsBlocked = true
         }
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -143,6 +150,8 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
             else {
                 val (listing, state) = held(live)
                 Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = "Nothing found" to "Try other words, or fewer of them.", bones = find != Find.COMMUNITIES && find != Find.PEOPLE, header = {
+                    if (live.account.phase == Phase.GUEST && listing.rows.isEmpty() && !listing.failed)
+                        item("website") { Line("Search on Reddit", glyph = Icons.Globe) { app.reveal(address, "Search Reddit") } }
                     if (find != Find.COMMUNITIES && find != Find.PEOPLE) item("rank") {
                         Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
                             Chip(rank.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Rank.entries) if (find != Find.COMMENTS || one != Rank.HOT && one != Rank.COMMENTS) SheetChoice(one.label, one == rank) { rank = one; app.hide() } } }
@@ -161,8 +170,12 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
         if (words.isNotEmpty()) item("go") { Line("Search for “$words”", if (inside.isEmpty()) "" else "in r/$inside", glyph = Icons.Search) { go(words) } }
         if (words.length > 1 && inside.isEmpty()) {
             // Someone who types u/ or r/ names one place, so it comes first.
-            val named = Regex("/?([ur])/([A-Za-z0-9_-]{2,21})").matchEntire(words)?.destructured
-            named?.let { (kind, name) -> item("named") { Line("Go to $kind/$name", glyph = if (kind == "u") Icons.Person else Icons.Communities) { app.open(if (kind == "u") ProfileScreen(name) else CommunityScreen(name)) } } }
+            communityName(words)?.let { name ->
+                item("community") { Line("Go to r/$name", glyph = Icons.Communities) { app.open(CommunityScreen(name)) } }
+            }
+            Regex("/?u/([A-Za-z0-9_-]{2,21})").matchEntire(words)?.groupValues?.get(1)?.let { name ->
+                item("named") { Line("Go to u/$name", glyph = Icons.Person) { app.open(ProfileScreen(name)) } }
+            }
             items(ideas, { it.id }) { CommunityRow(app, live, it) }
             if (Regex("[A-Za-z0-9_-]{3,20}").matches(words)) item("person") { Line("Go to u/$words", glyph = Icons.Person) { app.open(ProfileScreen(words)) } }
         }

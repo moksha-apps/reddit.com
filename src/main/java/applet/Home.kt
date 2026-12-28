@@ -89,7 +89,7 @@ class HomeScreen : Screen {
         }) {
             Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), viewKey = viewKey,
                 empty = "Nothing here yet" to "Explore communities or try a different feed.", header = {
-                    item("controls") {
+                    if (!listing.popular || listing.rows.isNotEmpty()) item("controls") {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
                             if (guest && feed == Feed.POPULAR) {
                                 Chip("Sort and region on Reddit", glyph = Icons.Globe) { app.reveal(address, "Popular on Reddit") }

@@ -43,18 +43,26 @@ class Listing(private val live: Live, private val kind: String, private val at: 
     var tried = 0
     private val ids = HashSet<String>()
     private var autoRetry = true
-    val canRetryOnReturn get() = autoRetry && failed
+    val canRetryOnReturn get() = if (live.account.phase == Phase.GUEST)
+        popular && live.account.guestReadable && live.account.onPopular && (loaded || failed)
+    else autoRetry && failed
     var problem by mutableStateOf("")
         private set
     private var job: Job? = null
     private var lastRequest = ""
     private var reconnect = false
+    private val owner = live.account.ownerScope
+    private val guest = live.account.phase == Phase.GUEST
+    private fun sameOwner() = live.account.ownerScope == owner && guest == (live.account.phase == Phase.GUEST)
 
     fun start() { if (!failed && !loaded && job?.isActive != true) load("") }
     fun more() { if (loaded && next.isNotEmpty() && job?.isActive != true && !failed) load(next) }
     fun retry(onReturn: Boolean = false) {
         if (job?.isActive == true) return
-        if (!onReturn && reconnect && live.account.phase == Phase.GUEST) live.account.reconnect()
+        if (!onReturn && live.account.phase == Phase.GUEST) {
+            if (popular) live.account.openPopular(refresh = true)
+            else if (reconnect && live.account.connection.value != ReaderState.CONNECTED) live.account.reconnect()
+        }
         failed = false
         load(lastRequest)
     }
@@ -72,24 +80,38 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         job = live.scope.launch {
             loading = true
             try {
+                if (!sameOwner()) return@launch
                 var answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields)
                 // One slow or dropped answer is common on a phone. The reader hears about it only when it happens twice.
-                if (!answer.good && answer.status == "error" && answer.code >= 500) { delay(800); answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields) }
+                if (!guest && answer.status == "error" && answer.code >= 500) {
+                    delay(800)
+                    if (!sameOwner() || live.account.covered) return@launch
+                    answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields)
+                }
+                if (!sameOwner()) return@launch
                 Snapshot.withMutableSnapshot {
-                    failed = !answer.good && answer.status != "gate"
+                    failed = if (popular) !answer.good || answer.rows.isEmpty()
+                        else !answer.good && answer.status != "gate"
                     closed = if (answer.status == "gate") answer.head.optString("text").ifEmpty { "closed" } else null
                     if (failed) {
+                        if (popular) {
+                            loaded = false
+                            head = answer.head
+                            ids.clear()
+                            rows.clear()
+                            next = ""
+                        }
                         reconnect = answer.status == "unavailable"
                         autoRetry = answer.code != 429 && answer.code != 403 && answer.code != 401
                         problem = when {
-                            reconnect && popular -> "No public posts were available to read. Open Reddit to check the page or choose another browser in Moksha Settings."
+                            answer.status == "offline" -> "You’re offline. Reconnect and try again."
+                            popular -> "No public posts came through. Try a community or search Reddit."
                             reconnect -> "Reddit didn’t send a readable page. Open Reddit to check for a notice, or reconnect."
                             answer.code == 429 -> "Reddit asked you to slow down. Wait before trying again."
                             answer.code == 401 && live.account.phase == Phase.GUEST -> "Reddit requires sign-in for this page."
                             answer.code == 401 -> "Your sign-in expired. Sign in again on Reddit."
                             answer.code == 403 -> "Reddit restricted access. Open the original page for details."
                             answer.status == "stale" -> "The page changed. Refresh to load a new copy."
-                            answer.status == "offline" -> "You’re offline. Reconnect and try again."
                             else -> "Check your connection or try again in a moment."
                         }
                         return@withMutableSnapshot
@@ -169,8 +191,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
         listing.start()
     }
     LaunchedEffect(listing, app.returns, listing.failed, listing.loading) {
-        if (listing.tried != app.returns && !listing.loading &&
-            (listing.canRetryOnReturn || listing.popular && listing.loaded && !listing.failed)) {
+        if (listing.tried != app.returns && !listing.loading && listing.canRetryOnReturn) {
             listing.tried = app.returns
             listing.retry(onReturn = true)
         }
@@ -212,6 +233,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                 // The list stays with the row it shows, so the foot of a full list must not be the one that was waiting.
                 item(if (listing.loaded) "foot" else "wait", "foot") {
                     when {
+                        listing.popular && listing.rows.isEmpty() -> GuestStart(app, live, listing)
                         listing.failed -> Recovery(app, listing.problem, "Reload feed", { listing.retry() })
                         listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty())
                         slow -> Recovery(app, "You can wait or view the page on Reddit.", "Refresh", { pull.run() }, waiting = true)

@@ -5,14 +5,17 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 ## 1. Accounts and onboarding
 
 - [ ] Sign in for the first time.
-- [x] ✅ On the phone at `79f17d7`, "Browse without an account" opened immediately. WebView showed public Popular posts on Reddit while the applet received HTTP 403 for its separate listing request.
+- [x] ✅ At `79f17d7`, WebView showed public Popular posts while the separate listing request returned HTTP 403.
+- [x] ✅ On the phone at `ff25c7f`, Welcome opened guest Popular on WebView and shared GeckoView. Neither showed public posts. Open Reddit in WebView showed a prompt to join communities in the Reddit app.
 - [x] ✅ Synthetic checks read delayed Popular cards in site order without requesting the restricted listing. They reject duplicates, hidden cards, mismatched links, stale documents and changes in account proof.
 - [x] ✅ In a synthetic test, a page change woke the guest reader and it returned two cards together. The reader stopped observing after delivery or cancellation and returned no cards if the guest signed in during the wait.
-- [x] ✅ Synthetic community reads without an account marker omit cookies and report a refusal once.
-- [ ] ⚠️ Recheck the 403 case on a phone with WebView and GeckoView. Compare native guest Popular cards and their order with the public page in Open Reddit. Check that late cards appear after Back and that a sign-in or redirect leaves no guest rows.
+- [x] ✅ Synthetic pages distinguished visible app, sign-in and access notices from hidden or unknown text. A standalone app prompt left the account unverified.
+- [x] ✅ Synthetic guest community and search reads omitted cookies, dropped replies after navigation, document replacement or sign-in, and made one request each for HTTP 401, 403, 429 and 503.
+- [ ] ⚠️ On both phone browsers, check the new choices while Popular loads and when Reddit shows a prompt. Try interests, popular communities, lookup by name, search and sign-in. Confirm that shortcuts never appear as live posts.
+- [ ] Compare any live Popular cards with the website. Check that Back can show late cards from the same page. Verify that an unrelated site visit does not retry a refused list and that a sign-in or redirect discards pending guest results.
 - [ ] On a phone, scroll Welcome while the account check runs. Check that "Browse without an account" and "Sign in on reddit.com" stay visible once available. Try both paths separately.
 - [ ] Open Explore interests, Theme and Moksha Settings while waiting. Check that recovery controls remain reachable above the footer at the largest text size.
-- [ ] Pick interests and first communities.
+- [ ] Pick interests and open a matching shortcut. Verify that joining requires a separate sign-in and tap.
 - [ ] Switch between two signed-in profiles and verify that each restores only its own drafts and searches.
 - [ ] Reorder profiles and reopen. Remove a temporary named profile and verify browser data removal across restart.
 - [ ] Add another account.
@@ -63,14 +66,15 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 
 - [ ] Find and join a community.
 - [ ] ⚠️ Explore opens Answers on Reddit. Check a question, follow-up, progress, history and clearing options on that page.
-- [ ] Search Reddit as a guest on both engines. Check live suggestions, results and a query with no matches. Use Back to return to the same Popular post.
+- [ ] Search as a guest on both engines. Check suggestions, results, an empty query result and the website handoff. Verify that Back restores Popular.
 - [ ] When signed in, check search results for posts, communities, comments, media and people. Check time filters and sorting.
 - [ ] Clear recent searches.
 - [ ] Search inside a community.
 
 ## 5. Community membership
 
-- [ ] Browse a public community as a guest on both engines. Check the posts against Reddit and return to Popular.
+- [x] ✅ Host checks accepted plain names and r/name, and rejected special feeds, combined feeds, URLs and extra path segments.
+- [ ] Open a community while Popular is unavailable on each engine. Check public posts against Reddit, try the website handoff when access fails and return to Popular.
 - [ ] Show only one flair.
 - [ ] Leave a community.
 - [ ] Choose how much a community notifies you.
@@ -181,8 +185,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 
 ## Remaining verification
 
-- [x] ✅ At `5f883dd`, all 18 Node tests, strict TypeScript, the applet check and the default Dev build passed.
-- [x] ✅ In that build, the browser trust policy, Reader script, four font files and both font license notices matched their inputs byte for byte.
+- [x] ✅ All 18 existing Node tests, Kotlin reading rules, strict TypeScript, the applet check and the default Dev build passed. Android lint reported 22 warnings and no errors.
+- [x] ✅ The Dev APK signature verified. Its browser trust policy, page module, Reader script, four font files and both font license notices matched their inputs byte for byte.
 - [x] ✅ Code review through `5f883dd` found no open issues in the feed layout or guest reader timing change.
 
 ### Guest reader timing
@@ -195,14 +199,17 @@ On a Mac, a Node fixture timed guest Popular reads of 20 synthetic cards. Each m
 | After 15 ms | 152 ms | 43 ms |
 | After 175 ms | 304 ms | 203 ms |
 
+With a synthetic app prompt and no cards, the median reader time was 6,502 ms before notice detection and under 1 ms with it. Each run used three samples. Both medians for 20 cards already present stayed under 1 ms over 15 samples each.
+
 - [ ] On a phone, time the interval between choosing "Browse without an account" and seeing the first live native Popular card in each engine. Record access failures separately.
 
 ### Layout and navigation
 
-- [x] ✅ Welcome, guest Popular and Search passed visual inspection in Android Studio Layoutlib previews with sample data.
+- [x] ✅ Welcome, guest Popular and Search passed visual inspection in Android Studio Layoutlib previews with sample data before the new fallback.
+- [ ] Check the guest choices and lookup keyboard in all three themes at large text sizes. Confirm the active field and submit button stay reachable.
 - [ ] On short and tall phone screens, check that the waves stay inside the banner and clear of the Welcome heading. Use TalkBack to check the heading, status updates and footer buttons.
 - [x] ✅ An earlier Dev upgrade showed the Moksha palette during startup and recovery.
-- [ ] Check the default Moksha theme on a phone. Look for cream bars and sheets, a white reading area, Zen Maru Gothic text and IBM Plex Mono counts and times.
+- [ ] Check the default Moksha theme on Welcome, Popular and Search. Look for cream bars and sheets, a white reading area, Zen Maru Gothic text and IBM Plex Mono counts and times.
 - [ ] Choose Classic Light, Classic Dark and then Moksha theme from Welcome or You. After each restart, check the selected theme in the picker and on Popular and Search. Check the picker during recovery too.
 - [ ] In each theme, check the outlined plus and Create label, the selected tab line on the bottom bar and side rail, rounded-square community pictures and round profile pictures.
 - [ ] Check vote colors and unread count contrast in each theme. At the largest text size, check that badges, counts and navigation labels stay legible.
