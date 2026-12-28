@@ -10,7 +10,7 @@ import kotlin.reflect.KProperty
 enum class Look(val label: String) { MOKSHA("Moksha theme"), LIGHT("Classic Light"), DARK("Classic Dark") }
 
 enum class TextSize(val label: String, val scale: Float) {
-    NORMAL("Default", 1f), LARGE("Large", 1.15f), LARGER("Larger", 1.3f)
+    NORMAL("Medium", 1f), LARGE("Large", 1.15f), LARGER("Larger", 1.3f)
 }
 
 enum class Density(val label: String, val detail: String) {
@@ -23,7 +23,15 @@ class Appearance(private val store: SharedPreferences) {
     var density by choice("density", Density.CARD, Density.entries)
     var textSize by choice("textSize", TextSize.NORMAL, TextSize.entries)
     var tapMedia by switch("tapMedia", false)
+    var mobilePictures by switch("mobilePictures", true)
     var autoplay by switch("autoplay", true)
+    var wifiFilms by switch("wifiFilms", true)
+    /** The phone pays for what it loads now, as on mobile data. */
+    var metered by mutableStateOf(false)
+    /** A picture waits for a tap. */
+    val asks get() = tapMedia || metered && !mobilePictures
+    /** Videos start by themselves. */
+    val plays get() = autoplay && !(metered && wifiFilms)
     var swipes by switch("swipes", false)
     var swipeRight by choice("swipeRight", Swipe.UPVOTE, Swipe.entries)
     var swipeLeft by choice("swipeLeft", Swipe.SAVE, Swipe.entries)

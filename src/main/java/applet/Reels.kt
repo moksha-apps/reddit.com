@@ -34,8 +34,8 @@ class Reels {
     @Composable
     fun Watch(app: App, state: LazyListState) {
         val front = LocalFront.current
-        LaunchedEffect(front, state, app.appearance.autoplay) {
-            if (!front || !app.appearance.autoplay) return@LaunchedEffect
+        LaunchedEffect(front, state, app.appearance.plays) {
+            if (!front || !app.appearance.plays) return@LaunchedEffect
             snapshotFlow { listOf(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, count, app.playback.held, app.away || !app.front, app.sheet != null) }.collectLatest {
                 val playback = app.playback
                 if (playback.held || app.away || !app.front) return@collectLatest

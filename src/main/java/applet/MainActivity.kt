@@ -3,6 +3,9 @@ package applet
 import android.Manifest
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Build
 import android.os.Bundle
@@ -54,6 +57,20 @@ class MainActivity : ComponentActivity() {
         app.alert = intent.getStringExtra(Alerts.OPEN)
     }
 
+    /** Keeps up with whether the phone pays for its data, for as long as this activity lives. */
+    private fun watchNetwork(appearance: Appearance) {
+        val networks = getSystemService(ConnectivityManager::class.java) ?: return
+        appearance.metered = networks.isActiveNetworkMetered
+        val watch = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, now: NetworkCapabilities) {
+                val metered = !now.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                scope.launch { appearance.metered = metered }
+            }
+        }
+        if (runCatching { networks.registerDefaultNetworkCallback(watch) }.isSuccess)
+            scope.coroutineContext.job.invokeOnCompletion { runCatching { networks.unregisterNetworkCallback(watch) } }
+    }
+
     private var signals: java.io.Closeable? = null
     private var session: Session? = null
     /** The applet's view fills the window, so nothing shows the window's own background. */
@@ -65,6 +82,7 @@ class MainActivity : ComponentActivity() {
         DebugControls.install(this)
         val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
         app = App(this, appearance, scope)
+        watchNetwork(appearance)
         app.incoming = incomingLink(intent)
         app.alert = intent.getStringExtra(Alerts.OPEN)
         intent.removeExtra(Alerts.OPEN)

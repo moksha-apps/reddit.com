@@ -104,10 +104,11 @@ private fun who(post: Post) = if (post.gone) "[deleted]" else "u/${post.author}"
 fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit, detail: Boolean = false) =
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         val home = inside.isNotEmpty() || post.personal
-        val open = { if (home) { if (!post.gone) app.open(ProfileScreen(post.author)) } else app.open(CommunityScreen(post.sub)) }
+        val spot = rememberSpot()
+        val open = { if (home) { if (!post.gone) app.open(ProfileScreen(post.author, from = spot.rect)) } else app.open(CommunityScreen(post.sub)) }
         val plain = remember { MutableInteractionSource() }
         Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(plain, null, role = Role.Button, onClickLabel = if (home) "Open profile" else "Open community", onClick = open), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(post.icon, 30.dp, Modifier.padding(end = 10.dp), if (home) post.author else post.sub, square = !home)
+            Avatar(post.icon, 30.dp, Modifier.padding(end = 10.dp).spot(spot), if (home) post.author else post.sub, square = !home)
             Column {
                 Label(if (home) who(post) else post.subName, size = if (detail) 15 else 14, color = colors.text, weight = FontWeight.Bold, lines = 1)
                 val more = listOfNotNull(if (detail && !home) who(post) else null, if (post.promoted) "Promoted" else ago(post.at), if (post.suggested.isNotEmpty() && !detail) "Suggested for you" else null, if (held(live, post)) "edited" else null)
@@ -218,7 +219,7 @@ fun MediaBox(app: App, post: Post, held: Held, modifier: Modifier = Modifier) {
         val wide = constraints.maxWidth.coerceIn(320, 1080)
         when {
             covered -> Cover(held) { app.bare[post.id] = Unit }
-            app.appearance.tapMedia && !requested -> {
+            app.appearance.asks && !requested -> {
                 Pill(if (media is Video) "Load video preview" else "Load preview", Modifier.padding(vertical = 6.dp), quiet = true) { requested = true }
             }
             media is Video -> VideoBox(app, post, media, wide)
@@ -340,7 +341,7 @@ private fun Thumb(app: App, post: Post, held: Held, modifier: Modifier) {
     Box(place.clip(Corner).background(colors.fog).lifts(app, "${post.id}/0", "Open media", Role.Button) { from ->
         when (media) { is Video -> app.open(ViewerScreen(video = media, post = post, from = from)); is Stills -> app.open(ViewerScreen(media.items, 0, post, from = from)); else -> app.article(post) }
     }, Alignment.Center) {
-        if (app.appearance.tapMedia) Icon(Icons.Photo, colors.quiet)
+        if (app.appearance.asks) Icon(Icons.Photo, colors.quiet)
         else Picture(still, 320, Modifier.fillMaxSize(), label = "Preview")
         if (media is Video) Icon(Icons.Play, Color.White, Modifier.background(Color.Black.copy(alpha = .6f), Corner).padding(6.dp), 16.dp)
         if (media is Stills && media.items.size > 1) Note(media.items.size.toString(), Modifier.align(Alignment.BottomEnd).padding(4.dp))

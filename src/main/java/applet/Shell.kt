@@ -10,6 +10,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
@@ -56,7 +57,7 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
         val pages = visits.stack.takeLast(if (leaving == null) 2 else 1) + listOfNotNull(leaving)
         Beneath(app) {
             if (wide && !bare) BottomBar(app, live, Modifier, rail = true)
-            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().nestedScroll(app.bars).graphicsLayer {
+            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().onSizeChanged { app.pageWidth = it.width.toFloat() }.nestedScroll(app.bars).graphicsLayer {
                 alpha = visits.entry.value
                 translationX = (1f - visits.entry.value) * 28.dp.toPx() * visits.way
             }) {

@@ -151,7 +151,7 @@ fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false, se
 }
 
 @Composable
-private fun PersonRow(app: App, row: Person) = ListRow({ app.open(ProfileScreen(row.name)) }, lead = { Avatar(row.icon, 40.dp, name = row.name) }, trail = { Icon(Icons.Right, colors.quiet, Modifier.padding(end = 8.dp), 17.dp) }) {
+private fun PersonRow(app: App, row: Person, spot: Spot = rememberSpot()) = ListRow({ app.open(ProfileScreen(row.name, from = spot.rect)) }, lead = { Avatar(row.icon, 40.dp, Modifier.spot(spot), row.name) }, trail = { Icon(Icons.Right, colors.quiet, Modifier.padding(end = 8.dp), 17.dp) }) {
     Label("u/${row.name}", size = 15, weight = FontWeight.Bold, lines = 1)
     val words = row.role.ifEmpty { if (row.karma > 0) "${short(row.karma)} karma" else "" }
     if (words.isNotEmpty()) Label(words, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 1)

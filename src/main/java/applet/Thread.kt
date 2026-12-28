@@ -184,7 +184,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         LaunchedEffect(Unit) {
             if (!initialized) {
                 initialized = true
-                autoFold = live.data.read("foldMods") == "true"
+                autoFold = live.data.read("foldMods") != "false"
                 if (comment.isEmpty()) order = applet.Order.entries.find { it.name == live.data.read("commentOrder") }
             }
             if (!loaded && !loading) load(live)
@@ -412,7 +412,10 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                     Row(Modifier.fillMaxWidth().combinedClickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClickLabel = if (shut) "Open thread" else "Fold thread", onLongClickLabel = "Comment options", onLongClick = menu, onClick = { if (flat) app.follow(row.path) else turn() })
                         .semantics { if (!flat) stateDescription = if (shut) "Folded" else "Open" }.padding(start = start.dp, end = 16.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (gone) Icon(Icons.PersonOff, colors.quiet, Modifier.padding(end = 7.dp), 20.dp)
-                        else Avatar(row.avatar, 24.dp, Modifier.padding(end = 7.dp).clip(CircleShape).clickable(onClickLabel = "Open profile") { app.open(ProfileScreen(row.author)) }, row.author)
+                        else {
+                            val spot = rememberSpot()
+                            Avatar(row.avatar, 24.dp, Modifier.padding(end = 7.dp).spot(spot).clip(CircleShape).clickable(onClickLabel = "Open profile") { app.open(ProfileScreen(row.author, from = spot.rect)) }, row.author)
+                        }
                         Label(if (gone) "[deleted]" else row.author, Modifier.weight(1f, false), 14, if (gone) colors.quiet else if (row.author == live.account.self?.name) colors.accent else colors.text, FontWeight.Bold, 1)
                         if (row.op) Mini("OP", colors.down)
                         if (row.mod) Mini("MOD", colors.accent)

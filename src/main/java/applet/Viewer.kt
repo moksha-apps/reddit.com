@@ -31,9 +31,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -49,10 +46,8 @@ private val Peach = Color(0xffecc6a0)
 
 /** A tap that knows where on the screen its picture is, so that the picture can grow from there. */
 fun Modifier.lifts(app: App, mark: String, label: String, role: Role = Role.Image, open: (Rect) -> Unit) = composed {
-    val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    onPlaced { place[0] = it }.drawWithContent { if (!app.visits.lifted(mark)) drawContent() }.clickable(role = role, onClickLabel = label) {
-        open(place[0]?.takeIf { it.isAttached }?.let { Rect(it.positionInWindow(), Size(it.size.width.toFloat(), it.size.height.toFloat())) } ?: Rect.Zero)
-    }
+    val spot = rememberSpot()
+    spot(spot).drawWithContent { if (!app.visits.lifted(mark)) drawContent() }.clickable(role = role, onClickLabel = label) { open(spot.rect) }
 }
 
 /** While the viewer shows a picture, its place in the page stays empty. */

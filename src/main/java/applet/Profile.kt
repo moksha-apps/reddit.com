@@ -8,9 +8,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 
 /** The lists of a profile. The ones after comments exist only for the person themselves, and About only for others. */
@@ -24,7 +26,7 @@ private val MINE = Part.entries - Part.ABOUT
 private enum class Kept(val label: String) { ALL("All"), POSTS("Posts"), COMMENTS("Comments") }
 
 /** A person on Reddit, and what they posted and wrote. As the [home] of the You tab it has no way back. */
-class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: Boolean = false) : Screen {
+class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: Boolean = false, private val from: Rect = Rect.Zero) : Screen {
     override val key = "u/${name.lowercase()}:$part"
     override val address = "/user/$name/"
     private var part by mutableStateOf(part)
@@ -70,7 +72,11 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
         val blocked = !own && live.marks.person(name).blocked
         val state = state(shown)
         val top: LazyListScope.() -> Unit = {
-            item("person", "person") { Wide { Top(app, live, own) } }
+            item("person", "person") {
+                val opening by remember { derivedStateOf { !from.isEmpty && app.visits.cover.value < 1f } }
+                // While it grows out of the page below, the picture passes over the tabs and the first posts.
+                Wide(Modifier.zIndex(if (opening) 1f else 0f)) { Top(app, live, own) }
+            }
             if (!blocked) item("parts", "parts") {
                 Wide {
                     Column(Modifier.background(colors.card)) {
@@ -156,7 +162,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
         val tie = live.marks.person(name)
         Column(Modifier.fillMaxWidth().background(colors.card).padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(person?.icon.orEmpty().ifEmpty { if (own) live.mine.picture else "" }, if (own) 64.dp else 68.dp, Modifier.padding(end = 14.dp), name)
+                Avatar(person?.icon.orEmpty().ifEmpty { if (own) live.mine.picture else "" }, if (own) 64.dp else 68.dp, Modifier.padding(end = 14.dp).grows(app, this@ProfileScreen, from), name)
                 Column(Modifier.weight(1f)) {
                     Label(person?.title?.ifEmpty { null } ?: person?.name ?: name, Modifier.semantics { heading() }, 20, colors.text, FontWeight.Bold, 2, height = 26f)
                     if (person != null) {
@@ -223,7 +229,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
 }
 
 @Composable
-private fun Wide(content: @Composable () -> Unit) = Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { content() }
+private fun Wide(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Box(modifier.widthIn(max = 720.dp).fillMaxWidth()) { content() }
 
 private fun tenure(at: Long): String {
     val months = java.time.temporal.ChronoUnit.MONTHS.between(java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()), java.time.ZonedDateTime.now())

@@ -111,6 +111,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     val bare = mutableStateMapOf<String, Unit>()
     /** The session ended. Only a new Activity can open another. */
     var ended by mutableStateOf(false)
+    /** How wide a page is drawn, for what moves along with it. */
+    var pageWidth = 0f
     var sheet by mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null)
         private set
     /** The communities at the side of Home are open. */

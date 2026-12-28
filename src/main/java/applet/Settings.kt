@@ -118,7 +118,8 @@ private fun preferences(prefs: Prefs = Prefs("preferences")) = SettingsPage("Pre
             for (one in Order.entries) SheetChoice(one.label, order == one) { data.write("commentOrder", one.name); app.hide() }
         }
     }
-    Toggle("Fold AutoModerator comments", on = data.read("foldMods") == "true") { data.write("foldMods", it.toString()) }
+    Toggle("Fold AutoModerator comments", on = data.read("foldMods") != "false") { data.write("foldMods", it.toString()) }
+    Toggle("Open links inside the applet", "When off, other websites open in your browser", data.read("browserLinks") != "true") { data.write("browserLinks", (!it).toString()) }
     Toggle("Ask before opening other websites", on = data.read("askLinks") == "true") { data.write("askLinks", it.toString()) }
     Toggle("Show the discussion after an article", "When you close a page you opened from a feed", data.read("articleThread") == "true") { data.write("articleThread", it.toString()) }
     if (member && prefs.ready) {
@@ -169,7 +170,9 @@ private fun feedSettings() = SettingsPage("Feeds on this phone") { app, live ->
     }
     Way("Default view", look.density.label) { app.show { DensitySheet(app) } }
     Toggle("Play videos by themselves", "Without sound, while they are in view", look.autoplay) { look.autoplay = it }
+    if (look.autoplay) Toggle("Only on Wi-Fi", "On mobile data, tap a video to play it", look.wifiFilms) { look.wifiFilms = it }
     Toggle("Load pictures by themselves", "When off, tap a post to load its picture", !look.tapMedia) { look.tapMedia = !it }
+    if (!look.tapMedia) Toggle("Show pictures on mobile data", on = look.mobilePictures) { look.mobilePictures = it }
     Toggle("Keep history", "The last 100 posts you opened, only on this phone", data.read("historyOff") != "true") { data.write("historyOff", (!it).toString()) }
     Eyebrow("Swipes")
     Toggle("Swipe a post to vote or save", "Comments too. Swiping then no longer changes the feed.", look.swipes) { look.swipes = it }

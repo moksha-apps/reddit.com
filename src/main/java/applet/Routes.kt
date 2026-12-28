@@ -1,5 +1,6 @@
 package applet
 
+import android.content.Intent
 import android.net.Uri
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.MokshaSettings
@@ -62,6 +63,7 @@ private fun App.route(link: String, post: Post?) {
 /** Outside pages use the runtime's isolated browser. Leave the source intact on refusal or cancellation. */
 fun App.away(address: String, post: Post? = null) {
     val active = live ?: return
+    if (active.data.read("browserLinks") == "true") { browse(address); return }
     val source = visits.top
     val owner = active.account.ownerScope
     val discussion = post != null && active.data.read("articleThread") == "true"
@@ -74,9 +76,16 @@ fun App.away(address: String, post: Post? = null) {
         if (!shown) {
             if (!MokshaSettings.engine(context).supportsOutsideLinks)
                 tell("Outside links need Android System WebView.", "Moksha Settings") { MokshaSettings.show(context) }
-            else tell("Couldn’t open the link")
+            else tell("This page didn’t load. The site may be down for a moment.", "Open in your browser") { browse(address) }
         } else if (post != null && discussion && (source as? ThreadScreen)?.id != post.id) {
             open(ThreadScreen(post.id, post.sub, start = post))
         }
     }
+}
+
+/** Hands an outside page to the reader's own browser. */
+private fun App.browse(address: String) {
+    playback.stop()
+    val open = Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)
+    if (runCatching { context.startActivity(open) }.isFailure) tell("No browser could open this link")
 }
