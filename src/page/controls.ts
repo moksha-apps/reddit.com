@@ -1,5 +1,5 @@
 import type { Ready } from "./area.ts";
-import { attr, deep, until, unwrap, wait, words } from "./dom.ts";
+import { all as every, attr, deep, until, unwrap, wait, words } from "./dom.ts";
 import { html } from "./transport.ts";
 
 /** Why a control could not be prepared, in a word the applet knows. */
@@ -63,48 +63,60 @@ const inside = (node: Node, outer: Node): boolean => {
   return false;
 };
 
-/**
- * Whether what opened surely belongs to [opener]. Each prepared part gets a box of its own and takes the last one
- * away, so nothing older can appear in it. Elsewhere it has to be in the same component, or named by the opener.
- */
-function owns(opener: HTMLElement, one: HTMLElement): boolean {
-  const box = document.getElementById(HOST);
-  if (box && inside(opener, box) && inside(one, box)) return true;
-  const home = (opener.getRootNode() as ShadowRoot).host;
-  const named = attr(opener, "aria-controls");
-  return !!home && inside(one, home) || !!named && !!one.closest(`#${CSS.escape(named)}`);
+/** What the last opener showed, and the parts of the page it came from. */
+let last: { shows: HTMLElement[]; homes: Element[] } = { shows: [], homes: [] };
+
+/** The part of the page that draws an opener and what it opens. The element around the whole page tells nothing. */
+function home(opener: HTMLElement): Element | null {
+  if (opener.localName.includes("-")) return opener;
+  const outer = (opener.getRootNode() as ShadowRoot).host;
+  if (outer) return outer;
+  const named = opener.closest("[post-id], [comment-id], [thingid]");
+  if (named) return named;
+  for (let at = opener.parentElement; at && at.localName !== "shreddit-app"; at = at.parentElement) if (at.localName.includes("-")) return at;
+  return null;
 }
 
-/** What the last opener showed, and whether an opener may still show something nobody waits for anymore. */
-let last: HTMLElement[] = [];
-let owed = false;
-
 /**
- * Presses an opener until its menu or question is there, and gives a look at what it holds now. A late one of an
- * earlier opener would look the same, so when it cannot be told whose it is, this stops. The page is loaded again
- * then, which is the only way to be rid of a menu that is still on its way.
+ * Presses an opener until its menu or question is there, and gives a look at what it holds now. Only what belongs to
+ * this opener counts: it stands in the same part of the page, the opener names it, or it is a question that Reddit
+ * took out of that part to put it at the end of the page. Anything else could belong to another post, so it stops
+ * the press, also when it is the first thing to open.
  */
 async function open(opener: HTMLElement, press: () => void, all: () => HTMLElement[], signal: AbortSignal, times: number, ms: number): Promise<() => HTMLElement[]> {
-  await until(() => !last.some(shown), signal, 1500);
-  if (last.some(shown)) throw new Unready("mixed");
+  // An item of the open menu may ask its own question. It belongs to what opened that menu.
+  const child = last.shows.some(one => shown(one) && inside(opener, one));
+  if (!child) {
+    await until(() => !last.shows.some(shown), signal, 1500);
+    if (last.shows.some(shown)) throw new Unready("mixed");
+  }
+  const own = home(opener);
+  const homes = [...child ? last.homes : [], ...own ? [own] : []];
+  const moved = new Set<Node>();
+  for (const part of homes) for (const card of [...part.querySelectorAll("rpl-modal-card"), ...part.shadowRoot ? every(part.shadowRoot, "rpl-modal-card") : []]) moved.add(card);
+  const left = (records: MutationRecord[]) => {
+    for (const record of records) for (const node of record.removedNodes) if (node instanceof Element) for (const one of [node, ...node.querySelectorAll("rpl-modal-card")]) if (one.localName === "rpl-modal-card") moved.add(one);
+  };
+  const watch = new MutationObserver(left);
+  for (const part of homes) for (const root of [part, part.shadowRoot]) if (root) watch.observe(root, { childList: true, subtree: true });
+  const named = attr(opener, "aria-controls");
+  const owns = (one: HTMLElement) => moved.has(one) || homes.some(part => inside(one, part)) || !!named && !!one.closest(`#${CSS.escape(named)}`);
   // Some pages always show a menu. It was there before, so it is not the answer.
   const old = new Set(all());
-  const opened = () => all().filter(one => !old.has(one));
-  const doubtful = owed;
-  owed = true;
-  for (let pass = 0; pass < times && !signal.aborted; pass++) {
-    press();
-    if (!await until(() => opened().length, signal, ms)) continue;
-    last = opened();
-    const own = last.every(one => owns(opener, one));
-    if (!own && doubtful) break;
-    owed = doubtful || !own && pass > 0;
-    return () => {
-      const now = opened();
-      if (own && !now.every(one => owns(opener, one))) throw new Unready("mixed");
-      return last = now;
-    };
-  }
+  const opened = () => {
+    left(watch.takeRecords());
+    const now = all().filter(one => !old.has(one));
+    if (!now.every(owns)) throw new Unready("mixed");
+    return now;
+  };
+  try {
+    for (let pass = 0; pass < times && !signal.aborted; pass++) {
+      press();
+      if (!await until(() => opened().length, signal, ms)) continue;
+      last = { shows: opened(), homes };
+      return () => last.shows = opened();
+    }
+  } finally { watch.disconnect(); }
   throw new Unready("mixed");
 }
 

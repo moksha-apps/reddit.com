@@ -107,6 +107,12 @@ export const attach: Command<{ files: string[]; video?: boolean; target: string;
 /** The words of a flair without its picture codes, such as ":logo:", unless it has nothing else. */
 const plain = (text: string) => text.replace(/:[\w-]+:/g, " ").replace(/\s+/g, " ").trim() || text;
 
+/** Stops when what opened names another post. */
+function belongs(opened: Element, id: string) {
+  const named = attr(opened, "post-id") || attr(opened, "thing-id");
+  if (named && named !== id || document.querySelectorAll(opened.localName).length !== 1) throw new Unready("mixed");
+}
+
 export const writing: Area = {
   stages: {
     /**
@@ -176,12 +182,17 @@ export const writing: Area = {
       await need(() => document.querySelector(`shreddit-post[id="${CSS.escape(String(id))}"]`), signal, 12_000);
       (await choose(() => deep(document, `shreddit-post-overflow-menu[post-id="${CSS.escape(String(id))}"] button`), /^(add|edit|change) post flair/i, signal)).click();
       const modal = await need(() => document.querySelector("shreddit-update-post-flair-modal"), signal, 12_000);
+      belongs(modal, String(id));
       const find = () => modal.querySelector<HTMLElement>(`faceplate-radio-input[value="${CSS.escape(String(value) || "remove-flair")}"]`);
       const choice = await need(find, signal);
-      const chosen = () => attr(find(), "aria-checked") === "true";
+      const chosen = () => {
+        const marked = [...modal.querySelectorAll("faceplate-radio-input")].filter(one => attr(one, "aria-checked") === "true");
+        return marked.length === 1 && marked[0] === find();
+      };
       // The dialog names the flair the post has now. What is marked in it can be a choice nobody saved.
       if (modal.getAttribute("current-flair-id") === String(value)) return { target: null, answers: [], names: "" };
       if (!chosen()) choice.click();
+      await need(chosen, signal);
       const target = await need(() => within<HTMLElement>(modal, 'button[slot="primaryButton"]:not([disabled])'), signal);
       return { target, answers: ["UpdatePostFlair", "ClearPostFlair"], names: String(id), holds: chosen };
     },
@@ -193,6 +204,7 @@ export const writing: Area = {
       await need(() => document.querySelector(`shreddit-post[id="${id}"]`), signal, 12_000);
       (await choose(() => deep(document, `shreddit-post-overflow-menu[post-id="${id}"] button`), /^edit post/i, signal)).click();
       const form = await need(() => document.querySelector("edit-post-form"), signal, 12_000);
+      belongs(form, id);
       const field = await need(() => { const found = deep<HTMLElement>(form, "[contenteditable]"); return found?.offsetHeight ? found : null; }, signal, 12_000);
       const target = await need(() => deep<HTMLElement>(form, '[slot="submit-button"]'), signal);
       await wait(300);

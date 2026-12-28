@@ -1,6 +1,6 @@
 import type { Area, Ask, Read, Ready, Result, Row, Stage } from "../area.ts";
 import { bring, choose, confirm, editor, need, toggle, told, Unready } from "../controls.ts";
-import { attr, deep, has, link, number, pause, time, until, unwrap, wait, words } from "../dom.ts";
+import { attr, deep, has, link, number, pause, time, until, unwrap, wait, within, words } from "../dom.ts";
 import { following, post, posts } from "../posts.ts";
 import { rich } from "../rich.ts";
 import { html, publicHtml } from "../transport.ts";
@@ -75,23 +75,40 @@ const POST = /^t3_[a-z0-9]+$/;
 const COMMENT = /^t1_[a-z0-9]+$/;
 
 /** The card Reddit's own feeds show for one post. */
-async function card(ask: Ask, signal: AbortSignal): Promise<{ id: string; host: HTMLElement; node: HTMLElement }> {
+/** A part of the page that shows one post or comment, and the elements in it that carry its ID. */
+interface Part { id: string; host: HTMLElement; own: HTMLElement[] }
+
+async function card(ask: Ask, signal: AbortSignal): Promise<Part & { node: HTMLElement }> {
   const id = String(ask.id);
   if (!POST.test(id)) throw new Unready("missing");
   const host = await bring(`/svc/shreddit/partial-feed-post/${id}?pvc=SubredditFeed&fvt=cardView`, signal);
-  const node = host.querySelector<HTMLElement>("shreddit-post");
+  const node = host.querySelector<HTMLElement>(`shreddit-post[id="${id}"]`);
   if (!node) throw new Unready("missing");
-  return { id, host, node };
+  return { id, host, node, own: [node] };
 }
 
 /** One comment without its replies. */
-async function said(ask: Ask, signal: AbortSignal): Promise<{ id: string; host: HTMLElement }> {
+async function said(ask: Ask, signal: AbortSignal): Promise<Part> {
   const id = String(ask.id);
   if (!COMMENT.test(id)) throw new Unready("missing");
   const query = new URLSearchParams({ depth: "0", subredditName: String(ask.sub ?? "") });
   const host = await bring(`/svc/shreddit/comment/${id}?${query}`, signal);
-  if (!host.querySelector(`[thingid="${id}"], [comment-id="${id}"]`)) throw new Unready("missing");
-  return { id, host };
+  const own = [...host.querySelectorAll<HTMLElement>(`[thingid="${id}"], [comment-id="${id}"]`)];
+  if (!own.length) throw new Unready("missing");
+  return { id, host, own };
+}
+
+/** The button that opens the menu of exactly this post or comment. */
+function opener({ id, own }: Part, selector: string): HTMLElement | null {
+  for (const one of own) {
+    const button = within<HTMLElement>(one, selector);
+    if (!button) continue;
+    const menu = button.closest("[post-id], [comment-id], [thingid]") ?? (button.getRootNode() as ShadowRoot).host;
+    const names = ["comment-id", "thingid", "post-id"].map(name => attr(menu, name)).filter(name => name.startsWith(id.slice(0, 3)));
+    if (names.some(name => name !== id)) throw new Unready("mixed");
+    return button;
+  }
+  return null;
 }
 
 /** The arrow to press for a wish of 1, -1 or 0. Pressing a lit arrow takes the vote back. */
@@ -109,11 +126,11 @@ async function arrow(root: () => ParentNode | null | undefined, wish: unknown, s
 }
 
 /** A switch in the menu of a post or a comment. */
-const item = (part: (ask: Ask, signal: AbortSignal) => Promise<{ id: string; host: HTMLElement }>, trigger: string, label: RegExp, operation: string): Stage =>
+const item = (part: (ask: Ask, signal: AbortSignal) => Promise<Part>, trigger: string, label: RegExp, operation: string): Stage =>
   async (ask, signal): Promise<Ready> => {
-    const { id, host } = await part(ask, signal);
-    const found = await choose(() => deep(host, trigger), label, signal);
-    return { ...toggle(found, ask.value), answers: [operation], names: id };
+    const found = await part(ask, signal);
+    const entry = await choose(() => opener(found, trigger), label, signal);
+    return { ...toggle(entry, ask.value), answers: [operation], names: found.id };
   };
 const POST_MENU = "shreddit-post-overflow-menu button";
 const COMMENT_MENU = "#overflow-trigger";
@@ -182,13 +199,14 @@ export const reading: Area = {
       return { ...await arrow(() => node.shadowRoot, ask.value, signal), answers: ["UpdatePostVoteState"], names: id };
     },
     async voteComment(ask, signal) {
-      const { id, host } = await said(ask, signal);
-      return { ...await arrow(() => host.querySelector("shreddit-comment-action-row")?.shadowRoot, ask.value, signal), answers: ["UpdateCommentVoteState"], names: id };
+      const { id, own } = await said(ask, signal);
+      const row = () => own.map(one => one.matches("shreddit-comment-action-row") ? one : one.querySelector("shreddit-comment-action-row")).find(Boolean);
+      return { ...await arrow(() => row()?.shadowRoot, ask.value, signal), answers: ["UpdateCommentVoteState"], names: id };
     },
     /** A vote in a poll. Reddit takes one vote and shows the results from then on, so it cannot be changed. */
     async votePoll(ask, signal) {
-      const { id, host } = await card(ask, signal);
-      const box = await need(() => host.querySelector<HTMLElement>("shreddit-post-poll"), signal);
+      const { id, node } = await card(ask, signal);
+      const box = await need(() => node.querySelector<HTMLElement>("shreddit-post-poll"), signal);
       // Without options the poll is over or was answered elsewhere, and which option was taken cannot be told from here.
       if (!box.querySelector('faceplate-radio-input[name="poll"]')) throw new Unready("missing");
       const option = [...box.querySelectorAll<HTMLElement>('faceplate-radio-input[name="poll"]')].find(one => attr(one, "value") === String(ask.value));
@@ -204,11 +222,11 @@ export const reading: Area = {
     hidePost: item(card, POST_MENU, /^(?:un)?hide(?: post)?$/i, "UpdatePostHideState"),
     /** Offered only for a post that Reddit suggested. Its feed says so on the menu, and the card alone does not. */
     async fewerPost(ask, signal) {
-      const { host } = await card(ask, signal);
-      const menu = await need(() => host.querySelector<HTMLElement>("shreddit-post-overflow-menu"), signal);
+      const found = await card(ask, signal);
+      const menu = await need(() => found.node.querySelector<HTMLElement>("shreddit-post-overflow-menu"), signal);
       menu.setAttribute("is-recommended-post", "");
       menu.setAttribute("recommendation-source", String(ask.source));
-      return { target: await choose(() => deep(host, POST_MENU), /fewer/i, signal), answers: ["UpdateRecommendationPreferences"], names: String(ask.sub) };
+      return { target: await choose(() => opener(found, POST_MENU), /fewer/i, signal), answers: ["UpdateRecommendationPreferences"], names: String(ask.sub) };
     },
     followPost: item(card, POST_MENU, /follow/i, "UpdatePostFollowState"),
     repliesPost: item(card, POST_MENU, /reply notifications/i, "UpdatePostSendRepliesState"),
@@ -242,9 +260,10 @@ export const reading: Area = {
       return { ...await editor(host, signal), answers: ["/create-comment"], names: "", result: reply => created(reply, id), proves: true };
     },
     async editComment(ask, signal) {
-      const { id, host } = await said(ask, signal);
-      (await choose(() => deep(host, COMMENT_MENU), /^edit comment/i, signal)).click();
-      return { ...await editor(host, signal), answers: ["UpdateComment", "/edit-comment", "/svc/shreddit/comment"], names: id };
+      const found = await said(ask, signal);
+      const { id } = found;
+      (await choose(() => opener(found, COMMENT_MENU), /^edit comment/i, signal)).click();
+      return { ...await editor(found.host, signal), answers: ["UpdateComment", "/edit-comment", "/svc/shreddit/comment"], names: id };
     },
   },
 
