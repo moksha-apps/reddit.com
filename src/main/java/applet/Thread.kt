@@ -189,8 +189,9 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             }
             if (!loaded && !loading) load(live)
         }
-        LaunchedEffect(post?.id, live.account.covered) {
-            if (!live.account.covered) post?.let(live.data::opened)
+        val warned = post?.let { live.marks.of(it.id) }
+        LaunchedEffect(post?.id, warned?.nsfw, warned?.spoiler, live.account.covered) {
+            if (!live.account.covered) post?.let { live.data.opened(it, live.marks.of(it.id)) }
         }
         val visible = LocalFront.current && app.front && !app.away && !live.account.covered
         LaunchedEffect(order, visible, failed) {
@@ -324,7 +325,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     @Composable
     private fun Head(app: App, live: Live, post: Post) {
         val held = live.marks.of(id)
-        val covered = app.covers(post, held)
+        val covered = app.covers(held)
         Column(Modifier.fillMaxWidth().background(colors.card).ruled().padding(top = 4.dp)) {
             PostHead(app, live, post, "", { app.show { PostSheet(app, live, post) } }, detail = true)
             androidx.compose.foundation.text.BasicText(post.title, Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 8.dp).semantics { heading() }, style = style(21, colors.text, FontWeight.Bold, height = 28f))
@@ -333,14 +334,14 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             MediaBox(app, post, held, Modifier.padding(horizontal = 16.dp))
             val edited = held.edited
             if (covered) {
-                if (post.media == null) Cover(held, Modifier.padding(horizontal = 16.dp)) { app.bare[id] = Unit }
+                if (post.media == null) Cover(app, held, Modifier.padding(horizontal = 16.dp)) { app.bare[id] = Unit }
             }
             else if (edited != null) Prose(paragraphs(edited), Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), open = app::follow, show = app.lifting())
             else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = app::follow, show = app.lifting()) }
             else if (post.text.isNotEmpty()) Label(post.text, Modifier.padding(horizontal = 16.dp), 16, height = 23f)
             if (!covered && post.body != null && post.cut) Pill("Read the rest on Reddit", Modifier.padding(horizontal = 16.dp), quiet = true) { app.reveal(post.path, "Reddit") }
             if (!covered) post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
-            if (!covered) post.cross?.let { CrossBox(app, it, Modifier.padding(horizontal = 16.dp)) }
+            if (!covered) post.cross?.let { CrossBox(app, live, it, Modifier.padding(horizontal = 16.dp)) }
             if (post.ratio > 0) Label("${(post.ratio * 100).toInt()}% upvoted", Modifier.padding(start = 16.dp, top = 8.dp), 13, colors.quiet)
             PostBar(app, live, post) { if (!closed && !post.locked && !post.archived && post.comments == 0L) answer(app) else app.scope.launch { state.animateScrollToItem(if (comment.isEmpty()) 1 else 2) } }
         }

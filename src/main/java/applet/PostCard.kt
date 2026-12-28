@@ -25,15 +25,20 @@ import androidx.compose.ui.unit.*
 
 val Corner = RoundedCornerShape(3.dp)
 
-/** Whether [post] is out of sight: because of a warning, or because Reddit has not said yet whether it needs one. */
-fun App.covers(post: Post, held: Held) =
-    (!held.known || held.nsfw && appearance.blur || held.spoiler) && !bare.containsKey(post.id)
+/** Whether a post is out of sight: because of a warning, or because Reddit has not said yet whether it needs one. */
+fun App.covers(held: Held) =
+    (!held.known || held.nsfw == true && appearance.blur || held.spoiler == true) && !bare.containsKey(held.id)
+
+/** Asks for the warnings of a post on screen that came without them. */
+@Composable
+fun Looks(live: Live, held: Held) = LaunchedEffect(held.id, held.known) { live.marks.look(held.id) }
 
 /** A post in a list, in the shape the reader chose. [inside] is the community whose own page this is. */
 @Composable
 fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
     val held = live.marks.of(post.id)
     if (held.gone) return
+    Looks(live, held)
     Box(Modifier.animateContentSize(Motion.grow())) {
         if (held.hidden) Row(Modifier.fillMaxWidth().background(colors.field).ruled().padding(start = 16.dp, end = 4.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
             Label("Post hidden", Modifier.weight(1f), 14, colors.text, FontWeight.Bold)
@@ -70,7 +75,7 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
                 Column(Modifier.weight(1f)) {
                     Label((if (inside.isNotEmpty() || post.personal) who(post) else post.subName) + " · " + ago(post.at), size = 13, color = colors.quiet, lines = 1)
                     Label(post.title, Modifier.padding(vertical = 3.dp), 15, ink, FontWeight.Bold, 2, height = 20f)
-                    Label(listOfNotNull(if (post.hidden) null else counted(held.score, "vote"), counted(post.comments, "comment"), if (held.nsfw) "18+" else null, if (held.spoiler) "Spoiler" else null).joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
+                    Label(listOfNotNull(if (post.hidden) null else counted(held.score, "vote"), counted(post.comments, "comment"), if (held.nsfw == true) "18+" else null, if (held.spoiler == true) "Spoiler" else null).joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
                 }
                 VoteTap(1, held, post.archived) { app.vote(live, post.id, post.sub, 1, post.archived) }
                 Tap(Icons.Dots, "More options", tint = colors.quiet, size = 20.dp, action = menu)
@@ -81,12 +86,12 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
         if (density == Density.CARD) {
             Label(post.title, edge, 17, ink, FontWeight.Bold, 6, height = 23f)
             Flags(post, held, edge.padding(top = 8.dp))
-            val covered = app.covers(post, held)
+            val covered = app.covers(held)
             if (post.media != null) MediaBox(app, post, held, edge.padding(top = 10.dp))
-            else if (covered) Cover(held, edge.padding(top = 10.dp)) { app.bare[post.id] = Unit }
+            else if (covered) Cover(app, held, edge.padding(top = 10.dp)) { app.bare[post.id] = Unit }
             else if (post.text.isNotEmpty()) Label(post.text, edge.padding(top = 6.dp), 15, colors.quiet, lines = 3, height = 23f)
             if (!covered) post.poll?.let { PollBox(app, live, post, it, edge) }
-            if (!covered) post.cross?.let { CrossBox(app, it, edge) }
+            if (!covered) post.cross?.let { CrossBox(app, live, it, edge) }
         } else {
             Row(edge.fillMaxWidth()) {
                 Label(post.title, Modifier.weight(1f), 16, ink, FontWeight.Bold, 3, height = 21f)
@@ -136,13 +141,13 @@ fun JoinButton(joined: Boolean, modifier: Modifier = Modifier, height: Dp = 36.d
 @Composable
 fun Flags(post: Post, held: Held, modifier: Modifier) {
     val flair = held.flair ?: post.flair
-    if (!post.affiliate && !post.promoted && !post.pinned && !held.nsfw && !held.spoiler && !post.locked && !post.archived && flair.isEmpty() && post.removed.isEmpty()) return
+    if (!post.affiliate && !post.promoted && !post.pinned && held.nsfw != true && held.spoiler != true && !post.locked && !post.archived && flair.isEmpty() && post.removed.isEmpty()) return
     FlowRow(modifier, Arrangement.spacedBy(6.dp), Arrangement.spacedBy(4.dp)) {
         if (post.pinned) Badge("Pinned", Icons.Pin)
         if (post.locked) Badge("Locked", Icons.Lock)
         if (post.archived) Badge("Archived", Icons.Archive)
-        if (held.nsfw) Badge("18+", ink = colors.danger, outline = true)
-        if (held.spoiler) Badge("Spoiler", Icons.EyeOff)
+        if (held.nsfw == true) Badge("18+", ink = colors.danger, outline = true)
+        if (held.spoiler == true) Badge("Spoiler", Icons.EyeOff)
         if (post.removed.isNotEmpty()) Badge("Removed", ink = colors.danger, outline = true)
         if (post.affiliate) Badge("Brand affiliate")
         if (flair.isNotEmpty()) Badge(flair)
@@ -219,12 +224,12 @@ fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, rep
 @Composable
 fun MediaBox(app: App, post: Post, held: Held, modifier: Modifier = Modifier) {
     val media = post.media ?: return
-    val covered = app.covers(post, held)
+    val covered = app.covers(held)
     var requested by remember(post.id) { mutableStateOf(false) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val wide = constraints.maxWidth.coerceIn(320, 1080)
         when {
-            covered -> Cover(held) { app.bare[post.id] = Unit }
+            covered -> Cover(app, held) { app.bare[post.id] = Unit }
             app.appearance.asks && !requested -> {
                 Pill(if (media is Video) "Load video preview" else "Load preview", Modifier.padding(vertical = 6.dp), quiet = true) { requested = true }
             }
@@ -243,14 +248,15 @@ private val Media.shape: Float get() = when (this) {
 
 /** Hides a spoiler, or something the reader's settings keep out of sight, until it is asked for. */
 @Composable
-fun Cover(held: Held, modifier: Modifier = Modifier, open: () -> Unit) {
+fun Cover(app: App, held: Held, modifier: Modifier = Modifier, open: () -> Unit) {
     val box = modifier.fillMaxWidth().clip(Corner).background(colors.field).border(1.dp, colors.line, Corner)
-    if (held.nsfw || !held.known) Column(box.padding(start = 13.dp, end = 13.dp, top = 13.dp, bottom = 8.dp)) {
+    val adult = held.nsfw == true && app.appearance.blur
+    if (adult || !held.known) Column(box.padding(start = 13.dp, end = 13.dp, top = 13.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.EyeOff, colors.text, Modifier.padding(end = 8.dp), 18.dp)
-            Label(if (held.nsfw) "Adult content" else "Not checked yet", size = 15, weight = FontWeight.Bold)
+            Label(if (adult) "Adult content" else "Not checked yet", size = 15, weight = FontWeight.Bold)
         }
-        Label(if (held.nsfw) "Hidden because of your settings." else "Reddit hasn’t said yet whether this needs a warning.", Modifier.padding(top = 4.dp, bottom = 4.dp), 14, colors.quiet)
+        Label(if (adult) "Hidden because of your settings." else "Reddit hasn’t said yet whether this needs a warning.", Modifier.padding(top = 4.dp, bottom = 4.dp), 14, colors.quiet)
         Pill("Show it", quiet = true, action = open)
     } else Box(box.heightIn(min = 96.dp), Alignment.Center) { Pill("Show spoiler", quiet = true, action = open) }
 }
@@ -316,16 +322,19 @@ private fun LinkName(media: Preview, post: Post) = Row(Modifier.fillMaxWidth().h
 
 /** A post in a grid, as its picture alone. */
 @Composable
-fun PostTile(app: App, live: Live, post: Post, modifier: Modifier) =
+fun PostTile(app: App, live: Live, post: Post, modifier: Modifier) {
+    val held = live.marks.of(post.id)
+    Looks(live, held)
     Box(modifier.background(colors.field).clickable(role = Role.Button) { app.open(ThreadScreen(post.id, post.sub, start = post)) }.semantics { contentDescription = post.title }, Alignment.Center) {
         val still = post.still
         when {
             still.isEmpty() -> Icon(if (post.media is Preview) Icons.Link else Icons.Photo, colors.quiet)
-            app.covers(post, live.marks.of(post.id)) -> Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture")
+            app.covers(held) -> Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture")
             else -> Picture(still, 480, Modifier.fillMaxSize(), label = "Preview")
         }
         (post.media as? Video)?.takeIf { it.seconds > 0 }?.let { Note(clock(it.seconds), Modifier.align(Alignment.BottomEnd).padding(5.dp)) }
     }
+}
 
 /** The smallest picture that stands for the post. */
 private val Post.still get() = when (val media = media) {
@@ -340,7 +349,7 @@ private fun Thumb(app: App, post: Post, held: Held, modifier: Modifier) {
     val media = post.media ?: return
     val place = modifier.size(84.dp, 64.dp)
     val still = post.still
-    if (still.isEmpty() || app.covers(post, held)) {
+    if (still.isEmpty() || app.covers(held)) {
         Box(place.background(colors.field, Corner), Alignment.Center) { Icon(if (still.isNotEmpty()) Icons.EyeOff else if (media is Preview) Icons.Link else Icons.Photo, colors.quiet) }
         return
     }
@@ -389,15 +398,24 @@ fun PollBox(app: App, live: Live, post: Post, first: Poll, modifier: Modifier = 
 }
 
 @Composable
-fun CrossBox(app: App, cross: Cross, modifier: Modifier = Modifier, opens: Boolean = true) =
-    Row(modifier.padding(top = 8.dp).fillMaxWidth().clip(Corner).border(1.dp, colors.line, Corner).clickable(opens, role = Role.Button, onClickLabel = "Open original post") { app.follow(cross.path) }.padding(12.dp)) {
+fun CrossBox(app: App, live: Live, cross: Cross, modifier: Modifier = Modifier) {
+    val held = live.marks.of(cross.id)
+    Looks(live, held)
+    val covered = app.covers(held)
+    Row(modifier.padding(top = 8.dp).fillMaxWidth().clip(Corner).border(1.dp, colors.line, Corner).clickable(role = Role.Button, onClickLabel = "Open original post") { app.follow(cross.path) }.padding(12.dp)) {
         Column(Modifier.weight(1f)) {
             Label("Crossposted from ${cross.sub}", size = 13, color = colors.quiet, lines = 1)
             Label(cross.title, Modifier.padding(top = 4.dp), 15, colors.text, FontWeight.Bold, 3)
-            if (cross.text.isNotEmpty()) Label(cross.text, Modifier.padding(top = 4.dp), 14, colors.quiet, lines = 3)
+            if (covered) Label(if (held.known) held.named("") else "Not checked yet", Modifier.padding(top = 4.dp), 14, colors.quiet)
+            else if (cross.text.isNotEmpty()) Label(cross.text, Modifier.padding(top = 4.dp), 14, colors.quiet, lines = 3)
         }
-        cross.still?.let { Picture(it.small.ifEmpty { it.url }, 320, Modifier.padding(start = 12.dp).size(72.dp), Corner) }
+        cross.still?.let {
+            val place = Modifier.padding(start = 12.dp).size(72.dp)
+            if (covered) Box(place.background(colors.field, Corner), Alignment.Center) { Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture") }
+            else Picture(it.small.ifEmpty { it.url }, 320, place, Corner)
+        }
     }
+}
 
 /** The flairs that the post's community offers. */
 @Composable
@@ -436,8 +454,8 @@ fun PostSheet(app: App, live: Live, post: Post) {
     if (own) {
         if (post.type == "text" || post.body != null) SheetRow("Edit text", Icons.Edit) { act { app.open(EditScreen(post.id, post.sub, post.path, post.body, post.cut, held.edited, title = post.title)) } }
         if (!post.sub.startsWith("u_")) SheetRow("Change flair", Icons.Tag) { app.show { FlairSheet(app, live, post) } }
-        SheetRow(if (held.nsfw) "Remove 18+ mark" else "Mark as 18+", Icons.Warn) { act { live.marks.adult(post.id) } }
-        SheetRow(if (held.spoiler) "Remove spoiler mark" else "Mark as spoiler", Icons.EyeOff) { act { live.marks.spoiler(post.id) } }
+        SheetRow(if (held.nsfw == true) "Remove 18+ mark" else "Mark as 18+", Icons.Warn) { act { live.marks.adult(post.id) } }
+        SheetRow(if (held.spoiler == true) "Remove spoiler mark" else "Mark as spoiler", Icons.EyeOff) { act { live.marks.spoiler(post.id) } }
         SheetRow(if (held.replies) "Turn off reply notifications" else "Turn on reply notifications", if (held.replies) Icons.BellOff else Icons.Bell) { act { live.marks.replies(post.id, post.sub) } }
         SheetRow("Insights", Icons.Stats, detail = "Opens on Reddit") { app.reveal(post.path, "Post insights") }
         if (post.crosspostable) crosspost()

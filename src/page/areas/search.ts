@@ -44,7 +44,8 @@ function found(node: Element): Row | null {
     return { k: "found", id, path: address, title: attr(title, "aria-label") || words(title ?? null), sub: place?.[2] ?? "", subName: place ? `${place[1] === "r" ? "r" : "u"}/${place[2]}` : "",
       icon: link(attr([...node.querySelectorAll("img")].find(one => one !== media && /community|styles|thumbs|avatar/i.test(attr(one, "src"))), "src")),
       at: time(attr(node.querySelector("faceplate-timeago"), "ts")), score, comments, image: sized(media, 640), w: number(attr(media, "width")), h: number(attr(media, "height")),
-      nsfw: !!node.querySelector('[icon-name*="nsfw"], .nsfw'), spoiler: !!node.querySelector('[icon-name*="spoiler"]') };
+      // An icon proves a warning. Its absence proves nothing here, so the applet asks for the post itself.
+      nsfw: node.querySelector('[icon-name*="nsfw"], .nsfw') ? true : null, spoiler: node.querySelector('[icon-name*="spoiler"]') ? true : null };
   }
   return null;
 }

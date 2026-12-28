@@ -87,6 +87,15 @@ export function story(address: string): string {
   return url.href;
 }
 
+/**
+ * Whether a post carries a warning, or null when this element cannot tell. Reddit leaves the attribute out on ordinary posts,
+ * so its absence means no only where the attributes that every whole post has are there.
+ */
+function warning(node: Element, name: "nsfw" | "spoiler"): boolean | null {
+  if (has(node, name)) return true;
+  return node.localName === "shreddit-post" && ["post-title", "permalink", "author", "created-timestamp"].every(one => node.hasAttribute(one)) ? false : null;
+}
+
 /** A post from its `shreddit-post` element. A whole one also has its body, which a list leaves out. */
 export function post(node: Element, whole = false): Row | null {
   const id = attr(node, "id");
@@ -111,7 +120,7 @@ export function post(node: Element, whole = false): Row | null {
     score: number(attr(node, "score")), hidden: !node.hasAttribute("score"), comments: number(attr(node, "comment-count")), awards: number(attr(node, "award-count")),
     ratio: number(attr(node, "upvote-ratio")), at: time(attr(node, "created-timestamp")), domain: attr(node, "domain"),
     flair: words(flair?.querySelector('[aria-label^="Flair"]') ?? flair), language: attr(node, "post-language"),
-    nsfw: has(node, "nsfw"), spoiler: has(node, "spoiler"), locked: has(node, "locked"), pinned: has(node, "stickied") || has(node, "pinned"),
+    nsfw: warning(node, "nsfw"), spoiler: warning(node, "spoiler"), locked: has(node, "locked"), pinned: has(node, "stickied") || has(node, "pinned"),
     archived: !!node.querySelector('[slot="post-archived-banner"]'), removed: words(node.querySelector('[slot="post-removed-banner"]')),
     vote: vote === "upvote" ? 1 : vote === "downvote" ? -1 : 0, saved: has(menu, "is-post-saved"), followed: has(menu, "is-post-followed"), replies: has(menu, "is-receiving-post-replies"),
     suggested: has(menu, "is-recommended-post") ? attr(menu, "recommendation-source") : "",
@@ -130,6 +139,7 @@ function cross(node: Element): Record<string, unknown> {
     path: address ? new URL(address).pathname : "", sub: community ? `${community[1] === "r" ? "r" : "u"}/${community[2]}` : "",
     title: words(box.querySelector('h2, h3, [id*="title"], [data-testid*=title]')) || attr(node, "aria-label") || words(node).slice(0, 300),
     media: picture(box.querySelector("img[srcset]")), text: excerpt(box.querySelector('[id$="-post-rtjson-content"], .md'), 200),
+    nsfw: warning(node, "nsfw"), spoiler: warning(node, "spoiler"),
   };
 }
 

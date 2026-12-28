@@ -23,12 +23,7 @@ fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
                 app.show {
                     SheetTitle("Discussions")
                     for (post in row.discussions) {
-                        val title = when {
-                            post.spoiler -> "Spoiler"
-                            post.nsfw -> "Adult post"
-                            else -> post.title
-                        }
-                        Line(post.subName, title, glyph = Icons.Comment) {
+                        Line(post.subName, live.marks.of(post.id).named(post.title), glyph = Icons.Comment) {
                             app.open(ThreadScreen(post.id, post.sub, start = post))
                         }
                     }
@@ -97,13 +92,14 @@ fun FoundCard(app: App, live: Live, row: Found) {
     val post = remember(row) { row.post }
     val held = live.marks.of(row.id)
     if (held.gone || held.hidden) return
+    Looks(live, held)
     val opened = row.id in live.data.openedIds
     val open = { app.open(ThreadScreen(row.id, row.sub)) }
     Column(Modifier.fillMaxWidth().background(colors.card).ruled().semantics { if (opened) stateDescription = "Opened before" }.clickable(role = Role.Button, onClickLabel = "Open post", onClick = open)) {
         PostHead(app, live, post, "", { app.show { PostSheet(app, live, post) } })
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Label(row.title, Modifier.weight(1f), 16, if (opened) colors.quiet else colors.text, FontWeight.Bold, 3, height = 21f)
-            if (row.image.isNotEmpty()) Shot(app, row, held, Modifier.padding(start = 12.dp).size(84.dp, 64.dp).clip(Corner))
+            if (row.image.isNotEmpty()) Shot(app, live, row, held, Modifier.padding(start = 12.dp).size(84.dp, 64.dp).clip(Corner))
         }
         Flags(post, held, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         PostBar(app, live, post, reply = open)
@@ -112,8 +108,9 @@ fun FoundCard(app: App, live: Live, row: Found) {
 
 /** The picture of a found post, unless it should stay covered. */
 @Composable
-private fun Shot(app: App, row: Found, held: Held, modifier: Modifier, wide: Int = 320) = Box(modifier.background(colors.field), Alignment.Center) {
-    if (app.covers(row.post, held)) Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture")
+private fun Shot(app: App, live: Live, row: Found, held: Held, modifier: Modifier, wide: Int = 320) = Box(modifier.background(colors.field), Alignment.Center) {
+    Looks(live, held)
+    if (app.covers(held)) Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture")
     else Picture(row.image, wide, Modifier.fillMaxSize(), label = "Preview")
 }
 
@@ -129,7 +126,7 @@ fun TileRow(app: App, live: Live, row: Tiles, height: Dp, modifier: Modifier = M
         for (one in row.items) {
             val place = Modifier.weight(1f).height(height)
             when (one) {
-                is Found -> Shot(app, one, live.marks.of(one.id), place.clickable(role = Role.Button) { app.open(ThreadScreen(one.id, one.sub)) }.semantics { contentDescription = one.title }, 480)
+                is Found -> Shot(app, live, one, live.marks.of(one.id), place.clickable(role = Role.Button) { app.open(ThreadScreen(one.id, one.sub)) }.semantics { contentDescription = one.title }, 480)
                 is Post -> PostTile(app, live, one, place)
                 else -> Unit
             }

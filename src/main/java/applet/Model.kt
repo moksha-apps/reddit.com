@@ -28,14 +28,16 @@ sealed interface Media
 
 @Immutable data class Option(val id: String, val text: String, val votes: Long, val chosen: Boolean)
 @Immutable data class Poll(val open: Boolean, val options: List<Option>, val total: Long, val ends: Long)
-@Immutable data class Cross(val path: String, val sub: String, val title: String, val still: Still?, val text: String)
+/** The first post inside a crosspost. A warning is null where Reddit does not say. */
+@Immutable data class Cross(val id: String, val path: String, val sub: String, val title: String, val still: Still?, val text: String, val nsfw: Boolean?, val spoiler: Boolean?)
 
 @Immutable
 data class Post(
     override val id: String, val type: String, val title: String, val path: String, val url: String,
     val author: String, val authorId: String, val gone: Boolean, val sub: String, val subName: String, val subId: String, val icon: String,
     val score: Long, val hidden: Boolean, val comments: Long, val awards: Int, val ratio: Float, val at: Long, val domain: String, val flair: String,
-    val nsfw: Boolean, val spoiler: Boolean, val locked: Boolean, val pinned: Boolean, val archived: Boolean, val removed: String,
+    /** Its warnings, or null where Reddit does not say. */
+    val nsfw: Boolean?, val spoiler: Boolean?, val locked: Boolean, val pinned: Boolean, val archived: Boolean, val removed: String,
     val vote: Int, val saved: Boolean, val followed: Boolean, val replies: Boolean, val crosspostable: Boolean,
     /** Why Reddit suggested it, or empty when it did not. */
     val suggested: String,
@@ -44,13 +46,6 @@ data class Post(
 ) : Row {
     /** The post is on someone's own page and not in a community. */
     val personal get() = subName.startsWith("u/")
-    /** The post as another post shows it when it is shared there. */
-    val shared get() = Cross(path, subName, title, if (nsfw || spoiler) null else when (media) {
-        is Video -> Still(media.poster, "", media.poster, 0, 0)
-        is Stills -> media.items.firstOrNull()
-        is Preview -> media.items.firstOrNull()
-        null -> null
-    }, text)
 }
 
 /** A comment on its own, with the thread it belongs to. */
@@ -61,7 +56,7 @@ data class Said(override val id: String, val path: String, val title: String, va
 /** A post as search shows it. */
 @Immutable
 data class Found(override val id: String, val path: String, val title: String, val sub: String, val subName: String, val icon: String, val at: Long,
-                 val score: Long, val comments: Long, val image: String, val ratio: Float, val nsfw: Boolean, val spoiler: Boolean) : Row
+                 val score: Long, val comments: Long, val image: String, val ratio: Float, val nsfw: Boolean?, val spoiler: Boolean?) : Row
 
 /** A row of a thread. Rows come in reading order, and [depth] says what belongs under what. */
 sealed interface Branch : Row { val parent: String; val depth: Int }
@@ -128,23 +123,27 @@ private fun media(from: JSONObject): Media? {
     }
 }
 
+/** Yes, no, or null when the page did not know. */
+private fun JSONObject.maybe(name: String): Boolean? = opt(name) as? Boolean
+
 /** Turns what the page sent into a row. Run it away from the main thread. A row this version does not know is left out. */
 fun row(o: JSONObject): Row? {
     val id = o.text("id")
     fun s(name: String) = o.text(name)
     fun n(name: String) = o.optLong(name)
     fun b(name: String) = o.optBoolean(name)
+    fun maybe(name: String) = o.maybe(name)
     return when (s("k")) {
         "post" -> Post(id, s("type"), s("title"), s("path"), s("url"), s("author"), s("authorId"), b("gone"), s("sub"), s("subName"), s("subId"), s("icon"),
             n("score"), b("hidden"), n("comments"), o.optInt("awards"), o.optDouble("ratio", .0).toFloat(), n("at"), s("domain"), s("flair"),
-            b("nsfw"), b("spoiler"), b("locked"), b("pinned"), b("archived"), s("removed"), o.optInt("vote"), b("saved"), b("followed"), b("replies"), b("crosspostable"),
+            maybe("nsfw"), maybe("spoiler"), b("locked"), b("pinned"), b("archived"), s("removed"), o.optInt("vote"), b("saved"), b("followed"), b("replies"), b("crosspostable"),
             s("suggested"), s("text"), o.optJSONArray("body")?.let(::blocks), b("cut"), o.optJSONObject("media")?.let(::media),
             o.optJSONObject("poll")?.let { poll -> Poll(poll.optBoolean("open"), poll.optJSONArray("options").each { Option(it.text("id"), it.text("text"), it.optLong("votes"), it.optBoolean("chosen")) }, poll.optLong("total"), poll.optLong("ends")) },
-            o.optJSONObject("cross")?.let { Cross(it.text("path"), it.text("sub"), it.text("title"), it.optJSONObject("media")?.let(::still), it.text("text")) },
+            o.optJSONObject("cross")?.let { Cross("t3_" + it.text("path").substringAfter("/comments/", "").substringBefore("/"), it.text("path"), it.text("sub"), it.text("title"), it.optJSONObject("media")?.let(::still), it.text("text"), it.maybe("nsfw"), it.maybe("spoiler")) },
             s("story"), b("affiliate"), b("promoted"))
         "said" -> Said(id, s("path"), s("title"), s("post"), s("sub"), s("icon"), s("author"), n("at"), n("score"), o.optInt("vote"), s("text"))
         "found" -> Found(id, s("path"), s("title"), s("sub"), s("subName"), s("icon"), n("at"), n("score"), n("comments"), s("image"),
-            if (n("w") > 0 && n("h") > 0) n("w").toFloat() / n("h") else 1f, b("nsfw"), b("spoiler"))
+            if (n("w") > 0 && n("h") > 0) n("w").toFloat() / n("h") else 1f, maybe("nsfw"), maybe("spoiler"))
         "comment" -> Remark(id, s("parent"), s("post"), s("author"), s("avatar"), n("at"), b("edited"), n("score"), b("hidden"), o.optInt("depth"), o.optInt("vote"), b("op"), b("mod"),
             b("admin"), b("pinned"), b("locked"), s("flair"), s("path"), b("saved"), b("followed"), b("replies"), b("folded"), b("gone"), blocks(o.optJSONArray("body")), b("cut"))
         "more" -> More(id, s("parent"), o.optInt("depth"), s("at"), o.optJSONObject("form")?.toString() ?: "{}", o.optInt("count"))

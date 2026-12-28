@@ -1,7 +1,9 @@
 package applet
 
 import androidx.compose.runtime.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.*
 import org.json.JSONObject
 
 /** What can change about a post or a comment while it is on screen. Every place that shows it reads the same one. */
@@ -15,18 +17,18 @@ class Held(val id: String) {
     var replies by mutableStateOf(false)
     var hidden by mutableStateOf(false)
     internal var hideChanged = false
-    var nsfw by mutableStateOf(false)
-    var spoiler by mutableStateOf(false)
-    /** Reddit has said whether it is for adults or a spoiler. Until then nobody knows, and it stays covered. */
-    var known by mutableStateOf(false)
-        private set
-    /** Takes what Reddit says now. Unless [whole], it can only add a mark, because a mark that is missing there may just be late. */
-    fun warned(nsfw: Boolean, spoiler: Boolean, whole: Boolean) {
-        val reset = whole || !known && !this.nsfw && !this.spoiler
-        this.nsfw = nsfw || !reset && this.nsfw
-        this.spoiler = spoiler || !reset && this.spoiler
-        known = true
+    /** The warnings Reddit has for it: yes, no, or null while Reddit has not said. What is not known stays covered. */
+    var nsfw by mutableStateOf<Boolean?>(null)
+    var spoiler by mutableStateOf<Boolean?>(null)
+    val known get() = nsfw != null && spoiler != null
+    /** Takes what Reddit says now. A yes counts at once. A no counts when it is [fresh], or when nothing was known. */
+    fun warned(nsfw: Boolean?, spoiler: Boolean?, fresh: Boolean) {
+        fun next(now: Boolean?, said: Boolean?) = if (said == null || said == false && now != null && !fresh) now else said
+        this.nsfw = next(this.nsfw, nsfw)
+        this.spoiler = next(this.spoiler, spoiler)
     }
+    /** What to call it where only its title would show. */
+    fun named(title: String) = if (nsfw == true) "Adult post" else if (spoiler == true) "Spoiler" else title
     /** The flair the reader gave it here, "" for none, or null when nothing changed. */
     var flair by mutableStateOf<String?>(null)
     /** Its poll as Reddit shows it after the reader voted here. */
@@ -62,7 +64,7 @@ class Marks(private val app: App, private val live: Live) {
     fun of(id: String) = held.getOrPut(id) { Held(id) }
     fun community(name: String) = ties.getOrPut("r/${name.lowercase()}") { Tie(name) }
     fun person(name: String) = ties.getOrPut("u/${name.lowercase()}") { Tie(name) }
-    fun clear() { held.clear(); ties.clear(); filed.clear() }
+    fun clear() { held.clear(); ties.clear(); filed.clear(); looked.clear() }
 
     /** Takes over what Reddit says now, but not over what the reader changed a moment ago. */
     fun take(rows: List<applet.Row>, hiddenPosts: Boolean = false) {
@@ -73,18 +75,32 @@ class Marks(private val app: App, private val live: Live) {
             is Post -> of(row.id).let {
                 // Only the owner's Hidden list establishes membership. Post.hidden refers to the score.
                 if (hiddenPosts && (!it.hideChanged || fresh(it))) it.hidden = true
-                it.warned(row.nsfw, row.spoiler, whole = fresh(it))
+                it.warned(row.nsfw, row.spoiler, fresh(it))
+                row.cross?.let { first -> of(first.id).let { one -> one.warned(first.nsfw, first.spoiler, fresh(one)) } }
                 if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.flair = null; it.touched = false }
             }
             is Remark -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false; it.edited = null } }
             is Said -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score } }
             // Search does not say how the reader voted, and shows warnings only as icons, so what is already known stays.
-            is Found -> of(row.id).let { it.warned(row.nsfw, row.spoiler, whole = false); if (fresh(it)) it.score = row.score }
+            is Found -> of(row.id).let { it.warned(row.nsfw, row.spoiler, fresh(it)); if (fresh(it)) it.score = row.score }
             is About -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite; it.muted = row.muted; it.level = row.level } }
             is Community -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite } }
             is Profile -> person(row.name).let { if (fresh(it)) { it.joined = row.followed; it.blocked = row.blocked } }
             else -> Unit
         }
+    }
+
+    private val looked = HashSet<String>()
+    private val looks = Semaphore(2)
+    /**
+     * Asks Reddit for the warnings of a post that is on screen and came without them. Each is asked for once, two at a time,
+     * and at most [LOOKS] in all. A post without an answer stays covered until the reader shows or opens it.
+     */
+    suspend fun look(id: String) {
+        if (of(id).known || !POST.matches(id) || looked.size >= LOOKS || !looked.add(id)) return
+        try {
+            looks.withPermit { if (!of(id).known) take(live.reader.read("post", "id" to id).rows.filter { it.id == id }) }
+        } catch (gone: CancellationException) { looked -= id; throw gone }
     }
 
     private fun ask(kind: String, id: String, value: Any, vararg more: Pair<String, Any>) =
@@ -137,8 +153,8 @@ class Marks(private val app: App, private val live: Live) {
         live.actions.wish("fewerPost ${post.id}", false, true, {}, {}, { live.actions.turn(ask("fewerPost", post.id, it, "sub" to post.subId, "source" to post.suggested)) },
             { if (it == Outcome.DONE) app.tell("Reddit was asked to show fewer posts like this") }) { ended, _ -> settle(ended, "change your suggestions") {} }
     }
-    fun adult(id: String) { val one = of(id); val to = !one.nsfw; post(one, "adultPost", one.nsfw, to, "change this post", done = { if (it == Outcome.DONE) one.nsfw = to }) { one.nsfw = it } }
-    fun spoiler(id: String) { val one = of(id); val to = !one.spoiler; post(one, "spoilerPost", one.spoiler, to, "change this post", done = { if (it == Outcome.DONE) one.spoiler = to }) { one.spoiler = it } }
+    fun adult(id: String) { val one = of(id); val to = one.nsfw != true; post(one, "adultPost", !to, to, "change this post", done = { if (it == Outcome.DONE) one.nsfw = to }) { one.nsfw = it } }
+    fun spoiler(id: String) { val one = of(id); val to = one.spoiler != true; post(one, "spoilerPost", !to, to, "change this post", done = { if (it == Outcome.DONE) one.spoiler = to }) { one.spoiler = it } }
 
     fun replies(id: String, sub: String, aloud: Boolean = true) {
         val one = of(id)
@@ -271,5 +287,10 @@ class Marks(private val app: App, private val live: Live) {
             }
             else settle(ended, "delete this") {}
         }
+    }
+
+    private companion object {
+        const val LOOKS = 100
+        val POST = Regex("t3_[a-z0-9]+")
     }
 }

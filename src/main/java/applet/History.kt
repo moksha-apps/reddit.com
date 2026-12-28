@@ -20,13 +20,9 @@ internal fun parseHistory(entries: List<String>) = entries.mapNotNull {
     }
 }
 
-fun LocalData.opened(post: Post) {
+fun LocalData.opened(post: Post, held: Held) {
     if (read("historyOff") == "true" || post.gone || post.removed.isNotEmpty()) return
-    val label = when {
-        post.nsfw -> "Adult post"
-        post.spoiler -> "Spoiler"
-        else -> post.title.take(300)
-    }
+    val label = held.named(if (held.known) post.title.take(300) else "Post")
     val entries = listOf(Opened(post.id, post.sub, label)) + history.filterNot { it.id == post.id }
     save("opened", entries.take(100).map {
         JSONObject().put("id", it.id).put("sub", it.community).put("title", it.title).toString()
@@ -46,7 +42,7 @@ fun LazyListScope.phoneHistory(app: App, live: Live) {
     items(entries, key = { it.id }) { entry ->
         ListRow({ app.open(ThreadScreen(entry.id, entry.community)) }, Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp), label = "Open post") {
             Label("r/" + entry.community, size = 13, color = colors.quiet, lines = 1)
-            Label(entry.title, Modifier.padding(top = 2.dp), 15, weight = FontWeight.Bold, lines = 2, height = 20f)
+            Label(live.marks.of(entry.id).named(entry.title), Modifier.padding(top = 2.dp), 15, weight = FontWeight.Bold, lines = 2, height = 20f)
         }
     }
 }
