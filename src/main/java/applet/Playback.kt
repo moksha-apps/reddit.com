@@ -35,6 +35,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         private set
     var muted by mutableStateOf(true)
         private set
+    /** What the reader asked for last. It also holds while a video loads: every callback looks here before it starts anything. */
     var paused by mutableStateOf(false)
         private set
     var failed by mutableStateOf("")
@@ -81,6 +82,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         if (!rests) rest = ""
         stop()
         current = id
+        paused = rest == id
         failed = ""
     }
 
@@ -153,9 +155,14 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     }
 
     fun toggle() {
-        val player = player?.takeIf { prepared } ?: return
-        runCatching { if (player.isPlaying) player.pause() else { player.start(); pace(player) }; paused = !player.isPlaying; if (paused) voice?.takeIf { spoken && it.isPlaying }?.pause() else match() }
+        if (current.isEmpty()) return
+        paused = !paused
+        val film = player?.takeIf { prepared } ?: return
+        runCatching { if (paused) film.pause() else { film.start(); pace(film) } }
+        if (paused) still() else match()
     }
+
+    private fun still() { runCatching { voice?.takeIf { spoken && it.isPlaying }?.pause() } }
 
     /** A player that rests must not get a speed, since that starts it. */
     private fun pace(player: MediaPlayer) { if (player.isPlaying && player.playbackParams.speed != speed) player.playbackParams = player.playbackParams.setSpeed(speed) }
@@ -178,8 +185,8 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         val place = places.lastOrNull { it.id == id } ?: return
         val rests = paused
         stop()
-        rest = if (rests) id else ""
         current = id
+        paused = rests
         if (!muted) audio.requestAudioFocus(focus)
         open(place)
     }
@@ -242,12 +249,12 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         val place = places.lastOrNull { it.id == id }
         val spare = place != null && place.video.cuts.isNotEmpty() && playable(place.video.source) && refused.add(id)
         val at = positions[id] ?: 0
-        val rests = paused || rest == id
+        val rests = paused
         stop()
         if (place == null || !spare && at == 0) { failed = id; return }
         if (spare) positions[id] = at else positions.remove(id)
-        rest = if (rests) id else ""
         current = id
+        paused = rests
         if (!muted) audio.requestAudioFocus(focus)
         open(place)
     }
@@ -264,7 +271,8 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             next.setOnCompletionListener {
                 if (player === next) runCatching {
                     next.seekTo(0L, MediaPlayer.SEEK_CLOSEST)
-                    if (loops) { next.start(); pace(next) } else { paused = true; voice?.takeIf { spoken && it.isPlaying }?.pause() }
+                    if (!loops) paused = true
+                    if (paused) still() else { next.start(); pace(next) }
                 }
             }
             next.setVolume(if (muted) 0f else 1f, if (muted) 0f else 1f)
@@ -275,7 +283,6 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             next.setOnPreparedListener {
                 if (player === next) {
                     prepared = true
-                    if (rest == id) { rest = ""; paused = true }
                     // A seek also draws the picture of a video that stays paused.
                     (positions[id] ?: 0.takeIf { paused })?.let { next.seekTo(it.toLong(), MediaPlayer.SEEK_CLOSEST) }
                     if (!paused) { next.start(); runCatching { pace(next) } }

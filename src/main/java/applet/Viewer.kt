@@ -337,9 +337,9 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { if (chrome) playback.toggle() else chrome = true }) }
             .semantics { contentDescription = if (playback.paused) "Video, paused" else "Video"; onClick(if (playback.paused) "Play" else "Pause") { playback.toggle(); chrome = true; true } }, Alignment.Center) {
             if (mine) Reel(playback, id, video, Modifier.fillMaxSize(), fit = true)
-            if (!mine || !playback.drawn) { Picture(video.poster, 1080, Modifier.fillMaxSize(), back = Color.Transparent, fit = true); if (mine) Ring() }
+            if (!mine || !playback.drawn) { Picture(video.poster, 1080, Modifier.fillMaxSize(), back = Color.Transparent, fit = true); if (mine && !playback.paused) Ring() }
             if (playback.failed == id) Column(horizontalAlignment = Alignment.CenterHorizontally) { Label("This video can’t be played", size = 16, color = Paper); Spacer(Modifier.height(12.dp)); Pill("Try again") { playback.want(id) } }
-            AnimatedVisibility(mine && playback.paused && playback.drawn, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.press())) { PlayMark() }
+            AnimatedVisibility(mine && playback.paused, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.press())) { PlayMark() }
             if (mine && playback.captions && words.isNotEmpty()) {
                 val now by produceState(0) { while (true) { value = playback.at().first; delay(200) } }
                 val lift by animateFloatAsState(if (chrome) 230f else 48f, Motion.grow(), label = "captions")
