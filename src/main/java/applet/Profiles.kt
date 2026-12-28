@@ -22,6 +22,7 @@ class Profiles(private val context: Context) {
         if ("default" !in this) add("default")
     }
     val current = prefs.getString("active", null)?.takeIf { it in order } ?: "default"
+    init { restore() }
     val handle get() = current.takeUnless { it == "default" }
     var switching by mutableStateOf(false)
         private set
@@ -54,7 +55,7 @@ class Profiles(private val context: Context) {
 
     /** The account that was left for this one, said once. It is forgotten when this one turns out to be signed out. */
     fun left() = prefs.getString("left", null)?.takeIf { it in order }.also { prefs.edit().remove("left").apply() }
-    /** A new slot whose sign-in page the reader saw, and where nobody has been proven since. Only the reader removes it. */
+    /** A slot where nobody has been proven since it was made or brought back. Only the reader removes it. */
     fun unfinished(id: String) = prefs.getBoolean("unfinished.$id", false)
     /** The slots with an account that can be used. */
     val ready get() = order.filterNot(::unfinished)
@@ -62,7 +63,7 @@ class Profiles(private val context: Context) {
     /**
      * A sign-in in the slot in use that has not ended. It was started from the account [from], and [made] its own slot
      * or uses one that was started before. Reddit's page was [shown] for it once. It is kept until somebody is proven
-     * here or it is cancelled, so closing the applet does not lose the way back.
+     * here or it is cancelled, so closing the applet does not lose the way back. Cancelling never erases the slot.
      */
     class Attempt(val slot: String, val from: String, val made: Boolean, val shown: Boolean) {
         val text get() = JSONObject().put("slot", slot).put("from", from).put("made", made).put("shown", shown).toString()
@@ -71,16 +72,11 @@ class Profiles(private val context: Context) {
         ?.let { Attempt(it.optString("slot"), it.optString("from").takeIf { from -> from in order } ?: "default", it.optBoolean("made"), it.optBoolean("shown")) }
         ?.takeIf { it.slot == current })
         private set
-    /**
-     * Stored before any page of Reddit's is shown for an attempt. From then on somebody may be signed in there without
-     * the applet knowing, so the slot is never erased by itself. False when it could not be stored.
-     */
+    /** Stored before any page of Reddit's is shown for an attempt, so it opens by itself only once. False when it could not be stored. */
     suspend fun expose(): Boolean {
         val open = attempt?.takeIf { !it.shown } ?: return true
         val seen = Attempt(open.slot, open.from, open.made, true)
-        val edit = prefs.edit().putString("attempt", seen.text)
-        if (open.made) edit.putBoolean("unfinished.${open.slot}", true)
-        if (!withContext(Dispatchers.IO) { edit.commit() }) return false
+        if (!withContext(Dispatchers.IO) { prefs.edit().putString("attempt", seen.text).commit() }) return false
         attempt = seen
         return true
     }
@@ -103,25 +99,44 @@ class Profiles(private val context: Context) {
         prefs.edit().putString("order", order.joinToString(",")).apply()
     }
 
-    /** The slot disappears immediately. Erasure is retried before opening a new session. */
+    /**
+     * Earlier versions queued a slot for erasure when a sign-in was cancelled, also one that held an account, and under
+     * the same name as one the reader had removed. Those records erase nothing any more. Their slots come back as
+     * unfinished, and the reader decides again. One edit does it all, so the old record stays until this is stored.
+     */
+    private fun restore() {
+        val old = prefs.getStringSet("pending", null).orEmpty().filter { handles.matches(it) && it !in order }
+        val edit = prefs.edit()
+        var last = prefs.getInt("last", 1)
+        for (id in old) { order.add(id); edit.putInt("number.$id", ++last).putBoolean("unfinished.$id", true) }
+        // Neither did they mark the slot of a sign-in that had not ended.
+        val begun = prefs.getString("attempt", null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.takeIf { it.optBoolean("made") }?.optString("slot")
+            ?: current.takeIf { prefs.getBoolean("joining", false) && prefs.getString("face.$it", null) == null }
+        if (begun != null && begun != "default" && begun in order) edit.putBoolean("unfinished.$begun", true)
+        if (old.isNotEmpty()) edit.putInt("last", last).putString("order", order.joinToString(","))
+        edit.remove("pending").remove("joining").apply()
+    }
+
+    /** What the reader removed. The slot disappears immediately, and its erasure is tried again before a new session opens. */
+    private val removals get() = prefs.getStringSet("removals.2", null).orEmpty()
+    val pending get() = removals.isNotEmpty()
+
     suspend fun clean() = withContext(Dispatchers.IO) {
-        for (id in prefs.getStringSet("pending", emptySet()).orEmpty().toList()) {
+        for (id in removals.toList()) {
             if (!handles.matches(id) || id in order) continue
             if (!context.getSharedPreferences("local.$id", Context.MODE_PRIVATE).edit().clear().commit()) continue
             val removed = try { Session.removeProfile(context, Bindings.CONFIG, Bindings.MODULE, id) }
                 catch (_: ClientFailure) { false }
-            if (removed) prefs.edit().putStringSet("pending", prefs.getStringSet("pending", emptySet()).orEmpty() - id).commit()
+            if (removed) prefs.edit().putStringSet("removals.2", removals - id).commit()
         }
     }
-
-    val pending get() = prefs.getStringSet("pending", emptySet()).orEmpty().isNotEmpty()
 
     fun select(app: App, id: String, link: String? = null) = change(app, link) { edit, order ->
         if (id != current) edit.putString("left", current)
         id.takeIf { it in order }
     }
 
-    /** Opens a new slot to sign in, or the slot [id] again. An unfinished new slot is used before another is made. */
+    /** Opens a new slot to sign in, or the slot [id] again. The one in use goes on when its sign-in has not ended. */
     fun join(app: App, id: String? = null) {
         val open = attempt
         if (open != null && (id ?: open.slot.takeIf { open.made }) == current) { app.signIn(); return }
@@ -129,7 +144,7 @@ class Profiles(private val context: Context) {
             val slot = id ?: ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }.also {
                 order += it
                 val number = prefs.getInt("last", 1) + 1
-                edit.putInt("number.$it", number).putInt("last", number)
+                edit.putInt("number.$it", number).putInt("last", number).putBoolean("unfinished.$it", true)
             }
             // Back still leads to the account that was in use before the first of several tries.
             edit.putString("attempt", Attempt(slot, open?.from?.takeIf { it in order } ?: current, id == null || unfinished(id), false).text)
@@ -137,32 +152,17 @@ class Profiles(private val context: Context) {
         }
     }
 
-    /** Cancels a sign-in and goes back to where it started. */
+    /** Leaves a sign-in and goes back to where it started. Its slot stays in the list as unfinished. */
     fun abandon(app: App) = change(app) { _, order -> attempt?.let { open -> open.from.takeIf { it in order } ?: "default" } }
 
-    /**
-     * A sign-in ends when its slot is left. A new slot goes when no page of Reddit's was ever shown in it and nothing is
-     * kept in it. Any other stays in the list as unfinished, where the reader goes on with it or removes it.
-     */
-    private fun settle(edit: SharedPreferences.Editor, order: MutableList<String>, open: Attempt) {
-        if (!open.made || open.slot == open.from || open.slot !in order || unfinished(open.slot)) return
-        if (local().all.isEmpty()) erase(edit, order, open.slot) else edit.putBoolean("unfinished.${open.slot}", true)
-    }
-
-    /** Takes an account off this phone. Only the reader's own answer to that question may lead here. */
+    /** Takes an account off this phone. Nothing else erases one, and only the reader's own answer to that question leads here. The first account always stays. */
     fun remove(app: App, id: String) = change(app) { edit, order ->
-        erase(edit, order, id)
+        if (id != "default" && order.remove(id)) edit.remove("number.$id").remove("unconfirmed.$id").remove("face.$id").remove("unfinished.$id")
+            .putStringSet("removals.2", removals + id)
         if (id == current) attempt?.from?.takeIf { it in order } ?: "default" else current
     }
 
-    /** The first account always stays. */
-    private fun erase(edit: SharedPreferences.Editor, order: MutableList<String>, id: String) {
-        if (id == "default" || !order.remove(id)) return
-        edit.remove("number.$id").remove("unconfirmed.$id").remove("face.$id").remove("unfinished.$id")
-            .putStringSet("pending", prefs.getStringSet("pending", emptySet()).orEmpty() + id)
-    }
-
-    /** Lets pending writes end, settles a sign-in that is left, stores what [plan] changes and opens the slot it names. Without a name nothing is stored. */
+    /** Lets pending writes end, stores what [plan] changes and opens the slot it names. Without a name nothing is stored. */
     private fun change(app: App, link: String? = null, plan: (SharedPreferences.Editor, MutableList<String>) -> String?) {
         if (switching) return
         app.hide()
@@ -184,9 +184,7 @@ class Profiles(private val context: Context) {
                 val next = order.toMutableList()
                 val edit = prefs.edit().remove("left").remove("attempt")
                 val destination = plan(edit, next) ?: return@launch
-                if (open != null) {
-                    if (destination == current) edit.putString("attempt", open.text) else settle(edit, next, open)
-                }
+                if (open != null && destination == current) edit.putString("attempt", open.text)
                 val saved = withContext(Dispatchers.IO) {
                     edit.putString("order", next.joinToString(",")).putString("active", destination).commit()
                 }
