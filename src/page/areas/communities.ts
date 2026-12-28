@@ -73,7 +73,14 @@ export const communities: Area = {
       const secret = await need(() => deep<HTMLElement>(form, '[data-testid="private-toggle"]'), signal);
       if ((attr(secret, "aria-checked") === "true") !== !!ask.value) { secret.click(); await wait(200); }
       const target = await need(() => all<HTMLElement>(form, "button").find(one => /^(submit|create)/i.test(words(one))), signal);
-      return { field, target, answers: ["CustomFeedCreate"], names: "", result: reply => /"path"\s*:\s*"([^"]+)"/.exec(reply)?.[1] ?? "" };
+      return {
+        field, target, answers: ["CustomFeedCreate"], names: "",
+        holds: () => secret.isConnected && attr(secret, "aria-checked") === String(ask.value),
+        result: reply => {
+          const path = JSON.parse(reply)?.data?.createMultireddit?.multireddit?.path;
+          return typeof path === "string" && /^\/user\/[\w-]+\/m\/\w+\/?$/.test(path) ? path.replace(/\/?$/, "/") : "";
+        },
+      };
     },
     /** Reddit asks before it deletes. The applet has asked by then. */
     async deleteFolder(ask, signal) {

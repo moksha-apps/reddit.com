@@ -171,7 +171,9 @@ class Marks(private val app: App, private val live: Live) {
 
     suspend fun makeFolder(name: String, secret: Boolean, with: String, sure: Boolean = false): Ended =
         live.actions.press("send", ask("makeFolder", "new", secret, "with" to with), name, sure = sure).also {
-            if (it.outcome == Outcome.DONE && it.result.isNotEmpty()) live.mine.add(Custom(it.result, name, it.result, "", 0, false))
+            val owner = live.account.self?.name
+            if (it.outcome == Outcome.DONE && owner != null && copyDestination(it.result, "", owner) != null)
+                live.mine.add(Custom(it.result, name, it.result, "", 0, false))
             if (it.outcome != Outcome.FAILED) live.mine.stale()
         }
 

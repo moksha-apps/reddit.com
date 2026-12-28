@@ -33,7 +33,6 @@ Signed-in Popular and community screens offer Best, Hot, New, Top with a time ra
 - [ ] Check that the feed sheet covers the drawer's quick access to communities and custom feeds. Switch feeds, scroll, refresh and use Back to check each list's position. Check News groups across pages and covered titles in the story picker.
 - [ ] Compare sorts, Top periods, country choices and continuation with Reddit on each engine. Verify that changing order while loading cannot mix lists.
 
-
 The "Previously opened" badge uses this profile's last 100 discussions on the phone. At the end of a feed, the app checks every displayed post and each discussion in a grouped story before saying they have all been opened. Guest Popular keeps its link to continue on Reddit.
 
 - [ ] Check the badge in all three layouts and search results. Reopen the app, change profiles, pause and clear history. Verify the end message with one unread story, with filters and with another page available.
@@ -77,12 +76,16 @@ Community pages show the banner, membership, Posts, Highlights from pinned posts
 - [ ] Find joined and favorite communities, join, leave, favorite and mute. Check All new posts, Popular posts and Off against the site's notification level.
 - [ ] Verify setting user flair. The earlier phone layout offered no control for it.
 - [ ] Check separate explanations for missing, banned, restricted, private, adult and quarantined communities. Verify that access requests and consent stay on Reddit and that cancellation returns safely.
-- [ ] "Create a community" opens Reddit's home page. Link to a verified creation entry or explain how to reach it there. Check the moderation queue separately.
+- [ ] Open "Create a community" from You and Your communities. Check that Reddit's creation page loads for eligible accounts, handles restrictions and returns on Back. Check the moderation queue separately.
 
 Custom feeds support creation, changes to people and communities, sharing, copying a link and deleting an owned feed. "Edit on Reddit" opens the feed page.
 
 - [ ] Verify membership changes and sharing on a test feed. Check name and description edits on Reddit and deletion of a test feed.
-- [ ] Provide a way to duplicate a feed. Copying its link only shares the existing feed.
+
+"Copy custom feed" offers a visit to Reddit or a new private feed. The app lists communities from loaded posts. Each switch changes one membership after the new feed is created. Quiet communities, people and feed settings can be missing.
+
+- [x] ✅ Host checks rejected an unchanged destination, a different owner and malformed paths. A synthetic creation form rejected a changed or detached privacy switch and ignored unrelated paths in the response.
+- [ ] Verify private creation, an interrupted response, membership changes and Back with a test feed. Check that the source stays unchanged. Confirm whether Reddit offers a complete duplicate and how to include members without recent posts.
 
 ## 6. Publishing and drafts
 

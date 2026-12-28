@@ -126,7 +126,11 @@ class MineScreen : Screen {
         val found = mine.communities.filter { it.name.contains(filter.trim(), true) }
         val (starred, others) = found.partition { live.marks.community(it.name).favorite }
         Column(Modifier.fillMaxSize().imePadding()) {
-            TopBar(app, "Your communities")
+            TopBar(app, "Your communities") {
+                Tap(Icons.Plus, "Create a community on Reddit") {
+                    app.reveal(Site.CREATE_COMMUNITY, "Create a community")
+                }
+            }
             Box(Modifier.background(colors.card).padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) { Field(filter, { filter = it }, "Find a community", one = true, glyph = Icons.Search, capitals = false) }
             Divider()
             Box(Modifier.weight(1f).nestedScroll(pull)) {

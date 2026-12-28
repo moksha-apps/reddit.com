@@ -180,7 +180,7 @@ class MeScreen : Screen {
         Line("Answers", glyph = Icons.Search) { app.reveal("/answers/", "Answers") }
         Line("Drafts on Reddit", glyph = Icons.Edit) { app.reveal("/drafts/", "Drafts") }
         Line("Achievements", glyph = Icons.Star) { app.reveal("/user/${self.name}/achievements/", "Achievements") }
-        Line("Create a community", glyph = Icons.Plus) { app.reveal("/", "Create a community") }
+        Line("Create a community", "Set up the community on Reddit", glyph = Icons.Plus) { app.reveal(Site.CREATE_COMMUNITY, "Create a community") }
         Line("Reddit Premium", glyph = Icons.StarFill) { app.reveal("/premium/", "Reddit Premium") }
         Line("Open Reddit", glyph = Icons.Globe) { app.reveal("/", "Reddit") }
         Line("Sign out", "Use the menu of your account on Reddit", glyph = Icons.Leave) {

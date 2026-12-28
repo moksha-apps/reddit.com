@@ -19,6 +19,15 @@ fun readingPath(address: String): String? {
     return path
 }
 
+private val customPath = Regex("/user/([A-Za-z0-9_-]+)/m/[A-Za-z0-9_]+/?")
+
+/** Only offer changes to a new copy when Reddit identified a different feed owned by this account. */
+fun copyDestination(path: String, source: String, owner: String): String? {
+    val match = customPath.matchEntire(path) ?: return null
+    if (!match.groupValues[1].equals(owner, true) || path.trimEnd('/').equals(source.trimEnd('/'), true)) return null
+    return path.trimEnd('/') + "/"
+}
+
 private val communityInput = Regex("(?:/?[rR]/)?([A-Za-z0-9_]{2,21})/?")
 private val specialFeeds = setOf("popular", "all", "mod", "random", "randnsfw", "friends")
 

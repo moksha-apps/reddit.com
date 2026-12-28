@@ -2,6 +2,8 @@ package applet
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -243,6 +245,27 @@ class CustomScreen(private val path: String, private val name: String) : Screen 
     private fun Menu(app: App, live: Live) {
         SheetRow("Copy link", Icons.Copy) { app.hide(); app.copy(Site.ORIGIN + path, "Link") }
         SheetRow("Share feed", Icons.Share) { app.hide(); app.share(path) }
+        SheetRow("Copy custom feed", Icons.Folder) {
+            app.member("copy a feed") {
+                val communities = lists.values.asSequence().flatMap { it.first.rows.asSequence() }
+                    .filterIsInstance<Post>().filter { !it.personal && !it.promoted && it.subId.matches(COMMUNITY_ID) &&
+                        communityName(it.sub) == it.sub && it.subName.equals("r/${it.sub}", true) }
+                    .distinctBy { it.subId }.map { it.subId to it.sub }.sortedBy { it.second.lowercase() }.toList()
+                app.show {
+                    SheetTitle("Copy custom feed")
+                    Label("For a full copy, check the feed menu on Reddit for a duplicate option.",
+                        Modifier.padding(horizontal = 24.dp, vertical = 8.dp), 15, colors.quiet)
+                    SheetRow("Open feed on Reddit", Icons.Globe) { app.reveal(path, name) }
+                    if (communities.isNotEmpty()) {
+                        Label("Or start a private feed and add communities one by one. Only communities in loaded posts appear here. People and feed settings stay in the original.",
+                            Modifier.padding(horizontal = 24.dp, vertical = 8.dp), 15, colors.quiet)
+                        SheetRow("Choose from loaded communities", Icons.Plus) {
+                            app.open(FolderScreen(copy = FeedCopy(path, name, communities)))
+                        }
+                    }
+                }
+            }
+        }
         SheetRow("Edit on Reddit", Icons.Globe) { app.reveal(path, name) }
         if (path.split('/').getOrNull(2).equals(live.account.self?.name, true)) SheetRow("Delete custom feed", Icons.Trash, colors.danger) {
             app.ask("Delete $name?", "You stay a member of its communities.", "Delete") { live.marks.deleteFolder(path) }
@@ -275,10 +298,10 @@ fun FolderSheet(app: App, live: Live, id: String) {
 }
 
 /** Makes a custom feed. It starts with the community or person [with] when there is one. */
-class FolderScreen(private val with: String = "") : Screen {
+class FolderScreen(private val with: String = "", private val copy: FeedCopy? = null) : Screen {
     override val key = "folder:$with"
-    override val address = "/best/communities/1/"
-    private var name by mutableStateOf("")
+    override val address = copy?.path ?: "/best/communities/1/"
+    private var name by mutableStateOf(copy?.let { "Copy of ${it.name}".take(50) }.orEmpty())
     private var secret by mutableStateOf(true)
     private var busy by mutableStateOf(false)
     private var unsure by mutableStateOf(false)
@@ -293,18 +316,58 @@ class FolderScreen(private val with: String = "") : Screen {
             Pill("I looked. Make it again", Modifier.padding(top = 4.dp), quiet = true, enabled = name.isNotBlank() && !busy) { make(app, live, true) }
         }
         Column(Modifier.padding(16.dp)) { Field(name, { name = it.take(50) }, "Name", one = true, enabled = !busy) }
-        Toggle("Private", "Only you can see this feed", secret, !busy) { secret = it }
+        if (copy == null) Toggle("Private", "Only you can see this feed", secret, !busy) { secret = it }
+        else Label("Create an empty private feed, then choose which communities to add.", Modifier.padding(horizontal = 16.dp), 15, colors.quiet)
     }
 
+    override fun back(app: App) = busy
+
     private fun make(app: App, live: Live, sure: Boolean = false) {
+        if (busy || live.account.covered || live.account.phase != Phase.READY) return
+        val owner = live.account.self ?: return
         busy = true
         live.actions.go {
             try {
                 val ended = live.marks.makeFolder(name.trim(), secret, with, sure)
+                if (live.account.self?.id != owner.id) return@go
                 unsure = ended.outcome == Outcome.UNSURE
-                if (ended.outcome == Outcome.DONE) { if (app.visits.top === this@FolderScreen) app.leave(); app.tell("${name.trim()} is ready") }
-                else if (!unsure) app.tell(ended.message.ifEmpty { "Couldn’t create this feed" })
+                if (ended.outcome == Outcome.DONE) {
+                    val path = copyDestination(ended.result, address, owner.name)
+                    if (app.visits.top === this@FolderScreen) {
+                        if (copy != null && path != null) app.replace(CopyCommunities(copy, Custom(path, name.trim(), path, "", 0, false)))
+                        else app.leave()
+                    }
+                    app.tell(if (copy != null && path == null) "Check your custom feeds to find the new feed." else "${name.trim()} is ready")
+                } else if (!unsure) app.tell(ended.message.ifEmpty { "Couldn’t create this feed" })
             } finally { busy = false }
+        }
+    }
+}
+
+private val COMMUNITY_ID = Regex("t5_[a-z0-9]+")
+data class FeedCopy(val path: String, val name: String, val communities: List<Pair<String, String>>)
+
+/** A feed page is not a complete membership list. Each change to the new feed needs its own tap. */
+private class CopyCommunities(val source: FeedCopy, val destination: Custom) : Screen {
+    override val key = "copy:${destination.path}"
+    override val address = destination.path
+
+    @Composable
+    override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize()) {
+        TopBar(app, "Add communities") {
+            Pill("Done", Modifier.padding(end = 8.dp)) { app.replace(CustomScreen(destination.path, destination.name)) }
+        }
+        LazyColumn(Modifier.weight(1f).navigationBarsPadding(), contentPadding = PaddingValues(bottom = BarHeight)) {
+            item {
+                Label(destination.name, Modifier.padding(16.dp), 19, weight = FontWeight.Bold)
+                Label("Each switch updates the new feed on Reddit. These communities appeared in posts loaded from ${source.name}.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp), 15, colors.quiet)
+            }
+            items(source.communities, key = { it.first }) { (id, name) ->
+                Toggle("r/$name", "", live.marks.filed(destination, id)) { on ->
+                    live.marks.folder(destination, id, on)
+                }
+            }
         }
     }
 }

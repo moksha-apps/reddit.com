@@ -21,6 +21,7 @@ fun encoded(text: String): String = URLEncoder.encode(text, "UTF-8")
 /** The addresses Reddit's own pages use for their lists. */
 object Site {
     const val ORIGIN = "https://www.reddit.com"
+    const val CREATE_COMMUNITY = "/subreddits/create"
     const val POPULAR = "/r/popular/"
     fun community(name: String, sort: String, time: String) = "/svc/shreddit/community-more-posts/$sort/?name=${encoded(name)}" + if (time.isEmpty()) "" else "&t=$time"
     /** [path] is `/user/<who>/m/<feed>`. */
