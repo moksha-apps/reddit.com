@@ -138,7 +138,7 @@ fun Linked(words: Words, style: TextStyle, modifier: Modifier = Modifier, lines:
 
 /** A whole body: paragraphs, lists, quotes, code, tables and pictures. */
 @Composable
-fun Prose(body: List<Block>, modifier: Modifier = Modifier, size: Int = 16, color: Color = colors.text, find: String = "", open: (String) -> Unit, show: (Block) -> Unit = {}) {
+fun Prose(body: List<Block>, modifier: Modifier = Modifier, size: Int = 16, color: Color = colors.text, find: String = "", open: (String) -> Unit, show: Modifier.(Block) -> Modifier = { this }) {
     val base = style(size, color, height = size * if (size < 16) 1.55f else 1.5f)
     val edge = colors.line
     Column(modifier, Arrangement.spacedBy(8.dp)) {
@@ -161,7 +161,7 @@ fun Prose(body: List<Block>, modifier: Modifier = Modifier, size: Int = 16, colo
                 "img", "film" -> {
                     val shape = colors.box
                     val ratio = if (block.ratio > 0) block.ratio.coerceIn(.6f, 2.4f) else 1.5f
-                    Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(shape).clickable(role = Role.Button) { show(block) }, androidx.compose.ui.Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(shape).show(block), androidx.compose.ui.Alignment.Center) {
                         Picture(if (block.type == "film") block.poster else block.url, 960, Modifier.fillMaxSize(), shape, block.words.text.ifEmpty { if (block.type == "film") "Video" else "Picture" })
                         if (block.type == "film") PlayMark()
                     }

@@ -97,7 +97,7 @@ class ExchangeScreen(private val last: Message, private val whom: String) : Scre
                         Label(since(one.at), size = 12, color = colors.quiet)
                     }
                 }
-                Prose(one.body, Modifier.padding(top = 10.dp), size = 15, open = app::follow)
+                Prose(one.body, Modifier.padding(top = 10.dp), size = 15, open = app::follow, show = app.lifting())
             }
             if (phase == "loading") Box(Modifier.padding(24.dp)) { Ring() }
             if (phase == "failed") Banner("The rest of this exchange didn’t load.", glyph = Icons.Warn, action = "Try again") { live.scope.launch { read(live) } }

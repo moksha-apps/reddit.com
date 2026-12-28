@@ -335,8 +335,8 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             if (covered) {
                 if (post.media == null) Cover(held, Modifier.padding(horizontal = 16.dp)) { app.bare[id] = Unit }
             }
-            else if (edited != null) Prose(paragraphs(edited), Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), open = app::follow, show = { app.show(it) })
-            else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = app::follow, show = { app.show(it) }) }
+            else if (edited != null) Prose(paragraphs(edited), Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), open = app::follow, show = app.lifting())
+            else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = app::follow, show = app.lifting()) }
             else if (post.text.isNotEmpty()) Label(post.text, Modifier.padding(horizontal = 16.dp), 16, height = 23f)
             if (!covered && post.body != null && post.cut) Pill("Read the rest on Reddit", Modifier.padding(horizontal = 16.dp), quiet = true) { app.reveal(post.path, "Reddit") }
             if (!covered) post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
@@ -439,9 +439,9 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                             val find = if (search) query.trim() else ""
                             when {
                                 held.gone -> Label("Comment deleted by its author.", Modifier.padding(bottom = 12.dp), 15, colors.quiet)
-                                held.edited != null -> Prose(remember(held.edited) { paragraphs(held.edited.orEmpty()) }, Modifier.padding(end = 16.dp), 15, find = find, open = app::follow, show = { app.show(it) })
+                                held.edited != null -> Prose(remember(held.edited) { paragraphs(held.edited.orEmpty()) }, Modifier.padding(end = 16.dp), 15, find = find, open = app::follow, show = app.lifting())
                                 row.gone && row.body.isEmpty() -> Label("This comment is no longer here.", Modifier.padding(bottom = 12.dp), 15, colors.quiet)
-                                else -> Prose(row.body, Modifier.padding(end = 16.dp, bottom = if (gone) 12.dp else 0.dp), 15, if (gone) colors.quiet else colors.text, find, app::follow, { app.show(it) })
+                                else -> Prose(row.body, Modifier.padding(end = 16.dp, bottom = if (gone) 12.dp else 0.dp), 15, if (gone) colors.quiet else colors.text, find, app::follow, app.lifting())
                             }
                             if (row.cut) TextButton("Read the rest on Reddit") { app.reveal(row.path, "Reddit") }
                             if (!gone) Row(Modifier.fillMaxWidth().padding(end = 12.dp), Arrangement.End, Alignment.CenterVertically) {
@@ -489,8 +489,14 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     override suspend fun top(app: App) = state.toTop()
 }
 
-/** A picture or video inside a text, on the whole screen. */
-fun App.show(block: Block) = open(if (block.type == "film") ViewerScreen(video = Video(block.poster, emptyList(), block.url, "", block.ratio, 0, false)) else ViewerScreen(listOf(Still(block.url, block.poster, block.url, 0, 0, block.words.text))))
+/** Lets the pictures and videos inside a text open on the whole screen, each growing from its place. */
+fun App.lifting(): Modifier.(Block) -> Modifier = { block ->
+    val film = block.type == "film"
+    lifts(this@lifting, "${block.url}/0", if (film) "Open video" else "Open picture", if (film) Role.Button else Role.Image) { from ->
+        open(if (film) ViewerScreen(video = Video(block.poster, emptyList(), block.url, "", block.ratio, 0, false), from = from)
+        else ViewerScreen(listOf(Still(block.url, block.poster, block.url, (block.ratio * 1000).toInt(), if (block.ratio > 0) 1000 else 0, block.words.text)), from = from))
+    }
+}
 
 @Composable
 private fun RemarkSheet(app: App, live: Live, row: Remark, sub: String, postId: String, shut: Boolean, fold: () -> Unit) {

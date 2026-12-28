@@ -45,7 +45,7 @@ fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
         is Heading -> Eyebrow(row.title, Modifier.background(colors.card))
         is Notice -> NoticeRow(app, live, row)
         is Message -> MessageRow(app, live, row)
-        is Body -> Box(Modifier.fillMaxWidth().background(colors.card).padding(16.dp)) { Prose(row.body, open = app::follow, show = { app.show(it) }) }
+        is Body -> Box(Modifier.fillMaxWidth().background(colors.card).padding(16.dp)) { Prose(row.body, open = app::follow, show = app.lifting()) }
         is Trophy -> Line(row.name, row.text, row.icon, Icons.Star, null)
         else -> Unit
     }

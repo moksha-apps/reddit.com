@@ -70,7 +70,7 @@ class RulesScreen(private val name: String, private val rules: List<Rule>) : Scr
                 Label("${index + 1}", Modifier.widthIn(min = 34.dp), 18, colors.accent, FontWeight.Bold)
                 Column(Modifier.weight(1f)) {
                     Label(rule.title, size = 15, weight = FontWeight.Bold, height = 22f)
-                    if (rule.body.isNotEmpty()) Prose(rule.body, Modifier.padding(top = 2.dp), 14, open = app::follow)
+                    if (rule.body.isNotEmpty()) Prose(rule.body, Modifier.padding(top = 2.dp), 14, open = app::follow, show = app.lifting())
                 }
             }
         }

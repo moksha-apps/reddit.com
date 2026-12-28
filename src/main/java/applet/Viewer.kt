@@ -59,7 +59,8 @@ private fun Visits.lifted(mark: String) = ((leaving ?: top) as? ViewerScreen)?.l
  */
 class ViewerScreen(private val items: List<Still> = emptyList(), private val first: Int = 0, private val post: Post? = null, private val video: Video? = null,
                    private val from: Rect = Rect.Zero, private val films: List<Post> = emptyList()) : Screen {
-    override val key = "viewer:${post?.id ?: items.firstOrNull()?.url}"
+    private val mark = post?.id ?: items.firstOrNull()?.url ?: video?.source.orEmpty()
+    override val key = "viewer:$mark"
     override val address = post?.path.orEmpty()
     override val bare = true
     override val clear = true
@@ -67,7 +68,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
     private var chrome by mutableStateOf(true)
     /** Which picture or video shows, counted from the one that was opened. */
     private var moved by mutableIntStateOf(0)
-    val lifted get() = if (moved == 0 && !from.isEmpty) "${post?.id}/$first" else ""
+    val lifted get() = if (moved == 0 && !from.isEmpty) "$mark/$first" else ""
 
     /** How much of the viewer is here, from 0 in the page to 1 on the whole screen. */
     private fun here(visits: Visits) = if (visits.leaving === this || visits.leaving == null && visits.top === this) visits.cover.value else 1f
