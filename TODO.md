@@ -7,7 +7,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Sign in for the first time.
 - [ ] Look around without an account.
 - [ ] Pick interests and first communities.
-- [ ] Switch account.
+- [ ] Switch between two signed-in profiles and verify that each restores only its own drafts and searches.
+- [ ] Reorder profiles and reopen. Remove a temporary named profile and verify browser data removal across restart.
 - [ ] Add another account.
 - [ ] Manage or remove an account.
 - [ ] Sign in again after Reddit signs you out.
@@ -82,7 +83,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Set flair and tags.
 - [ ] Send a post.
 - [ ] Leave the composer.
-- [ ] Continue or delete a draft.
+- [ ] After process death, continue and delete local drafts from You. Check that rejected submissions keep their text and that files require another selection.
 - [ ] Crosspost.
 - [ ] Edit or mark your post.
 - [ ] Delete your post.
@@ -130,7 +131,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Offer Undo on reversible feed and membership changes.
 - [ ] Keep recent queries on this phone.
 - [ ] Show trending terms, removable community scope, flair shortcuts and parent posts on comment results.
-- [ ] Let authors drag pictures into order and add individual captions, links and descriptions.
+- [ ] Verify that moving pictures earlier or later changes the order offered to Reddit.
+- [ ] Add drag ordering and individual captions, links and descriptions when Reddit can preserve them.
 - [ ] Distinguish required flair, mature, spoiler and brand-affiliation labels.
 - [ ] Offer three days initially for a poll.
 - [ ] Show upload and Answers progress.

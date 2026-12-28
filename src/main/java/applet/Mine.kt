@@ -13,8 +13,6 @@ import androidx.compose.ui.unit.dp
 import computer.nirvana.moksha.client.ClientFailure
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** The communities and custom feeds of the person who is signed in. The menus and the composer read them from here. */
 @Stable
@@ -89,47 +87,24 @@ class Unread(private val live: Live) {
 
 /** The last searches of one account, kept on this phone. */
 @Stable
-class Recents(private val live: Live) {
-    var words by mutableStateOf<List<String>>(emptyList())
-        private set
-    private var owner = ""
-    private var known = false
+class Recents(private val live: Live, private val main: Boolean) {
+    val words get() = live.data.list("recents")
 
     fun start() {
+        // Import the original profile once. Never import into a new browser profile.
         val owner = live.account.self?.id ?: return
-        if (owner == this.owner) return
-        // What somebody searched for before they signed in is not part of this account.
-        clear()
-        this.owner = owner
+        val scope = live.account.ownerScope ?: return
+        if (!main || live.data.read("recents") != null) return
         live.scope.launch {
-            val kept = try { live.session.get(COLLECTION, ownerKey(owner), Json)?.value } catch (_: ClientFailure) {
-                if (this@Recents.owner == owner) this@Recents.owner = ""
-                return@launch
-            }
-            if (this@Recents.owner != owner) return@launch
-            val early = words
-            words = (early + kept?.optJSONArray("words").words().filter { old -> early.none { it.equals(old, true) } }).take(20)
-            known = true
-            if (early.isNotEmpty()) keep(words)
+            val old = try { live.session.get("recents", ownerKey(owner), Json)?.value } catch (_: ClientFailure) { return@launch }
+            if (live.account.ownerScope == scope && live.data.read("recents") == null)
+                live.data.save("recents", old?.optJSONArray("words").words().take(20))
         }
     }
 
-    fun add(text: String) = keep((listOf(text) + words.filter { !it.equals(text, true) }).take(20))
-    fun drop(text: String) = keep(words - text)
-    fun wipe() = keep(emptyList())
-    fun clear() { words = emptyList(); owner = ""; known = false }
-
-    private fun keep(next: List<String>) {
-        words = next
-        // Before the stored words arrived, writing would throw them away.
-        if (!known) return
-        val owner = owner
-        live.scope.launch {
-            try { live.session.put(COLLECTION, ownerKey(owner), JSONObject().put("words", JSONArray(next)), live.session.get(COLLECTION, ownerKey(owner), Json)?.revision, Json) } catch (_: ClientFailure) { }
-        }
-    }
-
-    private companion object { const val COLLECTION = "recents" }
+    fun add(text: String) = live.data.remember("recents", text)
+    fun drop(text: String) = live.data.save("recents", words - text)
+    fun wipe() = live.data.save("recents", emptyList())
 }
 
 /** All communities the reader has joined, with the starred ones first. */

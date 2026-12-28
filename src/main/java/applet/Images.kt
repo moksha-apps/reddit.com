@@ -46,7 +46,7 @@ class Images(context: Context, private val scope: CoroutineScope) {
         // Rows leave the screen while their pictures arrive. The picture is kept, since the row often comes back.
         val work = loading.getOrPut(url) {
             scope.async {
-                try { read(url, width)?.also { memory.put(url, it) } } finally { loading.remove(url) }
+                try { read(url, width)?.also { memory.put(url, it) } } finally { if (loading[url] === coroutineContext[Job]) loading.remove(url) }
             }
         }
         return work.await()
@@ -55,7 +55,11 @@ class Images(context: Context, private val scope: CoroutineScope) {
     /** The file itself, for saving it or for captions. */
     suspend fun bytes(url: String): ByteArray? = if (url.isEmpty()) null else withContext(Dispatchers.IO) { fetch(url) }
 
-    fun trim() = memory.evictAll()
+    fun trim() {
+        loading.values.toList().forEach { it.cancel() }
+        loading.clear()
+        memory.evictAll()
+    }
 
     private suspend fun read(url: String, width: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         val bytes = fetching.withPermit { fetch(url) } ?: return@withContext null

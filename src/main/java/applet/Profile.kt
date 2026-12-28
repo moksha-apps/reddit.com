@@ -128,6 +128,7 @@ class MeScreen : Screen {
         val self = live.account.self
         if (live.account.phase == Phase.GUEST || self == null) {
             Blank("You’re browsing as a guest", "Sign in to vote, comment, post and see your own communities.", action = "Sign in") { app.signIn() }
+            Line("Switch or add account", glyph = Icons.Person) { app.show { Accounts(app) } }
             Head("App")
             Line("Theme", app.appearance.look.label, glyph = Icons.Sun) { app.show { LookSheet(app) } }
             Line("Settings", glyph = Icons.Settings) { app.open(SettingsScreen()) }
@@ -141,7 +142,9 @@ class MeScreen : Screen {
             }
             Icon(Icons.Right, colors.quiet, size = 18.dp)
         }
+        Line("Switch or add account", app.profiles.label(app.profiles.current), glyph = Icons.Person) { app.show { Accounts(app) } }
         Head("Your things")
+        Line("Drafts on this phone", glyph = Icons.Edit) { app.show { Drafts(app, live) } }
         fun part(one: Part) = app.open(ProfileScreen(self.name, one))
         Line("Saved", glyph = Icons.Bookmark) { part(Part.SAVED) }
         Line("History", glyph = Icons.Clock) { part(Part.HISTORY) }
@@ -155,7 +158,7 @@ class MeScreen : Screen {
         Head("On Reddit’s website")
         Line("Chat", glyph = Icons.Chat) { app.reveal("/chat/", "Chat") }
         Line("Answers", glyph = Icons.Search) { app.reveal("/answers/", "Answers") }
-        Line("Drafts", glyph = Icons.Edit) { app.reveal("/drafts/", "Drafts") }
+        Line("Drafts on Reddit", glyph = Icons.Edit) { app.reveal("/drafts/", "Drafts") }
         Line("Achievements", glyph = Icons.Star) { app.reveal("/user/${self.name}/achievements/", "Achievements") }
         Line("Create a community", glyph = Icons.Plus) { app.reveal("/", "Create a community") }
         Line("Reddit Premium", glyph = Icons.StarFill) { app.reveal("/premium/", "Reddit Premium") }

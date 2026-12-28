@@ -289,6 +289,8 @@ class Actions(private val session: Session, private val account: Account, privat
         }
     }
 
+    val busy get() = writes.isNotEmpty() || wishes.isNotEmpty() || flying.isNotEmpty()
+
     fun stop() {
         wishes.values.toList().forEach { it.job?.cancel() }
         wishes.clear()

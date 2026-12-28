@@ -77,7 +77,8 @@ class MainActivity : ComponentActivity() {
         }
         scope.launch {
             try {
-                val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE)
+                app.profiles.clean()
+                val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.profiles.handle)
                 session = opened
                 root.removeAllViews()
                 val live = app.begin(opened)
@@ -102,7 +103,7 @@ class MainActivity : ComponentActivity() {
 
     private fun react(live: Live, signal: SessionSignal) {
         when (signal) {
-            is SessionSignal.Account -> if (!signal.verified && signal.context == MAIN) live.account.lost()
+            is SessionSignal.Account -> if (!signal.verified && signal.context == MAIN) { app.playback.stop(); live.account.lost() }
             is SessionSignal.Website -> {
                 app.away = signal.visible
                 if (signal.visible) app.playback.stop()

@@ -51,7 +51,7 @@ class Marks(private val app: App, private val live: Live) {
     fun of(id: String) = held.getOrPut(id) { Held(id) }
     fun community(name: String) = ties.getOrPut("r/${name.lowercase()}") { Tie(name) }
     fun person(name: String) = ties.getOrPut("u/${name.lowercase()}") { Tie(name) }
-    fun clear() { held.clear(); ties.clear() }
+    fun clear() { held.clear(); ties.clear(); filed.clear() }
 
     /** Takes over what Reddit says now, but not over what the reader changed a moment ago. */
     fun take(rows: List<applet.Row>) {

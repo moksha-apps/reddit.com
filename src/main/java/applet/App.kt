@@ -56,9 +56,9 @@ class Live(app: App, val session: Session, val scope: CoroutineScope) {
     val mine = Mine(this)
     val inbox = Unread(this)
     val desk = Desk(session, account, scope)
-    val recents = Recents(this)
-    /** What the reader began to write and kept. It is gone when the applet closes. */
-    val drafts = HashMap<String, String>()
+    val data = LocalData(app.profiles.local(), account)
+    val recents = Recents(this, app.profiles.handle == null)
+    val drafts get() = data
 }
 
 /** The page that opens at real addresses: for a comment, a new post, and Reddit itself. One use at a time. */
@@ -90,6 +90,7 @@ class Desk(private val session: Session, private val account: Account, private v
 
 @Stable
 class App(val context: Activity, val appearance: Appearance, val scope: CoroutineScope) {
+    val profiles = Profiles(context)
     val images = Images(context.applicationContext, scope)
     val visits = Visits(scope)
     val bars = Bars()
@@ -123,7 +124,20 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         val live = Live(this, session, scope)
         this.live = live
         live.account.start()
-        scope.launch { snapshotFlow { live.account.phase to live.account.self?.id }.collect { bars.show(); if (it.first == Phase.READY) { live.actions.recover(); live.mine.start(); live.inbox.look(); live.recents.start() } } }
+        if (profiles.wasUnconfirmed()) tell("The previous sign-in may need to be renewed.")
+        scope.launch {
+            snapshotFlow { live.account.phase to live.account.ownerScope }.collect { (phase, _) ->
+                if (this@App.live !== live) return@collect
+                bars.show()
+                if (phase == Phase.READY) {
+                    live.actions.recover()
+                    live.mine.start()
+                    live.inbox.look()
+                    live.recents.start()
+                    try { withTimeoutOrNull(3_000) { live.session.flushProfile() } } catch (_: ClientFailure) { }
+                }
+            }
+        }
         return live
     }
 
@@ -260,8 +274,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         live?.mine?.clear()
         live?.inbox?.clear()
         live?.desk?.left()
-        live?.recents?.clear()
-        live?.drafts?.clear()
+        images.trim()
         playback.stop()
         sheet = null
         question = null

@@ -29,6 +29,8 @@ enum class Phase { STARTING, SIGN_IN, GUEST, READY, STUCK }
 class Account(private val session: Session, private val scope: CoroutineScope, private val signedIn: suspend () -> Unit, private val changed: () -> Unit) {
     var phase by mutableStateOf(Phase.STARTING)
         private set
+    var ownerScope by mutableStateOf<String?>(null)
+        private set
     var self by mutableStateOf<Self?>(null)
         private set
     /** Private rows are hidden: the reader was away, and may have changed the account there. */
@@ -148,9 +150,13 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
             }
             doubt = false
         }
+        val verified = try { session.accountScope(MAIN) } catch (_: ClientFailure) { null }
+        if (attempt != generation || visiting) return false
+        if (verified == null) { phase = Phase.STUCK; return false }
         val before = self
         if (before != null && before.id != found.id) forget()
         if (before == null && phase == Phase.GUEST) changed()
+        ownerScope = verified
         self = found
         phase = Phase.READY
         covered = false
@@ -211,6 +217,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         said = null
         covered = false
         if (self != null) changed()
+        ownerScope = null
         self = null
     }
 }

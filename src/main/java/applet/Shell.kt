@@ -24,9 +24,12 @@ fun Shell(app: App, reconnect: () -> Unit) {
     val live = app.live
     Box(Modifier.fillMaxSize()) {
         when {
-            app.ended -> Blank("Reddit was disconnected", "Reconnect to go on.", Modifier.align(Alignment.Center), "Reconnect", reconnect)
+            app.ended -> Column(Modifier.align(Alignment.Center)) {
+                Blank("Reddit was disconnected", "Reconnect or choose another browser profile.", action = "Reconnect", run = reconnect)
+                Pill("Accounts", Modifier.padding(start = 32.dp), quiet = true) { app.show { Accounts(app) } }
+            }
             live == null || live.account.phase == Phase.STARTING -> Opening(app)
-            live.account.phase == Phase.SIGN_IN -> { SignIn(app, live); AskHost(app) }
+            live.account.phase == Phase.SIGN_IN -> { SignIn(app, live) }
             live.account.phase == Phase.STUCK -> Column(Modifier.align(Alignment.Center)) {
                 Blank("Couldn’t reach Reddit", "Check the connection, then try again.", action = "Try again") { live.account.retry() }
                 Pill("Open Reddit", Modifier.padding(start = 32.dp), quiet = true, height = 44.dp) { app.signIn() }
@@ -39,7 +42,13 @@ fun Shell(app: App, reconnect: () -> Unit) {
                 computer.nirvana.moksha.runtime.MokshaSettings.show(app.context)
             }
         }
+        if (live == null || live.account.phase !in listOf(Phase.GUEST, Phase.READY)) {
+            SheetHost(app)
+            AskHost(app)
+        }
         if (!app.ended && live?.account?.covered != true) ToastHost(app)
+        if (app.profiles.switching) Box(Modifier.fillMaxSize().background(colors.page)
+            .pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Label("Switching accounts…") }
     }
 }
 
@@ -123,5 +132,6 @@ private fun SignIn(app: App, live: Live) = Column(Modifier.fillMaxSize().systemB
         Label("Sign in on reddit.com", size = 17, color = colors.onStrong, weight = FontWeight.Bold)
     }
     Pill("Browse without an account", Modifier.padding(top = 4.dp).fillMaxWidth(), quiet = true, height = 52.dp, wide = true) { live.account.browse() }
+    Pill("Switch or add account", Modifier.fillMaxWidth(), quiet = true, wide = true) { app.show { Accounts(app) } }
     Label("Your password stays on Reddit’s website.", Modifier.padding(top = 16.dp), 14, colors.quiet)
 }
