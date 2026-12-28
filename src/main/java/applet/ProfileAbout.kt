@@ -1,0 +1,76 @@
+package applet
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+/** The numbers of a person and the communities they are found in. */
+@Composable
+fun PersonFacts(app: App, live: Live, name: String, person: Profile?, trophies: List<Trophy>, moderates: List<Community>, active: List<String>) = Column(Modifier.fillMaxWidth().background(colors.card)) {
+    if (person != null) {
+        Figure("Post karma", number(person.posts))
+        Figure("Comment karma", number(person.comments))
+        Figure("Joined", date(person.at))
+    }
+    if (trophies.isNotEmpty()) Way("Achievements", trophies.size.toString()) { app.open(AchievementsScreen(name, trophies)) }
+    if (moderates.isNotEmpty()) Eyebrow("Moderates")
+    for (one in moderates) Haunt(app, live, one.name, one.icon, one.id, if (one.members > 0) counted(one.members, "member") else "")
+    if (active.isNotEmpty()) Eyebrow("Active in")
+    for (one in active) {
+        val known = moderates.find { it.name.equals(one, true) } ?: live.mine.communities.find { it.name.equals(one, true) }
+        Haunt(app, live, one, known?.icon.orEmpty(), known?.id, if (known != null && known.members > 0) counted(known.members, "member") else "")
+    }
+}
+
+private fun number(value: Long) = java.text.NumberFormat.getIntegerInstance().format(value)
+
+@Composable
+fun Figure(name: String, value: String) = Row(Modifier.fillMaxWidth().ruled().heightIn(min = 46.dp).padding(horizontal = 16.dp, vertical = 8.dp).semantics(true) { }, verticalAlignment = Alignment.CenterVertically) {
+    Label(name, Modifier.weight(1f), 15, weight = FontWeight.Medium)
+    Label(value, size = 13, color = colors.quiet, mono = true)
+}
+
+/** Joining needs the id of the community, so without an [id] the row only opens it. */
+@Composable
+private fun Haunt(app: App, live: Live, name: String, icon: String, id: String?, detail: String) = ListRow({ app.open(CommunityScreen(name)) }, lead = { Avatar(icon, 36.dp, name = name, square = true) }, trail = id?.let {
+    { JoinButton(live.marks.community(name).joined, Modifier.padding(end = 8.dp), main = true) { app.joinOrLeave(live, name, id) } }
+}) {
+    Label("r/$name", size = 15, weight = FontWeight.Bold, lines = 1)
+    if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13, colors.quiet, lines = 1)
+}
+
+/** What a person earned on Reddit, two in a row. */
+class AchievementsScreen(private val name: String, private val won: List<Trophy>) : Screen {
+    override val key = "achievements:${name.lowercase()}"
+    override val address = "/user/$name/achievements/"
+    private val scroll = androidx.compose.foundation.ScrollState(0)
+
+    @Composable
+    override fun Draw(app: App, live: Live) = Page(app, "Achievements", scroll) {
+        if (won.isEmpty()) Blank("Nothing unlocked yet", "Reddit gives these out as you post, comment and visit.", art = Art.ORBIT)
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
+            for (pair in won.chunked(2)) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(12.dp)) {
+                for (one in pair) Column(Modifier.weight(1f).fillMaxHeight().clip(colors.box).background(colors.page).border(1.dp, colors.edge, colors.box).semantics(true) { }) {
+                    Box(Modifier.fillMaxWidth().height(92.dp).background(colors.well), Alignment.Center) {
+                        if (one.icon.isNotEmpty()) Picture(one.icon, 210, Modifier.size(64.dp)) else Icon(Icons.Crown, colors.accent, size = 36.dp)
+                    }
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Label(one.name, size = 14, weight = FontWeight.Bold, lines = 3)
+                        if (one.text.isNotEmpty()) Label(one.text, Modifier.padding(top = 2.dp), 12, colors.quiet, lines = 2)
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+            Pill("See all on Reddit", Modifier.fillMaxWidth(), quiet = true, height = 46.dp, wide = true, glyph = Icons.Globe) { app.reveal(address, "Achievements") }
+        }
+    }
+
+    override suspend fun top(app: App) = scroll.animateScrollTo(0)
+}

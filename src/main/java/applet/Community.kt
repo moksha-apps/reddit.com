@@ -184,7 +184,7 @@ class CommunityScreen(val name: String) : Screen {
         val large = LocalDensity.current.fontScale > 1.3f
         val buttons: @Composable () -> Unit = {
             if (about != null) {
-                if (tie.joined) Tap(if (tie.level == "OFF" || tie.level.isEmpty()) Icons.Bell else Icons.BellFill, "Notifications", tint = colors.accent) { app.show { Levels(app, live, about) } }
+                if (tie.joined) Tap(if (tie.level == "OFF" || tie.level.isEmpty()) Icons.Bell else Icons.BellFill, "Notifications", tint = colors.accent) { app.show { Levels(app, live, name, about.id) } }
                 JoinButton(tie.joined, height = 44.dp, main = true) { app.joinOrLeave(live, name, about.id, about.type == "public") }
             }
         }
@@ -228,21 +228,13 @@ class CommunityScreen(val name: String) : Screen {
     }
 
     @Composable
-    private fun Levels(app: App, live: Live, about: About) {
-        SheetTitle("Tell me about")
-        val now = live.marks.community(name).level
-        for ((level, label, detail) in listOf(Triple("FREQUENT", "Frequent", "All new posts"), Triple("LOW", "Low", "Popular posts"), Triple("OFF", "Off", "")))
-            SheetChoice(label, now == level, detail = detail) { app.hide(); live.marks.level(name, about.id, level) }
-    }
-
-    @Composable
     private fun Menu(app: App, live: Live, about: About) {
         val tie = live.marks.community(name)
         fun act(run: () -> Unit) { app.hide(); run() }
         SheetTitle("r/${about.name}")
         if (tie.joined) SheetRow(if (tie.favorite) "Remove from favorites" else "Add to favorites", if (tie.favorite) Icons.StarFill else Icons.Star) { act { live.marks.favorite(name, about.id) } }
         SheetRow("Add to a custom feed", Icons.Folder) { app.member("use custom feeds") { app.show { FolderSheet(app, live, about.id, "r/${about.name}") } } }
-        if (tie.joined) SheetRow("Notifications", Icons.Bell, value = when (tie.level) { "FREQUENT" -> "Frequent"; "LOW" -> "Low"; "OFF" -> "Off"; else -> "" }) { app.show { Levels(app, live, about) } }
+        if (tie.joined) SheetRow("Notifications", Icons.Bell, value = when (tie.level) { "FREQUENT" -> "Frequent"; "LOW" -> "Low"; "OFF" -> "Off"; else -> "" }) { app.show { Levels(app, live, name, about.id) } }
         SheetRow("Message the mods", Icons.Mail) { act { app.member("send messages") { app.open(MessageScreen("r/$name")) } } }
         SheetRow("About", Icons.Info) { app.open(AboutScreen(name, about)) }
         SheetRow("Copy link", Icons.Link) { act { app.copy(Site.ORIGIN + address, "Link") } }
@@ -276,4 +268,16 @@ fun App.joinOrLeave(live: Live, name: String, id: String, open: Boolean = true) 
 /** Says why there is nowhere to write in a community whose moderators have banned the reader. */
 fun App.barred(name: String) = ask("You can’t post in this community", "Its moderators have banned your account. You can still read it.", "Message mods", "OK") {
     member("send messages") { open(MessageScreen("r/$name")) }
+}
+
+private val LEVELS = listOf(Triple("FREQUENT", "Frequent", "All new posts"), Triple("LOW", "Low", "Popular posts"), Triple("OFF", "Off", ""))
+
+fun levelName(level: String) = LEVELS.find { it.first == level }?.second.orEmpty()
+
+/** How much the community called [name] may tell. */
+@Composable
+fun Levels(app: App, live: Live, name: String, id: String) {
+    SheetTitle("Tell me about")
+    val now = live.marks.community(name).level
+    for ((level, label, detail) in LEVELS) SheetChoice(label, now == level, detail = detail) { app.hide(); live.marks.level(name, id, level) }
 }

@@ -126,12 +126,15 @@ fun TextButton(text: String, modifier: Modifier = Modifier, color: Color = color
     }
 
 /** What a page says when it has nothing else: a small picture, a few words, and what to do next. */
-class Bare(val title: String, val detail: String = "", val art: Art = Art.STILL, val action: String = "", val glyph: Glyph? = null, val other: String = "", val also: () -> Unit = {}, val run: () -> Unit = {})
+class Bare(val title: String, val detail: String = "", val art: Art? = Art.STILL, val action: String = "", val glyph: Glyph? = null, val other: String = "", val also: () -> Unit = {}, val run: () -> Unit = {})
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Blank(bare: Bare, modifier: Modifier = Modifier) =
-    Column(modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 44.dp, bottom = 60.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center) {
+    if (bare.art == null) Column(modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 28.dp, vertical = 36.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center, Alignment.CenterHorizontally) {
+        Label(bare.title, Modifier.semantics { heading() }, 17, colors.text, FontWeight.Bold, align = TextAlign.Center)
+        if (bare.detail.isNotEmpty()) Label(bare.detail, Modifier.padding(top = 4.dp), 14, colors.quiet, height = 21f, align = TextAlign.Center)
+    } else Column(modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 44.dp, bottom = 60.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center) {
         Artwork(bare.art, Modifier.padding(bottom = 22.dp))
         Label(bare.title, Modifier.semantics { heading() }, 23, colors.text, FontWeight.Bold, height = 29f)
         if (bare.detail.isNotEmpty()) Label(bare.detail, Modifier.padding(top = 10.dp), 15, colors.quiet, height = 23f)
@@ -142,7 +145,7 @@ fun Blank(bare: Bare, modifier: Modifier = Modifier) =
     }
 
 @Composable
-fun Blank(title: String, detail: String = "", modifier: Modifier = Modifier, art: Art = Art.STILL, action: String = "", other: String = "", also: () -> Unit = {}, run: () -> Unit = {}) =
+fun Blank(title: String, detail: String = "", modifier: Modifier = Modifier, art: Art? = Art.STILL, action: String = "", other: String = "", also: () -> Unit = {}, run: () -> Unit = {}) =
     Blank(Bare(title, detail, art, action, null, other, also, run), modifier)
 
 /** Something didn’t load. It can be asked for again, or read on Reddit’s own page. */
@@ -357,7 +360,7 @@ fun Entry(name: String, count: String = "", modifier: Modifier = Modifier, field
 @Composable
 fun Way(name: String, value: String = "", detail: String = "", glyph: Glyph? = null, open: () -> Unit) =
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).ruled().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        glyph?.let { Icon(it, colors.accent, Modifier.padding(end = 14.dp), 21.dp) }
+        glyph?.let { Icon(it, colors.text, Modifier.padding(end = 14.dp), 21.dp) }
         Column(Modifier.weight(1f)) {
             Label(name, size = 15, weight = FontWeight.Medium)
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 3)
@@ -375,13 +378,15 @@ fun Toggle(title: String, detail: String = "", on: Boolean, enabled: Boolean = t
             Label(title, size = 15, weight = FontWeight.Medium)
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet)
         }
-        val (off, ground) = colors.edge to colors.accent
         val square = colors.square
+        val off = if (square) colors.fog else colors.edge
+        val (ground, edge) = colors.accent to colors.edge
         Spacer(Modifier.size(width = 46.dp, height = 26.dp).drawBehind {
             val (outer, inner) = if (square) 4.dp.toPx() to 3.dp.toPx() else size.height / 2 to size.height / 2
             val knob = 20.dp.toPx()
             val inset = (size.height - knob) / 2
             drawRoundRect(lerp(off, ground, at.value), cornerRadius = CornerRadius(outer))
+            if (square) (1.dp.toPx()).let { drawRoundRect(edge, Offset(it / 2, it / 2), Size(size.width - it, size.height - it), CornerRadius(outer), Stroke(it), alpha = 1 - at.value) }
             drawRoundRect(Color.White, Offset(inset + at.value * (size.width - knob - inset * 2), inset), Size(knob, knob), CornerRadius(inner))
         })
     }

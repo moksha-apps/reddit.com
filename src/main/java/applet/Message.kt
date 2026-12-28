@@ -12,41 +12,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** One line or a few, for a setting. [save] says whether Reddit took it. */
-class WriteScreen(private val title: String, private val detail: String, private val before: String, private val most: Int, private val save: suspend (String) -> Boolean) : Screen {
-    override val key = "write:$title"
-    override val bare = true
-    override val rises = true
-    private var text by mutableStateOf(before)
-    private var busy by mutableStateOf(false)
-
-    @Composable
-    override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-        val field = remember { FocusRequester() }
-        LaunchedEffect(Unit) { kotlinx.coroutines.delay(Motion.arrive); runCatching { field.requestFocus() } }
-        WriteBar(app, title, "Save", text != before && text.length <= most, busy) {
-            busy = true
-            live.actions.go { try { if (save(text.trim()) && app.visits.top === this@WriteScreen) app.leave() } finally { busy = false } }
-        }
-        Column(Modifier.padding(16.dp)) {
-            Field(text, { text = it }, title, Modifier.focusRequester(field), one = most <= 40, enabled = !busy)
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Label(detail, Modifier.weight(1f), 13, colors.quiet)
-                Label("${text.length} of $most", size = 13, color = if (text.length > most) colors.danger else colors.quiet)
-            }
-        }
-    }
-
-    override val steady get() = true
-
-    override fun back(app: App): Boolean {
-        if (busy) return true
-        if (text == before) return false
-        app.ask("Leave without saving?", "What you changed here is lost.", "Leave") { app.leave() }
-        return true
-    }
-}
-
 /** A message to a person, as `u/name`, or to the moderators of a community, as `r/name`. When [joining] it asks them to be let in. */
 class MessageScreen(private val to: String = "", title: String = "", private val joining: Boolean = false, private val sent: () -> Unit = {}) : Screen {
     override val key = "message:${to.lowercase()}"

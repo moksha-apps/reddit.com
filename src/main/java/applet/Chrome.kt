@@ -97,9 +97,9 @@ fun TopBar(app: App, title: String, close: Boolean = false, end: @Composable Row
 
 /** The row of a page's bar on its own, for a bar that slides away. */
 @Composable
-fun Crown(app: App, title: String, close: Boolean = false, sub: String = "", end: @Composable RowScope.() -> Unit = {}) =
+fun Crown(app: App, title: String, close: Boolean = false, sub: String = "", lead: (@Composable () -> Unit)? = null, end: @Composable RowScope.() -> Unit = {}) =
     Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tap(if (close) Icons.Close else Icons.Back, if (close) "Close" else "Back") { app.back() }
+        if (lead != null) lead() else Tap(if (close) Icons.Close else Icons.Back, if (close) "Close" else "Back") { app.back() }
         Column(Modifier.padding(start = 4.dp).weight(1f)) {
             Label(title, Modifier.semantics { heading() }, 18, colors.text, FontWeight.Bold, 1)
             // A second line does not fit the bar when the text is large.

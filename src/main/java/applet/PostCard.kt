@@ -30,13 +30,13 @@ fun App.covers(post: Post, held: Held) =
 
 /** A post in a list, in the shape the reader chose. [inside] is the community whose own page this is. */
 @Composable
-fun PostCard(app: App, live: Live, post: Post, inside: String = "", inHidden: Boolean = false) {
+fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
     val held = live.marks.of(post.id)
     if (held.gone) return
     Box(Modifier.animateContentSize(Motion.grow())) {
-        if (held.hidden != inHidden) Row(Modifier.fillMaxWidth().background(colors.field).ruled().padding(start = 16.dp, end = 4.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(if (inHidden) "Post shown again" else "Post hidden", Modifier.weight(1f), 14, colors.text, FontWeight.Bold)
-            TextButton("Undo", size = 14) { live.marks.hide(post.id, inHidden) }
+        if (held.hidden) Row(Modifier.fillMaxWidth().background(colors.field).ruled().padding(start = 16.dp, end = 4.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label("Post hidden", Modifier.weight(1f), 14, colors.text, FontWeight.Bold)
+            TextButton("Undo", size = 14) { live.marks.hide(post.id, false) }
         } else Swipes(app, { swipe ->
             when (swipe) {
                 Swipe.UPVOTE -> live.marks.vote(post.id, post.sub, 1)
@@ -49,13 +49,13 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "", inHidden: Bo
                 }
                 Swipe.OFF -> {}
             }
-        }) { Card(app, live, post, held, inside, inHidden) }
+        }) { Card(app, live, post, held, inside) }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Card(app: App, live: Live, post: Post, held: Held, inside: String, inHidden: Boolean) {
+private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
     val opened = post.id in live.data.openedIds
     val density = LocalView.current ?: app.appearance.density
     val touch = LocalHapticFeedback.current
@@ -93,7 +93,6 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String, i
             }
             Flags(post, held, edge.padding(top = 8.dp))
         }
-        if (inHidden) Pill("Show post again", edge, quiet = true) { live.marks.hide(post.id, false) }
         PostBar(app, live, post)
     }
 }

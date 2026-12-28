@@ -61,5 +61,15 @@ export const profiles: Area = {
       (won?.data?.trophies ?? []).slice(0, 60).forEach((one: any, index: number) => rows.push({ k: "trophy", id: `trophy:${index}`, name: plain(one.data?.name), icon: link(plain(one.data?.icon_70)), text: plain(one.data?.description) }));
       return { rows };
     },
+    /** The communities somebody looks after. Reddit does not say it for everybody, and then there is nothing to show. */
+    async moderates({ name }, signal): Promise<Result> {
+      const found = await json(`/user/${encodeURIComponent(String(name))}/moderated_subreddits.json`, signal).catch(() => null);
+      const rows: Row[] = [];
+      for (const one of Array.isArray(found?.data) ? found.data : []) {
+        const called = String(one?.sr ?? one?.display_name ?? "");
+        if (/^\w{2,30}$/.test(called) && one.name) rows.push({ k: "community", id: String(one.name), name: called, icon: link(plain(one.community_icon) || plain(one.icon_img)), text: "", weekly: 0, members: Number(one.subscribers) || 0, joined: false, favorite: false, muted: false });
+      }
+      return { rows: rows.slice(0, 20) };
+    },
   },
 };

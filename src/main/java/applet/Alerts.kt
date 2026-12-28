@@ -1,5 +1,8 @@
 package applet
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -86,41 +89,46 @@ class Alerts(private val app: App, private val live: Live) {
         }
     }
 
+    /** Whether this phone tells about new activity, and when it stays silent. */
     @Composable
     fun Settings() {
-        Head("Phone notifications")
-        Toggle("Inbox alerts", "Check for new activity while this app is open. No message previews.", enabled) {
-            if (it) (app.context as MainActivity).requestAlerts(live) else enable(false)
+        Toggle("Notifications from this account", "On this phone, while the applet is open. They never show what was written.", enabled) {
+            if (!it) enable(false)
+            else if (permitted()) enable(true)
+            else app.ask("Allow notifications?", "Android needs your permission before this applet can tell you about replies.", "Allow", "Not now") { (app.context as MainActivity).requestAlerts(live) }
         }
-        if (!permitted()) Line("Android notification settings", "Notifications are blocked on this phone", glyph = Icons.Bell) {
+        if (enabled && !permitted()) Way("Android notification settings", detail = "Notifications are blocked on this phone", glyph = Icons.Warn) {
             val intent = Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, app.context.packageName)
             if (runCatching { app.context.startActivity(intent) }.isFailure) app.tell("Open notification settings in Android")
         }
-        if (!enabled) return
+        if (enabled) Way("Quiet hours", if (data.read("quiet") == "true") "${clock(from)} to ${clock(end)}" else "Off") { app.open(QuietScreen()) }
+    }
+
+    @Composable
+    fun Quiet() {
         val quiet = data.read("quiet") == "true"
-        Toggle("Quiet hours", "Pause phone alerts during local hours", quiet) {
+        Toggle("Quiet hours", on = quiet) {
             data.write("quiet", it.toString())
             update(live.inbox.count)
         }
         if (quiet) {
-            Time("Start", "quietStart", from)
-            Time("End", "quietEnd", end)
-            if (from == end) Line("Alerts paused all day", open = null)
+            Way("From", clock(from)) { pick("quietStart", from) }
+            Way("To", clock(end)) { pick("quietEnd", end) }
         }
+        Label(if (quiet && from == end) "These times cover the whole day, so this phone stays silent." else "Everything still lands in the inbox, silently.", Modifier.padding(16.dp), 14, colors.quiet, height = 21f)
     }
 
-    @Composable
-    private fun Time(title: String, key: String, minutes: Int) {
-        Line(title, LocalTime.ofSecondOfDay(minutes * 60L).toString(), glyph = Icons.Clock) {
-            val owner = live.account.ownerScope
-            TimePickerDialog(app.context, { _, hour, minute ->
-                if (active && owner == live.account.ownerScope) {
-                    data.write(key, (hour * 60 + minute).toString())
-                    update(live.inbox.count)
-                }
-            }, minutes / 60, minutes % 60, DateFormat.is24HourFormat(app.context)).show()
-        }
+    private fun clock(minutes: Int) = LocalTime.ofSecondOfDay(minutes * 60L).toString()
+
+    private fun pick(key: String, minutes: Int) {
+        val owner = live.account.ownerScope
+        TimePickerDialog(app.context, { _, hour, minute ->
+            if (active && owner == live.account.ownerScope) {
+                data.write(key, (hour * 60 + minute).toString())
+                update(live.inbox.count)
+            }
+        }, minutes / 60, minutes % 60, DateFormat.is24HourFormat(app.context)).show()
     }
 
     companion object {

@@ -2,10 +2,13 @@ package applet
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
@@ -30,37 +33,33 @@ fun LocalData.opened(post: Post) {
     })
 }
 
+/** Forgets what was opened, once the reader agrees. */
+fun App.clearHistory(live: Live) = ask("Clear your history?", "Removes posts you’ve opened from this list.", "Clear", danger = true) { live.data.write("opened", null) }
+
+/** The posts opened on this phone, newest first. */
+fun LazyListScope.phoneHistory(app: App, live: Live) {
+    val entries = live.data.history
+    if (entries.isEmpty()) item("none") {
+        if (live.data.read("historyOff") == "true") Blank("History is off", "Turn it on under Feeds on this phone in Settings.", art = Art.STILL, action = "Open settings") { app.open(SettingsScreen()) }
+        else Blank("Nothing opened yet", "Posts you open show here.", art = Art.STILL)
+    }
+    items(entries, key = { it.id }) { entry ->
+        ListRow({ app.open(ThreadScreen(entry.id, entry.community)) }, Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp), label = "Open post") {
+            Label("r/" + entry.community, size = 13, color = colors.quiet, lines = 1)
+            Label(entry.title, Modifier.padding(top = 2.dp), 15, weight = FontWeight.Bold, lines = 2, height = 20f)
+        }
+    }
+}
+
+/** The same list for somebody without a profile page of their own. */
 class HistoryScreen : Screen {
     override val key = "opened"
     private val state = LazyListState()
 
     @Composable
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize()) {
-        val enabled = live.data.read("historyOff") != "true"
-        val entries = live.data.history
-        TopBar(app, "Opened on this phone") {
-            if (entries.isNotEmpty()) Tap(Icons.Trash, "Clear history") {
-                app.ask("Clear history?", "This removes the list on this phone for the current profile. Your Reddit history stays as it is.", "Clear") {
-                    live.data.write("opened", null)
-                }
-            }
-        }
-        LazyColumn(Modifier.weight(1f).navigationBarsPadding(), state, PaddingValues(bottom = BarHeight + 16.dp)) {
-            item {
-                Toggle("Keep history", "Remember the last 100 discussions opened in this profile.", enabled) {
-                    live.data.write("historyOff", (!it).toString())
-                }
-                Divider()
-            }
-            if (entries.isEmpty()) item {
-                Blank("No discussions yet", if (enabled) "Open a post to find it here later." else "Turn on history to remember discussions.")
-            }
-            items(entries, key = { it.id }) { entry ->
-                Line(entry.title, "r/" + entry.community, glyph = Icons.Comment) {
-                    app.open(ThreadScreen(entry.id, entry.community))
-                }
-            }
-        }
+        TopBar(app, "Opened on this phone") { if (live.data.history.isNotEmpty()) TextButton("Clear", size = 14) { app.clearHistory(live) } }
+        LazyColumn(Modifier.weight(1f).navigationBarsPadding(), state, PaddingValues(bottom = BarHeight + 16.dp), horizontalAlignment = Alignment.CenterHorizontally) { phoneHistory(app, live) }
     }
 
     override suspend fun top(app: App) = state.toTop()

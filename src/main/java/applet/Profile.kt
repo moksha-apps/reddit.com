@@ -2,191 +2,245 @@ package applet
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** The lists of a profile. The ones after comments exist only for the person themselves. */
+/** The lists of a profile. The ones after comments exist only for the person themselves, and About only for others. */
 enum class Part(val label: String, val path: String) {
-    ALL("Overview", ""), POSTS("Posts", "submitted"), COMMENTS("Comments", "comments"), SAVED("Saved", "saved"), HISTORY("History", "history"), HIDDEN("Hidden", "hidden"), UPVOTED("Upvoted", "upvoted"), DOWNVOTED("Downvoted", "downvoted")
+    ALL("Overview", ""), POSTS("Posts", "submitted"), COMMENTS("Comments", "comments"), SAVED("Saved", "saved"), HISTORY("History", "history"), HIDDEN("Hidden", "hidden"), UPVOTED("Upvoted", "upvoted"), DOWNVOTED("Downvoted", "downvoted"),
+    ABOUT("About", "about")
 }
 
-/** A person on Reddit, and what they posted and wrote. */
-class ProfileScreen(val name: String, part: Part = Part.ALL) : Screen {
+private val THEIRS = listOf(Part.ALL, Part.POSTS, Part.COMMENTS, Part.ABOUT)
+private val MINE = Part.entries - Part.ABOUT
+private enum class Kept(val label: String) { ALL("All"), POSTS("Posts"), COMMENTS("Comments") }
+
+/** A person on Reddit, and what they posted and wrote. As the [home] of the You tab it has no way back. */
+class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: Boolean = false) : Screen {
     override val key = "u/${name.lowercase()}:$part"
     override val address = "/user/$name/"
     private var part by mutableStateOf(part)
     private var person by mutableStateOf<Profile?>(null)
     private var trophies by mutableStateOf<List<Trophy>>(emptyList())
+    private var moderates by mutableStateOf<List<Community>>(emptyList())
     private var gate by mutableStateOf<String?>(null)
-    private val lists = HashMap<Part, Pair<Listing, LazyListState>>()
+    private var failed by mutableStateOf(false)
+    private var sort by mutableStateOf(Sort.NEW)
+    private var span by mutableStateOf(Span.entries.last())
+    private var kept by mutableStateOf(Kept.ALL)
+    /** History comes from this phone until the reader asks for Reddit's. */
+    private var onReddit by mutableStateOf(false)
+    private val lists = HashMap<String, Listing>()
+    private val states = HashMap<Part, LazyListState>()
 
-    private fun held(live: Live, selected: Part) = lists.getOrPut(selected) {
-        Listing(live, "posts", Site.user(name, selected.path), hiddenPosts = selected == Part.HIDDEN) to LazyListState()
+    private fun state(of: Part) = states.getOrPut(of) { LazyListState() }
+    private fun list(live: Live, of: Part): Listing {
+        val order = if (of != Part.POSTS) "" else "?sort=${sort.name.lowercase()}" + if (sort == Sort.TOP) "&t=${span.name.lowercase()}" else ""
+        return lists.getOrPut("$of$order") { Listing(live, "posts", Site.user(name, of.path) + order, hiddenPosts = of == Part.HIDDEN) }
     }
 
     private suspend fun read(live: Live) {
         val answer = live.reader.read("person", "name" to name)
+        failed = !answer.good && answer.status != "gate"
         if (answer.status == "gate") {
             person = null
-            trophies = emptyList()
-            gate = when {
-                answer.head.optString("reason") == "suspended" -> "This account is suspended"
-                answer.code == 404 -> "There is no u/$name"
-                answer.code == 403 -> "Reddit restricted access to this profile"
-                else -> "This profile is unavailable"
-            }
+            gate = answer.head.optString("reason").ifEmpty { if (answer.code == 404) "missing" else "closed" }
         }
-        if (answer.good) gate = null
-        (answer.rows.firstOrNull() as? Profile)?.let { live.marks.take(listOf(it)); person = it; trophies = answer.rows.filterIsInstance<Trophy>() }
+        val found = answer.rows.firstOrNull() as? Profile ?: return
+        gate = null
+        live.marks.take(listOf(found))
+        person = found
+        trophies = answer.rows.filterIsInstance<Trophy>()
     }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         LaunchedEffect(app.returns) { if (person == null && !app.away) read(live) }
         val own = name.equals(live.account.self?.name, true)
-        val parts = if (own) Part.entries else Part.entries.take(3)
-        val selected = part.takeIf { it in parts } ?: Part.ALL
-        val (listing, state) = held(live, selected)
+        val parts = if (own) MINE else THEIRS
+        val shown = part.takeIf { it in parts } ?: Part.ALL
+        val blocked = !own && live.marks.person(name).blocked
+        val state = state(shown)
+        val top: LazyListScope.() -> Unit = {
+            item("person", "person") { Wide { Top(app, live, own) } }
+            if (!blocked) item("parts", "parts") {
+                Wide {
+                    Column(Modifier.background(colors.card)) {
+                        Tabs(parts, shown, { it.label }) { to -> state(to).follow(state(shown), 1); part = to }
+                        Tools(app, live, shown)
+                    }
+                }
+            }
+        }
         Framed(app, {
-            Crown(app, "u/${person?.name ?: name}") {
-                Tap(Icons.Search, "Search posts by this person") { app.open(SearchScreen("author:$name ")) }
-                Tap(Icons.Share, "Share", tint = colors.quiet) { app.share(address) }
-                person?.let { found -> Tap(Icons.Dots, "More options", tint = colors.quiet) { app.show { Menu(app, live, found, own) } } }
+            Crown(app, "u/${person?.name ?: name}", lead = if (home) ({ Tap(Icons.Menu, "Your communities") { app.drawer = true } }) else null) {
+                Tap(Icons.Share, "Share profile") { app.share(address) }
+                if (own) Tap(Icons.Settings, "Settings") { app.open(SettingsScreen()) }
+                else person?.let { found -> Tap(Icons.Dots, "More options") { app.show { Menu(app, live, found) } } }
             }
         }) {
-            val notice = gate
-            if (notice != null) Blank(notice, modifier = Modifier.padding(top = topInset()), action = "Open on Reddit") {
-                app.reveal(address, "Profile")
-            }
-            else Rows(app, live, listing, state, topInset(), refresh = { live.scope.launch { read(live) } },
-                empty = Bare(if (selected == Part.ALL || selected == Part.POSTS || selected == Part.COMMENTS) "Nothing to see here" else "Nothing here yet", if (own) "" else "u/$name may keep their posts and comments private."), header = {
-                    item("person", "person") { Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { Top(app, live, own) } }
-                    item("parts", "parts") {
-                        Tabs(parts, selected, { it.label }, Modifier.widthIn(max = 720.dp).background(colors.card)) { part = it }
-                        Spacer(Modifier.height(8.dp))
+            val why = gate
+            when {
+                why != null -> Blank(gone(app, why), Modifier.padding(top = topInset()))
+                blocked -> Plain(state) {
+                    top()
+                    item("blocked") { Blank("You blocked u/$name", "Unblock to see their posts.", art = null) }
+                }
+                shown == Part.ABOUT -> {
+                    LaunchedEffect(Unit) {
+                        list(live, Part.ALL).start()
+                        if (moderates.isEmpty()) moderates = live.reader.read("moderates", "name" to name).rows.filterIsInstance<Community>()
                     }
-                })
+                    Plain(state) {
+                        top()
+                        item("facts") { Wide { PersonFacts(app, live, name, person, trophies, moderates, active(live)) } }
+                    }
+                }
+                shown == Part.HISTORY && !onReddit -> Plain(state) { top(); phoneHistory(app, live) }
+                else -> Rows(app, live, list(live, shown), state, topInset(), refresh = { live.scope.launch { read(live) } }, empty = empty(app, shown, own), header = top,
+                    viewKey = "profile".takeIf { shown == Part.POSTS || shown == Part.ALL },
+                    view = when (shown) { Part.SAVED, Part.UPVOTED, Part.DOWNVOTED -> Density.CLASSIC; Part.HISTORY -> Density.COMPACT; else -> null },
+                    include = if (shown != Part.SAVED || kept == Kept.ALL) null else ({ (it is Said) == (kept == Kept.COMMENTS) }),
+                    none = Bare(if (kept == Kept.COMMENTS) "No saved comments" else "No saved posts", "None of what loaded so far is one.")) { row ->
+                    when {
+                        row is Said -> { SaidCard(app, live, row, by = false); true }
+                        shown == Part.HIDDEN && row is Post -> { HiddenRow(app, live, row); true }
+                        else -> false
+                    }
+                }
+            }
         }
+    }
+
+    @Composable
+    private fun Plain(state: LazyListState, content: LazyListScope.() -> Unit) = LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = topInset(), bottom = BarHeight + 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+        horizontalAlignment = Alignment.CenterHorizontally, content = content)
+
+    @Composable
+    private fun Tools(app: App, live: Live, shown: Part) {
+        val content: @Composable RowScope.() -> Unit = when (shown) {
+            Part.POSTS -> ({
+                SortChip(app, sort, span, listOf(Sort.HOT, Sort.NEW, Sort.TOP)) { to, time -> sort = to; span = time }
+                ViewChip(app, live, "profile")
+            })
+            Part.SAVED -> ({ for (one in Kept.entries) Chip(one.label, on = kept == one) { kept = one } })
+            Part.HISTORY -> ({
+                Chip(if (onReddit) "On Reddit" else "This phone", glyph = Icons.Clock, more = true) {
+                    app.show {
+                        SheetTitle("Show history from")
+                        SheetChoice("This phone", !onReddit, detail = "Posts you opened here") { app.hide(); onReddit = false }
+                        SheetChoice("On Reddit", onReddit, detail = "What Reddit keeps for your account") { app.hide(); onReddit = true }
+                    }
+                }
+                if (!onReddit && live.data.history.isNotEmpty()) {
+                    Spacer(Modifier.weight(1f))
+                    TextButton("Clear", size = 14) { app.clearHistory(live) }
+                }
+            })
+            else -> return
+        }
+        Row(Modifier.fillMaxWidth().ruled().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically, content)
     }
 
     @Composable
     private fun Top(app: App, live: Live, own: Boolean) {
         val person = person
         val tie = live.marks.person(name)
-        Column(Modifier.fillMaxWidth().background(colors.card)) {
-            if (person != null && person.banner.isNotEmpty()) Picture(person.banner, with(LocalDensity.current) { 720.dp.roundToPx() }, Modifier.fillMaxWidth().height(96.dp))
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(person?.icon.orEmpty(), 72.dp, Modifier.padding(end = 16.dp), name)
+        Column(Modifier.fillMaxWidth().background(colors.card).padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(person?.icon.orEmpty().ifEmpty { if (own) live.mine.picture else "" }, if (own) 64.dp else 68.dp, Modifier.padding(end = 14.dp), name)
                 Column(Modifier.weight(1f)) {
-                    Label(person?.title?.ifEmpty { person.name } ?: name, Modifier.semantics { heading() }, 22, colors.text, FontWeight.Bold, 2)
-                    Label("u/${person?.name ?: name}" + if (person?.admin == true) " · Reddit staff" else "", size = 14, color = colors.quiet, lines = 1)
+                    Label(person?.title?.ifEmpty { null } ?: person?.name ?: name, Modifier.semantics { heading() }, 20, colors.text, FontWeight.Bold, 2, height = 26f)
+                    if (person != null) {
+                        Label("${short(person.karma)} karma · ${tenure(person.at)}", size = 13, color = colors.quiet)
+                        Label(counted(person.followers, "follower") + if (person.admin) " · Reddit staff" else "", size = 13, color = colors.quiet)
+                    } else if (failed) TextButton("Load details again", size = 14) { live.scope.launch { read(live) } }
                 }
+                if (own) Pill("Edit", Modifier.padding(start = 8.dp), quiet = true) { app.open(EditProfileScreen(person)) }
             }
             if (person == null) return@Column
-            if (person.text.isNotEmpty()) Label(person.text, Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), 15, height = 21f)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(24.dp)) {
-                Fact(short(person.karma), "Karma")
-                if (person.followers > 0) Fact(short(person.followers), if (person.followers == 1L) "Follower" else "Followers")
-                Fact(date(person.at), "Cake day")
-            }
-            if (tie.blocked) Label("You blocked this person", Modifier.padding(start = 16.dp, top = 12.dp), 14, colors.danger)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-                if (own) {
-                    Pill("Edit profile", quiet = true) { app.open(SettingsPage(Page.PROFILE)) }
-                    Pill("Settings", quiet = true) { app.open(SettingsScreen()) }
-                } else if (tie.blocked) Pill("Unblock") { live.marks.block(name, person.id) }
-                else {
-                    if (person.follows || tie.joined) Pill(if (tie.joined) "Following" else "Follow", quiet = tie.joined) { live.marks.friend(name, person.id) }
-                    if (person.chats) Pill("Chat", quiet = true) { app.member("chat") { app.reveal("/chat/user/${person.id}", "Chat") } }
+            if (person.text.isNotEmpty()) Label(person.text, Modifier.padding(top = 10.dp), 15, height = 23f)
+            when {
+                own -> Row(Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 48.dp).background(colors.page, colors.box).border(1.dp, colors.edge, colors.box).clickable(role = Role.Button) { app.open(AchievementsScreen(name, trophies)) }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Crown, colors.accent, Modifier.padding(end = 10.dp), 18.dp)
+                    Label("Achievements", Modifier.weight(1f), 15, weight = FontWeight.Bold)
+                    if (trophies.isNotEmpty()) Label("${trophies.size} unlocked", size = 13, color = colors.quiet)
+                    Icon(Icons.Right, colors.quiet, Modifier.padding(start = 8.dp), 17.dp)
                 }
-            }
-            if (trophies.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
-                for (one in trophies) Row(Modifier.background(colors.field, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(one.icon, 24.dp, Modifier.padding(end = 6.dp), one.name)
-                    Column { Label(one.name, size = 13, weight = FontWeight.Bold, lines = 1); if (one.text.isNotEmpty()) Label(one.text, size = 11, color = colors.quiet, lines = 1) }
+                tie.blocked -> Pill("Unblock", Modifier.padding(top = 6.dp).fillMaxWidth(), quiet = true, height = 46.dp, wide = true) { live.marks.block(name, person.id) }
+                else -> Row(Modifier.padding(top = 6.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                    if (person.follows || tie.joined) Pill(if (tie.joined) "Following" else "Follow", Modifier.weight(1f), quiet = tie.joined, height = 46.dp, wide = true, glyph = if (tie.joined) Icons.Check else null) { live.marks.friend(name, person.id) }
+                    if (person.chats) Pill("Chat", Modifier.weight(1f), quiet = true, height = 46.dp, wide = true, glyph = Icons.Chat) { app.chat(person) }
                 }
             }
         }
     }
 
     @Composable
-    private fun Fact(value: String, name: String) = Column(Modifier.semantics(true) { }) { Label(value, size = 16, weight = FontWeight.Bold, lines = 1); Label(name, size = 13, color = colors.quiet) }
-
-    @Composable
-    private fun Menu(app: App, live: Live, person: Profile, own: Boolean) {
+    private fun Menu(app: App, live: Live, person: Profile) {
         fun act(run: () -> Unit) { app.hide(); run() }
-        SheetRow("Copy link", Icons.Copy) { act { app.copy(Site.ORIGIN + address, "Link") } }
-        SheetRow("Open on Reddit", Icons.Globe) { app.reveal(address, "u/$name") }
-        if (own) return
-        SheetRow("Send a message", Icons.Mail) { app.member("send messages") { app.open(MessageScreen("u/$name")) } }
-        if (person.place.isNotEmpty()) SheetRow("Add to a custom feed", Icons.Folder) { app.member("use custom feeds") { app.show { FolderSheet(app, live, person.place, "u/$name") } } }
-        SheetRow("Report on Reddit", Icons.Flag, colors.danger) { app.reveal(address, "Report u/$name") }
         val blocked = live.marks.person(name).blocked
-        SheetRow(if (blocked) "Unblock u/$name" else "Block u/$name", Icons.Block, colors.danger) { act { live.marks.block(name, person.id) } }
+        if (person.chats && !blocked) SheetRow("Start a chat", Icons.Chat, detail = "Opens on Reddit") { act { app.chat(person) } }
+        if (!blocked) SheetRow("Send a message", Icons.Mail) { act { app.member("send messages") { app.open(MessageScreen("u/$name")) } } }
+        if (person.place.isNotEmpty()) SheetRow("Add to a custom feed", Icons.Folder) { app.member("use custom feeds") { app.show { FolderSheet(app, live, person.place, "u/$name") } } }
+        SheetRow("Search their posts", Icons.Search) { act { app.open(SearchScreen("author:$name ")) } }
+        SheetRow("Copy profile link", Icons.Copy) { act { app.copy(Site.ORIGIN + address, "Link") } }
+        SheetRow("Open original page", Icons.Globe) { app.reveal(address, "u/$name") }
+        SheetRow(if (blocked) "Unblock u/$name" else "Block u/$name", Icons.Block) { act { live.marks.block(name, person.id) } }
+        SheetRow("Report profile", Icons.Flag, colors.danger, "Opens on Reddit") { app.reveal(address, "Report u/$name") }
     }
 
-    override suspend fun top(app: App) { lists[part]?.second?.toTop() }
+    /** Where this person posts, as far as the lists read so far tell. */
+    private fun active(live: Live): List<String> = listOf(Part.ALL, Part.POSTS, Part.COMMENTS).flatMap { list(live, it).rows }.distinctBy { it.id }.mapNotNull { row ->
+        when (row) { is Post -> row.sub.takeUnless { row.personal }; is Said -> row.sub.removePrefix("r/"); else -> null }?.takeUnless { it.isEmpty() || it.startsWith("u/") || it.startsWith("u_") }
+    }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(5).map { it.key }
+
+    private fun empty(app: App, shown: Part, own: Boolean): Bare = when (shown) {
+        Part.SAVED -> Bare("Nothing saved yet", "Save a post or a comment to find it here.", Art.STILL)
+        Part.HISTORY -> Bare("Nothing opened yet", "Posts you open show here.", Art.STILL)
+        Part.HIDDEN -> Bare("Nothing hidden", "Posts you hide wait here.", Art.STILL)
+        Part.UPVOTED -> Bare("Nothing upvoted", "Only you can see this list.", null)
+        Part.DOWNVOTED -> Bare("Nothing downvoted", "Only you can see this list.", null)
+        else -> if (own) Bare(if (shown == Part.COMMENTS) "No comments yet" else "No posts yet", "What you write shows here.", Art.BLOOM, "Write a post") { app.open(ComposeScreen("")) }
+            else Bare("Nothing to see here", "u/$name may keep their posts private. You can still see them inside communities you share.", null)
+    }
+
+    private fun gone(app: App, why: String) = when (why) {
+        "suspended" -> Bare("This account is suspended", "Reddit has stopped it from posting.", Art.STRATA)
+        "missing" -> Bare("Nobody goes by that name", "The account may have been deleted.", Art.DUNES)
+        else -> Bare("Reddit won’t show this profile", "Its own page may say why.", Art.PEAK, "Open original page") { app.reveal(address, "u/$name") }
+    }
+
+    override suspend fun top(app: App) { state(part).toTop() }
 }
 
-/** The reader's own corner: their lists, their settings, and the way out. */
-class MeScreen : Screen {
-    override val key = "me"
-    override val address get() = "/settings/"
-    private val scroll = ScrollState(0)
+@Composable
+private fun Wide(content: @Composable () -> Unit) = Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { content() }
 
-    @Composable
-    override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(scroll).navigationBarsPadding().padding(bottom = BarHeight + 16.dp)) {
-        val self = live.account.self
-        if (live.account.phase == Phase.GUEST || self == null) {
-            Blank("You’re browsing as a guest", "Sign in to vote, comment, post and see your own communities.", action = "Sign in") { app.signIn() }
-            Line("Switch or add account", glyph = Icons.Person) { app.show { Accounts(app) } }
-            Line("Opened on this phone", glyph = Icons.Clock) { app.open(HistoryScreen()) }
-            Head("App")
-            Line("Theme", app.appearance.look.label, glyph = Icons.Theme) { app.show { LookSheet(app) } }
-            Line("Settings", glyph = Icons.Settings) { app.open(SettingsScreen()) }
-            return@Column
-        }
-        Row(Modifier.fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.open(ProfileScreen(self.name)) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(live.mine.picture, 56.dp, Modifier.padding(end = 14.dp), self.name)
-            Column(Modifier.weight(1f)) {
-                Label("u/${self.name}", Modifier.semantics { heading() }, 20, colors.text, FontWeight.Bold, 1)
-                Label("See your profile", size = 14, color = colors.quiet)
-            }
-            Icon(Icons.Right, colors.quiet, size = 18.dp)
-        }
-        Line("Switch or add account", app.profiles.label(app.profiles.current), glyph = Icons.Person) { app.show { Accounts(app) } }
-        Head("Your things")
-        Line("Drafts", glyph = Icons.Edit) { app.open(DraftsScreen()) }
-        fun part(one: Part) = app.open(ProfileScreen(self.name, one))
-        Line("Saved", glyph = Icons.Bookmark) { part(Part.SAVED) }
-        Line("Opened on this phone", glyph = Icons.Clock) { app.open(HistoryScreen()) }
-        Line("History on Reddit", glyph = Icons.Clock) { part(Part.HISTORY) }
-        Line("Upvoted", glyph = Icons.VoteUp) { part(Part.UPVOTED) }
-        Line("Downvoted", glyph = Icons.VoteDown) { part(Part.DOWNVOTED) }
-        Line("Hidden", glyph = Icons.EyeOff) { part(Part.HIDDEN) }
-        Line("Communities", glyph = Icons.Communities) { app.open(MineScreen()) }
-        Head("App")
-        Line("Theme", app.appearance.look.label, glyph = Icons.Theme) { app.show { LookSheet(app) } }
-        Line("Settings", glyph = Icons.Settings) { app.open(SettingsScreen()) }
-        Head("On Reddit’s website")
-        Line("Chat", glyph = Icons.Chat) { app.reveal("/chat/", "Chat") }
-        Line("Answers", glyph = Icons.Search) { app.reveal("/answers/", "Answers") }
-        Line("Drafts on Reddit", glyph = Icons.Edit) { app.reveal("/drafts/", "Drafts") }
-        Line("Achievements", glyph = Icons.Star) { app.reveal("/user/${self.name}/achievements/", "Achievements") }
-        Line("Create a community", "Set up the community on Reddit", glyph = Icons.Plus) { app.reveal(Site.CREATE_COMMUNITY, "Create a community") }
-        Line("Reddit Premium", glyph = Icons.StarFill) { app.reveal("/premium/", "Reddit Premium") }
-        Line("Open Reddit", glyph = Icons.Globe) { app.reveal("/", "Reddit") }
-        Line("Sign out", "Use the menu of your account on Reddit", glyph = Icons.Leave) {
-            app.ask("Sign out on Reddit?", "Reddit opens. Tap your picture there, then Log Out.", "Open Reddit") { app.reveal("/", "Sign out") }
-        }
+private fun tenure(at: Long): String {
+    val months = java.time.temporal.ChronoUnit.MONTHS.between(java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()), java.time.ZonedDateTime.now())
+    return when { months < 1 -> "New here"; months < 12 -> counted(months, "month") + " here"; else -> counted(months / 12, "year") + " here" }
+}
+
+private fun App.chat(person: Profile) = member("chat") { reveal("/chat/user/${person.id}", "Chat") }
+
+/** A post the reader hid, in one line, with the way to bring it back. */
+@Composable
+private fun HiddenRow(app: App, live: Live, post: Post) {
+    val held = live.marks.of(post.id)
+    if (held.gone) return
+    ListRow({ app.open(ThreadScreen(post.id, post.sub, start = post)) }, label = "Open post", trail = {
+        Pill(if (held.hidden) "Unhide" else "Hide", Modifier.padding(end = 8.dp), quiet = true) { live.marks.hide(post.id, !held.hidden) }
+    }) {
+        Label(post.subName + " · " + if (held.hidden) ago(post.at) else "Shown again", size = 13, color = colors.quiet, lines = 1)
+        Label(post.title, Modifier.padding(top = 2.dp), 15, if (held.hidden) colors.text else colors.quiet, FontWeight.Bold, 2, height = 20f)
     }
-
-    override suspend fun top(app: App) { scroll.animateScrollTo(0) }
 }

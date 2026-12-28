@@ -47,7 +47,7 @@ class InboxScreen : Screen {
                 Tap(Icons.Edit, "Write a message", tint = colors.quiet) { app.open(MessageScreen()) }
                 Tap(Icons.Dots, "More options", tint = colors.quiet) {
                     app.show {
-                        SheetRow("Notification settings", Icons.Settings) { app.open(SettingsPage(Page.NOTIFICATIONS)) }
+                        SheetRow("Notification settings", Icons.Settings) { app.open(notificationSettings()) }
                         SheetRow("Write a message", Icons.Edit) { app.open(MessageScreen()) }
                         if (side == Side.ACTIVITY) SheetRow("Mark all as read", Icons.Check) { app.hide(); live.marks.readAll { listing.refresh() } }
                     }

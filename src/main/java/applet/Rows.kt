@@ -80,16 +80,19 @@ fun Line(title: String, detail: String = "", icon: String = "", glyph: Glyph? = 
     if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 3)
 }
 
-/** A comment on its own: where it was said, what it says, and how it was received. */
+/** A comment on its own: where it was said, what it says, and how it was received. [by] names its writer, which a profile already does. */
 @Composable
-fun SaidCard(app: App, live: Live, row: Said) {
+fun SaidCard(app: App, live: Live, row: Said, by: Boolean = true) {
     val held = live.marks.of(row.id)
     if (held.gone) return
     val place = row.sub.let { if (it.isEmpty() || it.startsWith("r/") || it.startsWith("u/")) it else "r/$it" }
     Column(Modifier.fillMaxWidth().background(colors.card).ruled().clickable(role = Role.Button, onClickLabel = "Open comment") { app.follow(row.path) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Label(listOf(place, row.title).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
-        Label(held.edited ?: row.text, Modifier.padding(vertical = 5.dp), 15, lines = 6, height = 22f)
-        Label(listOf(if (row.author.isEmpty()) "" else "u/${row.author.removePrefix("u/")}", counted(held.score, "vote"), ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Comment, colors.quiet, Modifier.padding(end = 7.dp), 15.dp)
+            Label(listOf(place, row.title).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f), 13, colors.quiet, lines = 1)
+        }
+        Label(held.edited ?: row.text, Modifier.padding(vertical = 4.dp), 15, lines = 3, height = 23f)
+        Label(listOf(if (!by || row.author.isEmpty()) "" else "u/${row.author.removePrefix("u/")}", counted(held.score, "vote"), ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
     }
 }
 

@@ -206,7 +206,7 @@ fun BoxScope.PullRing(pull: Pull, top: Dp) {
  */
 @Composable
 fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp = 0.dp, bottom: Dp = BarHeight, empty: Bare = Bare("Nothing here yet"), inside: String = "",
-         refresh: (suspend () -> Unit)? = null, bones: Boolean = true, none: Bare = Bare("No matching posts", "Try another filter or change your hidden words in Settings.", Art.STRATA), viewKey: String? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, group: ((List<applet.Row>) -> List<applet.Row>)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
+         refresh: (suspend () -> Unit)? = null, bones: Boolean = true, none: Bare = Bare("No matching posts", "Try another filter or change your hidden words in Settings.", Art.STRATA), viewKey: String? = null, view: Density? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, group: ((List<applet.Row>) -> List<applet.Row>)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
     LaunchedEffect(listing) {
         if (!listing.failed && !listing.loaded) listing.tried = app.returns
         listing.start()
@@ -249,15 +249,14 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     val density = LocalDensity.current
     val room by remember(state, density) { derivedStateOf { with(density) { state.layoutInfo.run { viewportSize.height - beforeContentPadding - afterContentPadding }.coerceAtLeast(0).toDp() } } }
     Box(Modifier.fillMaxSize().nestedScroll(pull)) {
-        val view = viewKey?.let { key -> Density.entries.find { it.name == live.data.read("view.$key") } }
-        CompositionLocalProvider(LocalReels provides reels, LocalView provides view) {
+        val seen = view ?: viewKey?.let { key -> Density.entries.find { it.name == live.data.read("view.$key") } }
+        CompositionLocalProvider(LocalReels provides reels, LocalView provides seen) {
             LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = bottom + inset + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 header?.invoke(this)
                 itemsIndexed(shown, { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
                     // Rows glide to a new place and fade when they go. New ones just appear, so scrolling stays calm.
                     Box(Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp).fillMaxWidth()) {
-                        if (listing.hiddenPosts && one is Post) PostCard(app, live, one, inHidden = true)
-                        else if (row?.invoke(one) != true) RowView(app, live, one, inside)
+                        if (row?.invoke(one) != true) RowView(app, live, one, inside)
                     }
                 }
                 // The list stays with the row it shows, so the foot of a full list must not be the one that was waiting.

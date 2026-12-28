@@ -165,12 +165,18 @@ class Marks(private val app: App, private val live: Live) {
         }) { tie.muted = it }
     }
     fun level(name: String, id: String, to: String) { val tie = community(name); tie(tie, "level", id, tie.level, to, "change notifications") { tie.level = it } }
-    fun friend(name: String, id: String) { val tie = person(name); tie(tie, "follow", id, tie.joined, !tie.joined, "follow u/$name") { tie.joined = it } }
+    fun friend(name: String, id: String) {
+        val tie = person(name)
+        val to = !tie.joined
+        tie(tie, "follow", id, tie.joined, to, "follow u/$name", {
+            if (it == Outcome.DONE) app.tell(if (to) "Following u/$name" else "Not following u/$name any more", "Undo") { if (tie.joined == to) friend(name, id) }
+        }) { tie.joined = it }
+    }
     fun block(name: String, id: String) {
         val tie = person(name)
         val to = !tie.blocked
         fun go() = tie(tie, "block", id, tie.blocked, to, if (to) "block u/$name" else "unblock u/$name", { if (it == Outcome.DONE) app.tell(if (to) "u/$name is blocked" else "u/$name is no longer blocked") }) { tie.blocked = it }
-        if (to) app.ask("Block u/$name?", "You won’t see each other’s posts and comments. They aren’t told.", "Block", danger = true) { go() } else go()
+        if (to) app.ask("Block u/$name?", "They can’t message you, and you won’t see each other’s posts and comments.", "Block", danger = true) { go() } else go()
     }
 
     /** What went into a custom feed or out of it since the start. Reddit never says that a person is in one. */
