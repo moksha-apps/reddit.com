@@ -17,6 +17,16 @@ class Held(val id: String) {
     internal var hideChanged = false
     var nsfw by mutableStateOf(false)
     var spoiler by mutableStateOf(false)
+    /** Reddit has said whether it is for adults or a spoiler. Until then nobody knows, and it stays covered. */
+    var known by mutableStateOf(false)
+        private set
+    /** Takes what Reddit says now. Unless [whole], it can only add a mark, because a mark that is missing there may just be late. */
+    fun warned(nsfw: Boolean, spoiler: Boolean, whole: Boolean) {
+        val reset = whole || !known && !this.nsfw && !this.spoiler
+        this.nsfw = nsfw || !reset && this.nsfw
+        this.spoiler = spoiler || !reset && this.spoiler
+        known = true
+    }
     /** The flair the reader gave it here, "" for none, or null when nothing changed. */
     var flair by mutableStateOf<String?>(null)
     /** Its poll as Reddit shows it after the reader voted here. */
@@ -63,12 +73,13 @@ class Marks(private val app: App, private val live: Live) {
             is Post -> of(row.id).let {
                 // Only the owner's Hidden list establishes membership. Post.hidden refers to the score.
                 if (hiddenPosts && (!it.hideChanged || fresh(it))) it.hidden = true
-                if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.nsfw = row.nsfw; it.spoiler = row.spoiler; it.flair = null; it.touched = false }
+                it.warned(row.nsfw, row.spoiler, whole = fresh(it))
+                if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.flair = null; it.touched = false }
             }
             is Remark -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false; it.edited = null } }
             is Said -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score } }
-            // Search does not say how the reader voted, so what is already known stays.
-            is Found -> of(row.id).let { if (fresh(it)) { it.score = row.score; it.nsfw = row.nsfw; it.spoiler = row.spoiler } }
+            // Search does not say how the reader voted, and shows warnings only as icons, so what is already known stays.
+            is Found -> of(row.id).let { it.warned(row.nsfw, row.spoiler, whole = false); if (fresh(it)) it.score = row.score }
             is About -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite; it.muted = row.muted; it.level = row.level } }
             is Community -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite } }
             is Profile -> person(row.name).let { if (fresh(it)) { it.joined = row.followed; it.blocked = row.blocked } }
@@ -126,8 +137,8 @@ class Marks(private val app: App, private val live: Live) {
         live.actions.wish("fewerPost ${post.id}", false, true, {}, {}, { live.actions.turn(ask("fewerPost", post.id, it, "sub" to post.subId, "source" to post.suggested)) },
             { if (it == Outcome.DONE) app.tell("Reddit was asked to show fewer posts like this") }) { ended, _ -> settle(ended, "change your suggestions") {} }
     }
-    fun adult(id: String) { val one = of(id); post(one, "adultPost", one.nsfw, !one.nsfw, "change this post") { one.nsfw = it } }
-    fun spoiler(id: String) { val one = of(id); post(one, "spoilerPost", one.spoiler, !one.spoiler, "change this post") { one.spoiler = it } }
+    fun adult(id: String) { val one = of(id); val to = !one.nsfw; post(one, "adultPost", one.nsfw, to, "change this post", done = { if (it == Outcome.DONE) one.nsfw = to }) { one.nsfw = it } }
+    fun spoiler(id: String) { val one = of(id); val to = !one.spoiler; post(one, "spoilerPost", one.spoiler, to, "change this post", done = { if (it == Outcome.DONE) one.spoiler = to }) { one.spoiler = it } }
 
     fun replies(id: String, sub: String, aloud: Boolean = true) {
         val one = of(id)

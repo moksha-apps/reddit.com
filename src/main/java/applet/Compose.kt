@@ -395,8 +395,8 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
 
     private fun posted(app: App, live: Live, id: String) {
         val real = id.startsWith("t3_")
-        // Reddit gives every new post its author's own vote, and tells them about replies.
-        if (real) live.marks.of(id).let { it.vote = 1; it.score = 1; it.replies = true; it.at = System.currentTimeMillis() }
+        // Reddit gives every new post its author's own vote, and tells them about replies. Its warnings are known from here.
+        if (real) live.marks.of(id).let { it.nsfw = adult; it.spoiler = spoiler; it.vote = 1; it.score = 1; it.replies = true; it.at = System.currentTimeMillis() }
         if (app.visits.top === this) app.replace(if (real) ThreadScreen(id, sub) else if (person) ProfileScreen(sub.drop(2)) else CommunityScreen(sub))
         if (real) app.tell("Posted to $place", "Share") { app.share(form.removeSuffix("submit/") + "comments/${id.removePrefix("t3_")}/") } else app.tell("Posted to $place")
         if (real && !replies) live.marks.replies(id, sub, aloud = false)

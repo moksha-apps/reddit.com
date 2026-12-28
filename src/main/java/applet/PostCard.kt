@@ -25,8 +25,9 @@ import androidx.compose.ui.unit.*
 
 val Corner = RoundedCornerShape(3.dp)
 
+/** Whether [post] is out of sight: because of a warning, or because Reddit has not said yet whether it needs one. */
 fun App.covers(post: Post, held: Held) =
-    (held.nsfw && appearance.blur || held.spoiler) && !bare.containsKey(post.id)
+    (!held.known || held.nsfw && appearance.blur || held.spoiler) && !bare.containsKey(post.id)
 
 /** A post in a list, in the shape the reader chose. [inside] is the community whose own page this is. */
 @Composable
@@ -244,12 +245,12 @@ private val Media.shape: Float get() = when (this) {
 @Composable
 fun Cover(held: Held, modifier: Modifier = Modifier, open: () -> Unit) {
     val box = modifier.fillMaxWidth().clip(Corner).background(colors.field).border(1.dp, colors.line, Corner)
-    if (held.nsfw) Column(box.padding(start = 13.dp, end = 13.dp, top = 13.dp, bottom = 8.dp)) {
+    if (held.nsfw || !held.known) Column(box.padding(start = 13.dp, end = 13.dp, top = 13.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.EyeOff, colors.text, Modifier.padding(end = 8.dp), 18.dp)
-            Label("Adult content", size = 15, weight = FontWeight.Bold)
+            Label(if (held.nsfw) "Adult content" else "Not checked yet", size = 15, weight = FontWeight.Bold)
         }
-        Label("Hidden because of your settings.", Modifier.padding(top = 4.dp, bottom = 4.dp), 14, colors.quiet)
+        Label(if (held.nsfw) "Hidden because of your settings." else "Reddit hasn’t said yet whether this needs a warning.", Modifier.padding(top = 4.dp, bottom = 4.dp), 14, colors.quiet)
         Pill("Show it", quiet = true, action = open)
     } else Box(box.heightIn(min = 96.dp), Alignment.Center) { Pill("Show spoiler", quiet = true, action = open) }
 }
