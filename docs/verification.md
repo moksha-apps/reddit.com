@@ -31,7 +31,7 @@ Checked on 24 and 25 December 2026 in Moksha (Dev), Standalone, on an Android 17
 
 ## After the code review
 
-All 17 findings in [the review](code-review.md) were fixed. These were tried again on the emulator:
+The December review recorded fixes for 17 findings. The following subset was exercised on the emulator. The IDs refer to that review in Git history.
 
 | Finding | What was seen |
 | --- | --- |
@@ -44,7 +44,7 @@ All 17 findings in [the review](code-review.md) were fixed. These were tried aga
 | M9 | A custom feed was created, opened and deleted |
 | M10 | Spoilers stayed hidden in the thread, in a folded comment, in the comment list and on the post's card |
 
-The other findings need timing or replies that could not be produced on purpose. Their fixes were read and built, and not seen failing first: H2, M2, M3, M4, M5, M7, L1 and L2. M6 is in the page SDK, whose own tests pass.
+Source review and compilation covered the remaining fixes. The emulator did not reproduce the timing or replies needed to prove them. See [remaining verification](../TODO.md#remaining-verification).
 
 ## On Reddit's own page
 

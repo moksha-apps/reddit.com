@@ -6,13 +6,13 @@ Spirit animal: 🦝 Raccoon
 
 Checked on 24 December 2026 on signed-in www.reddit.com in a desktop browser at 1280 × 900. Every request below was made from inside the signed-in page. The phone layout was checked later in the applet itself. Where the two differ, [what the phone website does differently](#what-the-phone-website-does-differently) is right.
 
-This document says what the website offers and how each part is read and written. It does not decide how the applet looks. The website defines the features. The applet's design must feel like a native client.
+The tables describe the site and integration choices at the time of the observations. Use [SPEC.md](../SPEC.md) for current scope and [verification](verification.md) for emulator evidence.
 
 Words used in the tables:
 
 - **Native** means the applet draws it.
 - **Site** means the applet opens the website's own page or dialog.
-- **Drop** means the applet leaves it out.
+- **Drop** records a limitation of that implementation.
 - **Run** means the request was sent and the reply was read. **Seen** means the shape was read from the site's code or markup and never sent.
 
 ## What the applet must respect
@@ -183,7 +183,7 @@ A success is status 200 with an empty outer `errors` list and `data.<field>.ok` 
 
 `ConvertMarkdownToRTJSON {markdown}` turns Markdown into this form, so the applet's editor can work in Markdown. It was run with bold, a link and a list. `data.convertedValue` is a JSON string that holds another JSON string, so parse it twice. `ConvertRTJSONToMarkdown` goes the other way.
 
-### Writes that carry a reCAPTCHA token
+### Website composer
 
 Creating a post or a comment also sends `recaptchaToken`. The site's own code makes it. The applet must let the site's composer do this. It must not make or fake a token.
 
@@ -322,30 +322,9 @@ Others have their own operation:
 
 - `/api/me.json` tells whether someone is signed in, and as whom. `shreddit-app` has `user-logged-in` and `logged-in-user-id` on every page. The applet can prove the owner with either.
 - `/login/` holds `auth-flow-manager`, with Google, Apple, a passkey, and email or username with a password. A password may need a one-time code. The applet shows the real page.
-- The test account signs in through Google. Google may refuse embedded browsers. This must be tried on the emulator first.
+- Google sign-in was later observed in the applet. Keep the full login page available.
 - Sign out is `POST /svc/shreddit/account/logout`. This was only seen.
 - Signed out, communities and posts still load. The feeds can be read without an account.
-
-## Related work to read
-
-The X applet solves the same kind of problem on Moksha. It is on branch `feat/x-applet`, in `/Users/rit/Nirvana/moksha-worktrees/x-applet`. Read it only, because another thread writes there. Its applet is in `applets/moksha-apps/x.com`. Five of its platform commits are not in `develop`: `d35d127c`, `e03cca29`, `39374e52`, `91180812` and `5a33c573`. Check that `develop` has an API before relying on it.
-
-## Themes
-
-The applet needs three themes. Light and dark are its own. The third is called `moksha-light-theme`, and it follows the beige, orange, maroon and yellow look of the Hacker News applet and the Solarized theme of the Moksha app.
-
-| Role | Moksha app, Solarized | Hacker News, light | Hacker News, solar |
-| --- | --- | --- | --- |
-| Page | `#FBF7EF` | `#F8F6F2` | `#FDF6E3` |
-| Card | `#FFFFFF` | `#FFFFFF` | `#FFFBF0` |
-| Field or chip | `#F0EBE4` | `#EFECE6` | `#EEE8D5` |
-| Text | `#1E1419` | `#1C1B18` | `#073642` |
-| Quiet text | `#5E5157` | `#656159` | `#4F666D` |
-| Line | `#E7E2E4` | `#E8E2D7` | `#E0D9C3` |
-| Accent | `#5E1A14` maroon | `#C53F05` orange | `#B5410F` orange |
-| Yellow | `#D9A441` gold | None | None |
-
-Upvote orange and downvote blue must stay easy to tell apart in all three. Check text contrast on each background.
 
 ## Other pages
 
@@ -357,35 +336,6 @@ Upvote orange and downvote blue must stay easy to tell apart in all three. Check
 | Creating or managing a community, `/mod/…` | Site |
 | Developer apps inside posts | Site |
 | Help, policies | Open in the browser |
-
-## What the phone WebView showed
-
-These checks used the unchanged embedded starter on an Android 17 emulator with WebView 145.0.7632.218. The session was signed out.
-
-### Page and requests
-
-- The site answered the first load with an automatic JavaScript check. It passed without any input.
-- `shreddit-app` reported `routename=frontpage`, `route-type=webview`, `devicetype=mobile` and `app-name=mweb3x`.
-- The phone page uses the same `shreddit-post`, `shreddit-feed`, `shreddit-ad-post` and partial elements as the desktop page. It adds `reddit-header-small`, `configured-xpromo-modal` and `#xpromo-small-header`.
-- A sheet that promotes the Reddit app covers the visible signed-out site. Open `/login/` directly for sign-in, because that page has no such sheet.
-- Same-origin requests work while the applet covers the page. The page still reports `visibilityState: visible`.
-- The `csrf_token` cookie exists while signed out.
-- `/r/<name>/about.json` answers 403 while signed out. It answered 200 in the signed-in desktop browser.
-
-| Page requested | Size | Request | Parse | Items |
-| --- | --- | --- | --- | --- |
-| Community | 587 KB | 965 ms | 37 ms | 3 posts |
-| Large community | 579 KB | 1210 ms | 66 ms | not counted |
-| Comments | 271 KB | 862 ms | 14 ms | 10 comments, 4 of them outside the template |
-| Search | 591 KB | 954 ms | 17 ms | 7 posts |
-
-Each row is one measurement on the emulator, not an average.
-
-### Google sign-in
-
-- With the emulator's host graphics, "Continue with Google" crashed the applet twice. The emulator then offers only OpenGL ES 3.0. Calling `navigator.gpu.requestAdapter()` on a Reddit page produced the same fatal error, so WebGPU on that graphics stack triggers it. The crash needs neither Moksha code nor the Google page.
-- With `-gpu swiftshader` the emulator offers OpenGL ES 3.1. The same WebGPU call and the Google button no longer crash. Use this mode for sign-in only, because software drawing makes speed measurements meaningless.
-- The Google page should open in a new window. On Moksha `develop` at `11553976` an embedded applet has no window support, so the Google page replaced the Reddit page. Sign-in was not completed in that state.
 
 ## What the phone website does differently
 

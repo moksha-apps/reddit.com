@@ -15,19 +15,27 @@ npm run check
 npm run build
 ```
 
-To install and open it, set `ANDROID_SERIAL` to your assigned emulator and run `npm start` in the same shell. This also rebuilds the app.
+For a device check, set `ANDROID_SERIAL` to the assigned emulator and target that serial explicitly.
+
+```sh
+adb -s "${ANDROID_SERIAL:?}" install -r build/outputs/apk/standalone/developer/applet-standalone-developer.apk
+adb -s "$ANDROID_SERIAL" shell am start -n app.moksha.a90ce957778d13b453b74.dev/applet.MainActivity
+```
 
 | Command | What it does |
 | --- | --- |
 | `npm run check` | Checks the page module and the manifest |
 | `npm run build` | Builds Standalone, which needs nothing else installed |
-| `npm run build:lite` | Builds Lite, which uses the Moksha app on the same phone. Set `MOKSHA_RUNTIME_APK` first |
 
 In the standard Moksha workspace, run `../../../node_modules/.bin/tsc -p .` in the repository root to check the types in `src/`.
 
 ## Find your way
 
-The page module is in `src/page/` and the screens are in `src/main/java/applet/`. [How the applet works](.specs/current.md) explains both and lists the decisions. The [website map](.specs/website-map.md) lists Reddit's addresses, elements and requests. The [acceptance record](.specs/acceptance.md) lists what was checked.
+The TypeScript [page readers](src/page/) publish keyed lists to the [Kotlin screens](src/main/java/applet/). The main context proves the account and reads lists. The lazy action context loads forms, full posts and visible pages. Both share cookies. On return, cover private content until Reddit proves the owner again.
+
+Keep request addresses in `src/page/transport.ts`. Measure replies in UTF-8 bytes and wait for the complete result before using a split list. Bind each staged action to the owner at tap time. Journal the attempt before pressing a control. Require the same operation and target in the reply. Preserve uncertain text and require explicit review before resending.
+
+The [website map](docs/site.md) describes routes and mobile limits. The [verification record](docs/verification.md) covers the emulator checks. See [SPEC.md](SPEC.md) for product requirements.
 
 ## Themes
 

@@ -165,3 +165,13 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ### Distribution
 
 - [ ] When verifying Lite for distribution, repeat the menu and recording checks with the shared renderer.
+
+### Mobile site and recovery
+
+- [ ] Verify two-account isolation and expiry between staging a write and pressing the control. Check guest searches and drafts after sign-out and process death.
+- [ ] Check a successful direct message with a controlled recipient, private-community gates and consent exits. Earlier checks covered refusal only for direct messages.
+- [ ] Recheck site handoffs for custom feed edits and verify current phone support before promising poll creation, comment attachments or user flair.
+- [ ] Use controlled replies to check stale reversals, missing Unblock controls, closed polls, hidden scores, profile discussion links and late replies after sorting.
+- [ ] Check oversized non-ASCII threads for missing rows and verify errors disclose no private keys or text.
+- [ ] Repeat the [scroll measurements](docs/verification.md#speed) on an approved phone. The emulator exceeded both percentile targets.
+- [ ] During distribution checks, verify Lite consent and reconnect.
