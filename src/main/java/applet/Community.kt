@@ -270,7 +270,7 @@ private fun Lens(glyph: Glyph, label: String, solid: () -> Float, action: () -> 
 
 /** Joins at once. Leaving asks first, because the posts stop coming. */
 fun App.joinOrLeave(live: Live, name: String, id: String, open: Boolean = true) {
-    if (live.marks.community(name).joined) ask("Leave r/$name?", "Its posts stop showing in Following. " + if (open) "You can join again at any time." else "You may need to be approved to come back.", "Leave", danger = true) { live.marks.join(name, id) }
+    if (live.marks.community(name).joined) ask("Leave r/$name?", "Its posts stop showing in Following. " + if (open) "You can join again at any time." else "You may need to be approved to come back.", "Leave", danger = true) { if (live.marks.community(name).joined) live.marks.join(name, id) }
     else live.marks.join(name, id)
 }
 

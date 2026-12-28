@@ -124,7 +124,7 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
         val tie = live.marks.community(post.sub)
         // Joining here keeps the button for a moment, so the reader sees that it worked.
         val asked = remember(post.id) { !home && !tie.joined && (detail || post.suggested.isNotEmpty()) }
-        if (asked) JoinButton(tie.joined) { live.marks.join(post.sub, post.subId) }
+        if (asked) JoinButton(tie.joined) { app.joinOrLeave(live, post.sub, post.subId) }
         Tap(Icons.Dots, "More options", tint = colors.quiet, size = 20.dp, action = menu)
     }
 

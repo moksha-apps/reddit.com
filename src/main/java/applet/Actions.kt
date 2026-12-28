@@ -26,12 +26,13 @@ object Json : Codec<JSONObject> {
 private const val SENT_MAX = 31_500
 
 /**
- * [DONE] is a change this applet made, and only that can be undone. [SAME] means that nothing was pressed, because it
- * already stood so. [CHANGED] is a wish the reader took back before Reddit answered.
+ * [DONE] is a change that Reddit's reply to this very press proved, and only that can be undone. [SAME] means that
+ * nothing was pressed, because it already stood so. [SEEN] means that the reply was lost and a later look found it as
+ * asked for, which does not say who made it so. [CHANGED] is a wish the reader took back before Reddit answered.
  */
-enum class Outcome { DONE, SAME, FAILED, UNSURE, CHANGED;
+enum class Outcome { DONE, SAME, SEEN, FAILED, UNSURE, CHANGED;
     /** Reddit now has it as it was asked for. */
-    val stands get() = this == DONE || this == SAME
+    val stands get() = this == DONE || this == SAME || this == SEEN
 }
 
 /** How a write ended. [message] is Reddit's own reason, and [result] is the id of what it made. */
@@ -213,7 +214,7 @@ class Actions(private val session: Session, private val account: Account, privat
     suspend fun turn(ask: JSONObject): Ended {
         val ended = press("turn", ask)
         if (ended.outcome != Outcome.UNSURE) return ended
-        return when (holds(ask)) { true -> Ended(Outcome.DONE); false -> Ended(Outcome.FAILED); null -> ended }
+        return when (holds(ask)) { true -> Ended(Outcome.SEEN); false -> Ended(Outcome.FAILED); null -> ended }
     }
 
     /** Gives files the reader picked to the form that is open on the other page. */

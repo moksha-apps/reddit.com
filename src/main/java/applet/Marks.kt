@@ -136,13 +136,14 @@ class Marks(private val app: App, private val live: Live) {
         val to = !one.saved
         post(one, if (id.startsWith("t3_")) "savePost" else "saveComment", one.saved, to, if (to) "save this" else "remove this", sub, { if (it == Outcome.DONE) if (to) app.tell("Saved", "See saved") { live.account.self?.let { app.open(ProfileScreen(it.name, Part.SAVED)) } }
             else app.tell("Removed from saved", "Undo") { if (!one.saved) save(id, sub) }
-            else if (it == Outcome.SAME) app.tell(if (to) "This was saved before" else "This wasn’t saved any more") }) { one.saved = it }
+            else if (it == Outcome.SAME) app.tell(if (to) "This was saved before" else "This wasn’t saved any more")
+            else if (it == Outcome.SEEN) app.tell(if (to) "This is saved" else "This isn’t saved") }) { one.saved = it }
     }
 
     fun follow(id: String, sub: String) {
         val one = of(id)
         val to = !one.followed
-        post(one, if (id.startsWith("t3_")) "followPost" else "followComment", one.followed, to, "follow this", sub, { if (it == Outcome.DONE) app.tell(if (to) "You’ll hear about new replies" else "No longer followed") }) { one.followed = it }
+        post(one, if (id.startsWith("t3_")) "followPost" else "followComment", one.followed, to, "follow this", sub, { if (it.stands) app.tell(if (to) "You’ll hear about new replies" else "No longer followed") }) { one.followed = it }
     }
 
     fun hide(id: String, to: Boolean) {
@@ -155,7 +156,7 @@ class Marks(private val app: App, private val live: Live) {
     /** Asks Reddit to suggest less from this community. It keeps no state that could be shown. */
     fun fewer(post: Post) = app.member("change your suggestions") {
         live.actions.wish("fewerPost ${post.id}", false, true, {}, {}, { live.actions.turn(ask("fewerPost", post.id, it, "sub" to post.subId, "source" to post.suggested)) },
-            { if (it == Outcome.DONE) app.tell("Reddit was asked to show fewer posts like this") }) { ended, _ -> settle(ended, "change your suggestions") {} }
+            { if (it.stands) app.tell("Reddit was asked to show fewer posts like this") }) { ended, _ -> settle(ended, "change your suggestions") {} }
     }
     fun adult(id: String) { val one = of(id); val to = one.nsfw != true; post(one, "adultPost", !to, to, "change this post", done = { if (it.stands) one.nsfw = to }) { one.nsfw = it } }
     fun spoiler(id: String) { val one = of(id); val to = one.spoiler != true; post(one, "spoilerPost", !to, to, "change this post", done = { if (it.stands) one.spoiler = to }) { one.spoiler = it } }
@@ -183,7 +184,7 @@ class Marks(private val app: App, private val live: Live) {
         tie(tie, "join", id, tie.joined, to, if (to) "join r/$name" else "leave r/$name", {
             if (it.stands) live.mine.stale()
             if (it == Outcome.DONE) app.tell(if (to) "Joined r/$name" else "Left r/$name", "Undo") { if (tie.joined == to) join(name, id) }
-            else if (it == Outcome.SAME) app.tell(if (to) "You’re already in r/$name" else "You’re not in r/$name")
+            else if (it.stands) app.tell(if (to) "You’re already in r/$name" else "You’re not in r/$name")
         }) { tie.joined = it; tie.favorite = it && favorite }
     }
     fun favorite(name: String, id: String) {
@@ -192,6 +193,7 @@ class Marks(private val app: App, private val live: Live) {
         tie(tie, "favorite", id, tie.favorite, to, "change favorites", {
             if (it.stands) live.mine.stale()
             if (it == Outcome.DONE && to) app.tell("r/$name moves to the top of your list", "Undo") { if (tie.favorite) favorite(name, id) }
+            else if (it.stands && to) app.tell("r/$name is at the top of your list")
         }) { tie.favorite = it }
     }
     fun mute(name: String, id: String) {
@@ -199,7 +201,7 @@ class Marks(private val app: App, private val live: Live) {
         val to = !tie.muted
         tie(tie, "mute", id, tie.muted, to, if (to) "mute r/$name" else "unmute r/$name", {
             if (it == Outcome.DONE) app.tell(if (to) "r/$name won’t show in your feeds" else "r/$name can show in your feeds again", "Undo") { if (tie.muted == to) mute(name, id) }
-            else if (it == Outcome.SAME) app.tell(if (to) "r/$name was already muted" else "r/$name wasn’t muted")
+            else if (it.stands) app.tell(if (to) "r/$name is already muted" else "r/$name isn’t muted")
         }) { tie.muted = it }
     }
     fun level(name: String, id: String, to: String) { val tie = community(name); tie(tie, "level", id, tie.level, to, "change notifications") { tie.level = it } }
@@ -208,7 +210,7 @@ class Marks(private val app: App, private val live: Live) {
         val to = !tie.joined
         tie(tie, "follow", id, tie.joined, to, "follow u/$name", {
             if (it == Outcome.DONE) app.tell(if (to) "Following u/$name" else "Not following u/$name any more", "Undo") { if (tie.joined == to) friend(name, id) }
-            else if (it == Outcome.SAME) app.tell(if (to) "You already follow u/$name" else "You don’t follow u/$name")
+            else if (it.stands) app.tell(if (to) "You already follow u/$name" else "You don’t follow u/$name")
         }) { tie.joined = it }
     }
     fun block(name: String, id: String) {
@@ -260,7 +262,7 @@ class Marks(private val app: App, private val live: Live) {
                 if (now != null) one.poll = now
                 // The counts stay unknown until Reddit tells them.
                 else if (ended.outcome == Outcome.DONE) one.poll = poll.copy(options = poll.options.map { it.copy(id = "", chosen = it.id == option.id, votes = -1) })
-                if (ended.outcome == Outcome.DONE) return@go
+                if (ended.outcome == Outcome.DONE || ended.outcome == Outcome.SEEN && now != null) return@go
                 if (now != null) app.tell("You already voted here, or the poll is over") else settle(ended, "vote") {}
             } finally { one.voting = false }
         }
