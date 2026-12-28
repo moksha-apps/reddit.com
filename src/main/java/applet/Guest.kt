@@ -44,7 +44,7 @@ fun GuestStart(app: App, live: Live, listing: Listing) {
             }
             Label(detail, Modifier.padding(top = 6.dp), 15, colors.quiet)
         }
-        Line("Explore interests", glyph = Icons.Tag) { app.show { Interests(app, live) } }
+        Line("Explore interests", glyph = Icons.Tag) { app.open(InterestsScreen()) }
         Line("Popular communities", glyph = Icons.Communities) { app.show { CommunityShortcuts(app, live) } }
         Line("Find a community by name", glyph = Icons.Link) { app.show { CommunityLookup(app, live) } }
         Line("Search Reddit", glyph = Icons.Search) { app.open(SearchScreen("")) }
@@ -56,19 +56,16 @@ fun GuestStart(app: App, live: Live, listing: Listing) {
     }
 }
 
+// Shortcuts that do not depend on what Reddit ranks or shows today.
+private val SHORTCUTS = listOf("Art", "books", "Cooking", "gaming", "Music", "nature", "science", "sports", "technology", "travel")
+
 @Composable
-fun CommunityShortcuts(app: App, live: Live, topics: List<String>? = null) {
-    SheetTitle(if (topics == null) "Popular communities" else "Your interests")
+private fun CommunityShortcuts(app: App, live: Live) {
+    SheetTitle("Popular communities")
     Label("Suggested shortcuts. Reddit decides which posts are public.",
         Modifier.padding(horizontal = 24.dp, vertical = 4.dp), 14, colors.quiet)
     val linked = live.account.connection.collectAsState().value == ReaderState.CONNECTED
-    for ((topic, name) in interestLinks) {
-        if (topics == null || topic in topics) {
-            SheetRow(if (linked) "r/$name" else "Open r/$name on Reddit", Icons.Communities) {
-                openCommunity(app, live, name, linked)
-            }
-        }
-    }
+    for (name in SHORTCUTS) SheetRow(if (linked) "r/$name" else "Open r/$name on Reddit", Icons.Communities) { openCommunity(app, live, name, linked) }
     SheetRow("See Reddit’s community rankings", Icons.Globe) { app.reveal("/best/communities/1/", "Popular communities") }
 }
 

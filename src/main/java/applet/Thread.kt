@@ -333,7 +333,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             MediaBox(app, post, held, Modifier.padding(horizontal = 16.dp))
             val edited = held.edited
             if (covered) {
-                if (post.media == null) Pill("Show post", Modifier.padding(horizontal = 16.dp), quiet = true) { app.bare[id] = Unit }
+                if (post.media == null) Cover(held, Modifier.padding(horizontal = 16.dp)) { app.bare[id] = Unit }
             }
             else if (edited != null) Prose(paragraphs(edited), Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), open = app::follow, show = { app.show(it) })
             else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = app::follow, show = { app.show(it) }) }

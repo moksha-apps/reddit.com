@@ -5,7 +5,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -154,13 +153,13 @@ fun Prose(body: List<Block>, modifier: Modifier = Modifier, size: Int = 16, colo
                     BasicText(if (block.number > 0) "${block.number}." else "•", Modifier.widthIn(min = 20.dp).padding(end = 6.dp), style = base)
                     Linked(block.words, base, Modifier.weight(1f), find = find, open = open)
                 }
-                "code" -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.field).horizontalScroll(rememberScrollState()).padding(12.dp)) {
+                "code" -> Box(Modifier.fillMaxWidth().clip(colors.box).background(colors.field).horizontalScroll(rememberScrollState()).padding(12.dp)) {
                     BasicText(block.words.text, style = base.copy(fontFamily = FontFamily.Monospace, fontSize = (size - 2).sp), softWrap = false)
                 }
                 "table" -> Table(block, size, open)
                 "hr" -> Divider(Modifier.padding(vertical = 4.dp))
                 "img", "film" -> {
-                    val shape = RoundedCornerShape(12.dp)
+                    val shape = colors.box
                     val ratio = if (block.ratio > 0) block.ratio.coerceIn(.6f, 2.4f) else 1.5f
                     Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(shape).clickable(role = Role.Button) { show(block) }, androidx.compose.ui.Alignment.Center) {
                         Picture(if (block.type == "film") block.poster else block.url, 960, Modifier.fillMaxSize(), shape, block.words.text.ifEmpty { if (block.type == "film") "Video" else "Picture" })
@@ -179,7 +178,7 @@ private fun Table(block: Block, size: Int, open: (String) -> Unit) {
     val edge = colors.line
     val columns = block.cells.maxOfOrNull { it.size } ?: return
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-        Column(Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, edge, RoundedCornerShape(8.dp))) {
+        Column(Modifier.clip(colors.box).border(1.dp, edge, colors.box)) {
             block.cells.forEachIndexed { index, row ->
                 val head = index == 0 && block.number == 1
                 Row(Modifier.height(IntrinsicSize.Min).then(if (head) Modifier.background(colors.field) else Modifier)) {

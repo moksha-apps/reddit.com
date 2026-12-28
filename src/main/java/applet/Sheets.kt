@@ -149,3 +149,14 @@ fun LookSheet(app: App) {
     SheetTitle("Theme")
     for (look in Look.entries) SheetChoice(look.label, app.appearance.look == look) { app.appearance.look = look }
 }
+
+/** Something that needs an account was tapped without one. */
+@Composable
+fun SignInSheet(app: App, word: String) {
+    SheetTitle("Sign in to $word")
+    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+        Label("Voting, commenting, saving and joining need a Reddit account.", Modifier.padding(top = 4.dp, bottom = 16.dp), 15, colors.quiet, height = 22f)
+        Pill("Sign in on reddit.com", Modifier.fillMaxWidth(), height = 46.dp, wide = true) { app.hide(); app.signIn() }
+        Pill("Keep reading", Modifier.fillMaxWidth(), quiet = true, height = 46.dp, wide = true) { app.hide() }
+    }
+}

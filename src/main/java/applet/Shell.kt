@@ -138,7 +138,7 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
                             if (!hidden) Pill("Explore interests", wide = true, quiet = true, enabled = !app.opening) {
                                 live.account.browse()
                                 app.choose(Tab.DISCOVER)
-                                app.show { Interests(app, live) }
+                                app.open(InterestsScreen())
                             }
                         }
                         if (!hidden) {

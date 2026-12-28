@@ -79,13 +79,18 @@ class Marks(private val app: App, private val live: Live) {
     private fun ask(kind: String, id: String, value: Any, vararg more: Pair<String, Any>) =
         JSONObject().put("kind", kind).put("id", id).put("value", value).apply { more.forEach { (name, one) -> put(name, one) } }
 
-    private fun <T : Any> post(one: Held, kind: String, from: T, to: T, word: String, sub: String = "", done: (Outcome) -> Unit = {}, show: (T) -> Unit) = app.member(word) {
+    private fun <T : Any> post(one: Held, kind: String, from: T, to: T, word: String, sub: String = "", done: (Outcome) -> Unit = {}, show: (T) -> Unit): Unit = app.member(word) {
         live.actions.wish("$kind ${one.id}", from, to, { one.waiting += if (it) 1 else -1; one.at = System.currentTimeMillis() }, show,
-            { live.actions.turn(ask(kind, one.id, it, "sub" to sub)) }, done) { ended, last -> settle(ended, word) { show(last) } }
+            { live.actions.turn(ask(kind, one.id, it, "sub" to sub)) }, done) { ended, last -> settle(ended, word, { post(one, kind, last, to, word, sub, done, show) }) { show(last) } }
     }
 
-    private fun settle(ended: Ended, word: String, back: () -> Unit) {
-        if (ended.outcome == Outcome.FAILED) { back(); app.tell(ended.message.ifEmpty { "Couldn’t $word. Nothing was changed." }) }
+    /** Puts back what was shown. Only a write Reddit surely refused is offered again. */
+    private fun settle(ended: Ended, word: String, again: (() -> Unit)? = null, back: () -> Unit) {
+        if (ended.outcome == Outcome.FAILED) {
+            back()
+            val text = ended.message.ifEmpty { if (word == "vote") "Reddit didn’t take that vote. Put back as it was." else "Couldn’t $word. Nothing was changed." }
+            if (again == null) app.tell(text) else app.tell(text, "Try again", run = again)
+        }
         else app.tell("Not confirmed by Reddit")
     }
 
@@ -99,7 +104,8 @@ class Marks(private val app: App, private val live: Live) {
     fun save(id: String, sub: String) {
         val one = of(id)
         val to = !one.saved
-        post(one, if (id.startsWith("t3_")) "savePost" else "saveComment", one.saved, to, if (to) "save this" else "remove this", sub, { if (it == Outcome.DONE) app.tell(if (to) "Saved" else "Removed from saved", "Undo") { if (one.saved == to) save(id, sub) } }) { one.saved = it }
+        post(one, if (id.startsWith("t3_")) "savePost" else "saveComment", one.saved, to, if (to) "save this" else "remove this", sub, { if (it == Outcome.DONE) if (to) app.tell("Saved", "See saved") { live.account.self?.let { app.open(ProfileScreen(it.name, Part.SAVED)) } }
+            else app.tell("Removed from saved", "Undo") { if (!one.saved) save(id, sub) } }) { one.saved = it }
     }
 
     fun follow(id: String, sub: String) {

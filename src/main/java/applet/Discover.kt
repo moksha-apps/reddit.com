@@ -32,7 +32,7 @@ class DiscoverScreen : Screen {
     override fun Draw(app: App, live: Live) {
         val listing = remember { listing ?: Listing(live, "explore", address, arrange = { rows -> topics = rows.filterIsInstance<Topic>().filter { it.path.trim('/').count { mark -> mark == '/' } == 1 }; placed(rows) }).also { this.listing = it } }
         val first = listing.rows.firstOrNull { it is Heading }?.id
-        val pick = { app.show { Interests(app, live) } }
+        val pick = { app.open(InterestsScreen()) }
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Menu, "Communities and feeds") { app.drawer = true }

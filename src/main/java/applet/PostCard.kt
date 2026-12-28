@@ -82,7 +82,7 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
             Flags(post, held, edge.padding(top = 8.dp))
             val covered = app.covers(post, held)
             if (post.media != null) MediaBox(app, post, held, edge.padding(top = 10.dp))
-            else if (covered) Pill("Show post", edge, quiet = true) { app.bare[post.id] = Unit }
+            else if (covered) Cover(held, edge.padding(top = 10.dp)) { app.bare[post.id] = Unit }
             else if (post.text.isNotEmpty()) Label(post.text, edge.padding(top = 6.dp), 15, colors.quiet, lines = 3, height = 23f)
             if (!covered) post.poll?.let { PollBox(app, live, post, it, edge) }
             if (!covered) post.cross?.let { CrossBox(app, it, edge) }
@@ -217,7 +217,7 @@ fun MediaBox(app: App, post: Post, held: Held, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val wide = constraints.maxWidth.coerceIn(320, 1080)
         when {
-            covered -> Cover(held, media.shape) { app.bare[post.id] = Unit }
+            covered -> Cover(held) { app.bare[post.id] = Unit }
             app.appearance.tapMedia && !requested -> {
                 Pill(if (media is Video) "Load video preview" else "Load preview", Modifier.padding(vertical = 6.dp), quiet = true) { requested = true }
             }
@@ -234,13 +234,19 @@ private val Media.shape: Float get() = when (this) {
     is Preview -> 1.91f
 }
 
+/** Hides a spoiler, or something the reader's settings keep out of sight, until it is asked for. */
 @Composable
-private fun Cover(held: Held, ratio: Float, open: () -> Unit) =
-    Column(Modifier.fillMaxWidth().aspectRatio(ratio.coerceAtLeast(1.4f)).clip(Corner).background(colors.field).clickable(role = Role.Button, onClickLabel = "Show", onClick = open), Arrangement.Center, Alignment.CenterHorizontally) {
-        Icon(Icons.EyeOff, colors.quiet, size = 28.dp)
-        Label(if (held.nsfw) "Adult content" else "Spoiler", Modifier.padding(top = 8.dp), 16, colors.text, FontWeight.Bold)
-        Label("Tap to show", size = 13, color = colors.quiet)
-    }
+fun Cover(held: Held, modifier: Modifier = Modifier, open: () -> Unit) {
+    val box = modifier.fillMaxWidth().clip(Corner).background(colors.field).border(1.dp, colors.line, Corner)
+    if (held.nsfw) Column(box.padding(start = 13.dp, end = 13.dp, top = 13.dp, bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.EyeOff, colors.text, Modifier.padding(end = 8.dp), 18.dp)
+            Label("Adult content", size = 15, weight = FontWeight.Bold)
+        }
+        Label("Hidden because of your settings.", Modifier.padding(top = 4.dp, bottom = 4.dp), 14, colors.quiet)
+        Pill("Show it", quiet = true, action = open)
+    } else Box(box.heightIn(min = 96.dp), Alignment.Center) { Pill("Show spoiler", quiet = true, action = open) }
+}
 
 @Composable
 private fun Gallery(app: App, post: Post, media: Stills, wide: Int) {
@@ -409,6 +415,13 @@ fun FlairSheet(app: App, live: Live, post: Post) {
 fun PostSheet(app: App, live: Live, post: Post) {
     val held = live.marks.of(post.id)
     fun act(run: () -> Unit) { app.hide(); run() }
+    if (post.promoted) {
+        SheetTitle(if (post.author.isEmpty()) "Promoted" else "Promoted by u/${post.author}")
+        SheetRow("Why you see this ad", Icons.Info, detail = "Opens on Reddit") { app.reveal(post.path, "Why you see this ad") }
+        SheetRow("Hide this ad", Icons.EyeOff) { act { held.gone = true; app.tell("Ad hidden on this phone", "Undo") { held.gone = false } } }
+        SheetRow("Report ad", Icons.Flag, colors.danger, "Opens on Reddit") { app.reveal(post.path, "Report this ad") }
+        return
+    }
     val own = post.author == live.account.self?.name
     @Composable
     fun crosspost() = SheetRow("Crosspost", Icons.Cross) { act { app.member("crosspost") { app.open(ComposeScreen("", post)) } } }
@@ -433,15 +446,13 @@ fun PostSheet(app: App, live: Live, post: Post) {
     SheetRow(if (held.hidden) "Show again" else "Hide", if (held.hidden) Icons.Eye else Icons.EyeOff) { act { live.marks.hide(post.id, !held.hidden) } }
     if (!post.personal && post.subId.isNotEmpty()) {
         val muted = live.marks.community(post.sub).muted
-        SheetRow(if (muted) "Unmute ${post.subName}" else "Mute ${post.subName}", if (muted) Icons.SoundOn else Icons.SoundOff) {
-            app.ask(if (muted) "Unmute ${post.subName}?" else "Mute ${post.subName}?", if (muted) "Its posts can show up in your feeds again." else "Its posts stop showing up in your feeds. You can undo this in Settings.", if (muted) "Unmute" else "Mute") { live.marks.mute(post.sub, post.subId) }
-        }
+        SheetRow(if (muted) "Unmute ${post.subName}" else "Mute ${post.subName}", if (muted) Icons.SoundOn else Icons.SoundOff) { act { app.member("mute communities") { live.marks.mute(post.sub, post.subId) } } }
     }
     if (!own && !post.gone && !post.personal) SheetRow("Open u/${post.author}", Icons.Person) { app.open(ProfileScreen(post.author)) }
     if (!own && !post.gone) {
         SheetRow("Block u/${post.author}", Icons.Block) { act { app.member("block people") { live.marks.block(post.author, post.authorId) } } }
         SheetRow("Get help for the author", Icons.Help) {
-            app.ask("Open this profile on Reddit?", "Choose Get them help and support in the profile menu if Reddit offers it.", "Open profile") { app.reveal(Site.user(post.author), "Help and support") }
+            app.ask("Get them support", "Reddit can send a private message with crisis lines. They won’t know who asked. Choose Get them help and support in the menu on their profile.", "Open their profile") { app.reveal(Site.user(post.author), "Help and support") }
         }
     }
     SheetRow("Open original page", Icons.Globe) { app.reveal(post.path, "Reddit") }

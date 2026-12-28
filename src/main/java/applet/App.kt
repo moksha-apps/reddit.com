@@ -242,7 +242,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         val phase = live?.account?.phase
         if (phase == Phase.READY) act()
         // Too early to say whether anyone is signed in.
-        else if (phase != null && phase != Phase.STARTING) ask("Sign in to $word", "You sign in on Reddit’s own website.", "Sign in") { signIn() }
+        else if (phase != null && phase != Phase.STARTING) show { SignInSheet(this@App, word) }
     }
 
     /** Reveal the exact page the guest was reading, including any posts loaded since the first batch. */
