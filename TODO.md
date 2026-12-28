@@ -10,7 +10,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 - [x] ✅ In a synthetic test, a page change woke the guest reader and it returned two cards together. The reader stopped observing after delivery or cancellation and returned no cards if the guest signed in during the wait.
 - [x] ✅ Synthetic community reads without an account marker omit cookies and report a refusal once.
 - [ ] ⚠️ Recheck the 403 case on a phone with WebView and GeckoView. Compare native guest Popular cards and their order with the public page in Open Reddit. Check that late cards appear after Back and that a sign-in or redirect leaves no guest rows.
-- [ ] Open Explore interests, Theme and Moksha Settings while the account check is pending.
+- [ ] On a phone, scroll Welcome while the account check runs. Check that "Browse without an account" and "Sign in on reddit.com" stay visible once available. Try both paths separately.
+- [ ] Open Explore interests, Theme and Moksha Settings while waiting. Check that recovery controls remain reachable above the footer at the largest text size.
 - [ ] Pick interests and first communities.
 - [ ] Switch between two signed-in profiles and verify that each restores only its own drafts and searches.
 - [ ] Reorder profiles and reopen. Remove a temporary named profile and verify browser data removal across restart.
@@ -25,7 +26,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 - [x] ✅ Synthetic checks match article links after removing common tracking fields and keep different article identifiers distinct.
 - [ ] Check News groups across pages, promoted and affiliate labels when supplied, and sensitive titles in the discussion picker.
 - [ ] Change how a feed is sorted.
-- [ ] ⚠️ Guest Popular shows up to 40 rendered posts. Check Sort and region on Reddit, Continue on Reddit, pull to refresh and Back. Confirm the website’s supported sort and country choices before adding native guest controls.
+- [ ] ⚠️ The guest Popular reader takes up to 40 posts from the public page. Check Sort and region on Reddit, Continue on Reddit, pull to refresh and Back. Confirm the website’s supported sort and country choices before adding native guest controls.
 - [ ] Change the view.
 - [ ] Vote on a post.
 - [ ] Vote in a poll.
@@ -62,7 +63,6 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 
 - [ ] Find and join a community.
 - [ ] ⚠️ Explore opens Answers on Reddit. Check a question, follow-up, progress, history and clearing options on that page.
-- [x] ✅ The host preview displayed guest Popular and Search with synthetic data.
 - [ ] Search Reddit as a guest on both engines. Check live suggestions, results and a query with no matches. Use Back to return to the same Popular post.
 - [ ] When signed in, check search results for posts, communities, comments, media and people. Check time filters and sorting.
 - [ ] Clear recent searches.
@@ -182,12 +182,12 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 ## Remaining verification
 
 - [x] ✅ At `5f883dd`, all 18 Node tests, strict TypeScript, the applet check and the default Dev build passed.
-- [x] ✅ The Dev APK's browser trust policy matched the generated file byte for byte. The Reader script, Zen Maru Gothic regular, medium and bold, IBM Plex Mono and both font license notices matched their source files.
-- [x] ✅ Code review found no outstanding issues in the revised Reddit layout or the guest reader timing change.
+- [x] ✅ In that build, the browser trust policy, Reader script, four font files and both font license notices matched their inputs byte for byte.
+- [x] ✅ Code review through `5f883dd` found no open issues in the feed layout or guest reader timing change.
 
 ### Guest reader timing
 
-A Node fixture measured the time between starting a guest Popular read and receiving 20 synthetic cards. Each median covers 15 samples per revision. The fixture excludes browser work, network time and drawing.
+On a Mac, a Node fixture timed guest Popular reads of 20 synthetic cards. Each median covers 15 samples per revision and excludes browser work, network time and drawing.
 
 | When the cards appeared | `9e38a6f` median | `5f883dd` median |
 | --- | ---: | ---: |
@@ -199,9 +199,11 @@ A Node fixture measured the time between starting a guest Popular read and recei
 
 ### Layout and navigation
 
+- [x] ✅ Welcome, guest Popular and Search passed visual inspection in Android Studio Layoutlib previews with sample data.
+- [ ] On short and tall phone screens, check that the waves stay inside the banner and clear of the Welcome heading. Use TalkBack to check the heading, status updates and footer buttons.
 - [x] ✅ An earlier Dev upgrade showed the Moksha palette during startup and recovery.
 - [ ] Check the default Moksha theme on a phone. Look for cream bars and sheets, a white reading area, Zen Maru Gothic text and IBM Plex Mono counts and times.
-- [ ] Choose Classic Light and Classic Dark under You, Theme and restart after each change. Check the picker from sign-in and recovery too.
+- [ ] Choose Classic Light, Classic Dark and then Moksha theme from Welcome or You. After each restart, check the selected theme in the picker and on Popular and Search. Check the picker during recovery too.
 - [ ] In each theme, check the outlined plus and Create label, the selected tab line on the bottom bar and side rail, rounded-square community pictures and round profile pictures.
 - [ ] Check vote colors and unread count contrast in each theme. At the largest text size, check that badges, counts and navigation labels stay legible.
 
