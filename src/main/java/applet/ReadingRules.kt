@@ -28,6 +28,14 @@ fun copyDestination(path: String, source: String, owner: String): String? {
     return path.trimEnd('/') + "/"
 }
 
+/** Only access refusals should put the original page ahead of retry. */
+fun guestRefusal(status: String, code: Int): String? = when {
+    status == "gate" -> "Open the community on Reddit to review its notice."
+    status == "error" && code == 401 -> "Reddit requires sign-in for this page."
+    status == "error" && code == 403 -> "Reddit restricted this list in the app. You can check the original page on Reddit."
+    else -> null
+}
+
 private val communityInput = Regex("(?:/?[rR]/)?([A-Za-z0-9_]{2,21})/?")
 private val specialFeeds = setOf("popular", "all", "mod", "random", "randnsfw", "friends")
 

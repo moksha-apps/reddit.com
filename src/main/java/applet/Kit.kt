@@ -103,12 +103,13 @@ fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color 
 /** A button with words. A [quiet] one has only an outline, and a [wide] one fills its place. */
 @Composable
 fun Pill(text: String, modifier: Modifier = Modifier, quiet: Boolean = false, fill: Color = colors.strong, ink: Color = colors.onStrong,
-         enabled: Boolean = true, height: Dp = 34.dp, wide: Boolean = false, action: () -> Unit) =
+         enabled: Boolean = true, height: Dp = 34.dp, wide: Boolean = false, wrap: Boolean = false, action: () -> Unit) =
     Box(modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, enabled, role = Role.Button, onClick = action), Alignment.Center) {
         val shape = if (colors === MokshaLight) RoundedCornerShape(3.dp) else RoundedCornerShape(50)
         Box(Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).alpha(if (enabled) 1f else .5f).heightIn(min = height).clip(shape)
             .then(if (quiet) Modifier.border(1.dp, colors.line, shape) else Modifier.background(fill)).padding(horizontal = 18.dp, vertical = 6.dp), Alignment.Center) {
-            Label(text, size = 15, color = if (quiet) colors.strong else ink, weight = FontWeight.Bold, lines = 1)
+            Label(text, size = 15, color = if (quiet) colors.strong else ink, weight = FontWeight.Bold,
+                lines = if (wrap) Int.MAX_VALUE else 1, align = TextAlign.Center)
         }
     }
 
@@ -118,7 +119,7 @@ fun Blank(title: String, detail: String = "", modifier: Modifier = Modifier, act
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
         Label(title, size = 22, color = colors.text, weight = FontWeight.Bold, height = 28f)
         if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 8.dp), 15, colors.quiet)
-        if (action.isNotEmpty()) Pill(action, Modifier.padding(top = 16.dp), height = 44.dp, action = run)
+        if (action.isNotEmpty()) Pill(action, Modifier.padding(top = 16.dp), height = 44.dp, wrap = true, action = run)
     }
 
 /** The turning ring, about 26 dp wide. It turns while drawing only, so nothing is laid out again. */

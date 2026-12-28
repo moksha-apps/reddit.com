@@ -8,11 +8,12 @@ Welcome offers guest browsing, interests and sign-in. Reddit handles login, chal
 
 - [x] ✅ At `79f17d7`, WebView showed public Popular posts while the separate listing request returned HTTP 403.
 - [x] ✅ On a Samsung phone at `ff25c7f`, Welcome opened guest Popular in WebView and shared GeckoView. Neither showed public posts. Opening Reddit in WebView showed a prompt to join communities in the Reddit app.
+- [x] ✅ On Samsung at `2005dff`, Browse showed shortcuts while Popular was loading. Popular finished without posts. The Science shortcut and manual lookup for books opened the named communities. Selecting only Books in interests showed just that shortcut. It opened and the previous interests were restored.
 - [x] ✅ Synthetic checks read delayed Popular cards in site order without requesting the restricted listing. They excluded duplicates, hidden cards, mismatched links and results from a stale document or changed account.
 - [x] ✅ A synthetic page change delivered two cards together. Observation stopped on delivery or cancellation. Signing in during the wait returned no guest cards.
 - [x] ✅ Synthetic pages distinguished visible app, sign-in and access notices from hidden or unknown text. An app prompt alone left the account unverified.
 - [x] ✅ Synthetic guest community and search reads omitted cookies and discarded replies after navigation, document replacement or sign-in. Each HTTP 401, 403, 429 and 503 case made one request.
-- [ ] On both engines, try the new guest choices during loading and after a prompt. Check interest selection, shortcuts, name lookup, search and sign-in. Keep suggested shortcuts separate from live posts. Joining should require a separate tap after sign-in.
+- [ ] On both engines, repeat the guest choices during loading and after a prompt. Check interest selection, shortcuts, name lookup, search and sign-in. Keep suggested shortcuts separate from live posts. Joining should require a separate tap after sign-in.
 - [ ] Confirm live guest Popular cards against Reddit on both engines. Use Back to check for late cards on the same page. Check that unrelated visits do not retry a refused list and that redirects or sign-in discard pending results.
 - [ ] Scroll Welcome during the account check. Try both footer buttons, Theme, interests and Moksha Settings at the largest text size.
 - [ ] Sign in for the first time, reconnect after expiry and sign out of one of two accounts. Check the landing screen, unread badges and whether the other account stays signed in.
@@ -62,7 +63,9 @@ The picture and video viewer has a collapsible discussion panel. Outside article
 Explore shows topics and suggested communities. Search offers suggestions and recent terms, a removable community filter, flair shortcuts and an author query from a profile. Results separate posts, communities, comments, media and people. Comment results with a post ID offer "Parent post".
 
 - [ ] Join from a suggestion. Check all five result types, community scope, removing that scope, flair, author and parent links. Check time ranges and Relevance, Hot, Top, New and Comment count where offered.
-- [ ] On both engines, check guest search, empty results, opening the same search on Reddit and returning to Popular. Remove one recent query and clear the rest. Check after restart.
+- [x] ✅ On Samsung at `2005dff`, the native guest search for books reported restricted access. "Open Reddit" showed results for the same query. Back returned to the search, then to guest Popular.
+- [ ] On both engines, check that "Search on Reddit" comes first after a refusal. Verify the submitted query, community, result type, sort and time range on Reddit. Return with Back and try "Retry search". Test empty results separately.
+- [ ] Remove one recent query and clear the rest. Check after restart.
 - [ ] Show trending terms when Reddit supplies them, separately from recent searches.
 - [ ] Explore opens Answers on Reddit. Check question progress, follow-ups, history and clearing there. The app has no separate Answers editor or history screen.
 
@@ -71,7 +74,8 @@ Explore shows topics and suggested communities. Search offers suggestions and re
 Community pages show the banner, membership, Posts, Highlights from pinned posts, Media and Wiki when available. Flair choices come from loaded posts. About lists rules and moderators. The menu includes moderator mail and opens Reddit's queue for moderators.
 
 - [x] ✅ Host checks accepted plain community names and r/name. They rejected special feeds, combined feeds, URLs and extra path segments.
-- [ ] Open a community while Popular is unavailable on both engines. Compare public posts with Reddit, check the website option on failure and return to Popular.
+- [x] ✅ On Samsung at `2005dff`, the native r/books list reported restricted access. "Open Reddit" showed r/books on the website. Back returned to the community, then to guest Popular.
+- [ ] On both engines, open a community while Popular is unavailable. Compare any native posts with Reddit. For a refused r/books listing, check that "Open r/books on Reddit" appears before "Retry posts". Try a long name at large text sizes. Check Back and retry separately.
 - [ ] Check sorting, flair filters, highlights, media, wiki pages, rules and moderator contact. Add links to related communities when available.
 - [ ] Find joined and favorite communities, join, leave, favorite and mute. Check All new posts, Popular posts and Off against the site's notification level.
 - [ ] Verify setting user flair. The earlier phone layout offered no control for it.
@@ -160,18 +164,22 @@ Phone-wide choices include theme, default density, text size, media loading, aut
 
 ## Recovery and decisions
 
+- [x] ✅ In Kotlin host checks with a simulated reader, a refused guest list stayed idle on return. An explicit retry recovered the first page or the failed next page and kept earlier rows. Offline, rate-limited and empty replies stayed distinct from access refusals.
+- [x] ✅ Synthetic website actions kept the submitted search, result type, sort, time range and community. They ignored stale taps after the query, foreground screen, session or account state changed.
 - [ ] Exercise loading, empty, offline, refusal, rate limit, expired session and changed-page states separately. Check the action offered in each case.
 - [ ] Confirm rejected votes revert and uncertain sends require review before retry. Check preservation of post, reply and mail text and the outcome after reopening.
 - [ ] Compare live labels, limits, sort choices, report options and archived voting rules before relying on them. Check stale Join state and deleted rows after refresh.
 
 ## Remaining verification
 
-- [x] ✅ With the reading, community and draft changes, all 18 existing Node tests, Kotlin reading rules, strict TypeScript, the applet check and the default Dev build passed. Android lint reported 22 warnings and no errors.
+- [x] ✅ With the guest recovery changes, all 18 existing Node tests, Kotlin reading rules, strict TypeScript, the applet check and the default Dev build passed. Android lint reported 22 warnings and no errors.
 - [x] ✅ The Dev APK signature verified. The generated browser trust policy, applet manifest and page module matched the APK byte for byte. So did the platform Reader at `res/raw/moksha_reader.js`, the four fonts and their two OFL notices.
 - [x] ✅ The APK defines `LicenseNoticesKt` in its DEX files. Both font notices decoded as UTF-8 and fit within the viewer's length limit.
 - [x] ✅ The guest recovery review closed with no outstanding findings at `5efb6ae`.
 
 ### Guest reader timing
+
+On Samsung at `2005dff`, the first cold display after the in-place Dev update took 2,761 ms. Android reported 23 janky frames out of 47 in the first ten seconds. This was a debuggable build on a variable network. No native Popular card appeared in this run.
 
 On a Mac, a Node fixture timed guest Popular reads of 20 synthetic cards. Each median covers 15 samples per revision and excludes browser work, network time and drawing.
 

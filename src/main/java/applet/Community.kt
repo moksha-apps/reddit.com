@@ -22,13 +22,14 @@ enum class Span(val label: String) { HOUR("Past hour"), DAY("Today"), WEEK("This
 /** One community: what it is, and its posts. */
 class CommunityScreen(val name: String) : Screen {
     override val key = "r/${name.lowercase()}"
-    override val address = "/r/$name/"
+    override val address = "/r/${encoded(name)}/"
     private enum class Section(val label: String) { POSTS("Posts"), HIGHLIGHTS("Highlights"), MEDIA("Media"), WIKI("Wiki") }
     private var section by mutableStateOf(Section.POSTS)
     private var flair by mutableStateOf("")
     private var about by mutableStateOf<About?>(null)
     private var checkedGuest = false
-    /** Why Reddit does not open it: 403 for a private one and 404 for one that is not there. */
+    private var checkingAccess by mutableStateOf(false)
+    /** A 403 alone does not say whether a community is private. */
     private var gate by mutableStateOf<Pair<String, String>?>(null)
     private var sort by mutableStateOf(Sort.BEST)
     private var span by mutableStateOf(Span.DAY)
@@ -36,7 +37,10 @@ class CommunityScreen(val name: String) : Screen {
 
     private fun held(live: Live): Pair<Listing, LazyListState> {
         val at = Site.community(name, sort.name.lowercase(), if (sort == Sort.TOP) span.name else "")
-        return lists.getOrPut(at) { Listing(live, "posts", at) to LazyListState() }
+        return lists.getOrPut(at) {
+            val page = if (live.account.phase == Phase.GUEST) GuestPage(this, "Open r/$name on Reddit", "r/$name", "Retry posts") else null
+            Listing(live, "posts", at, guestPage = page) to LazyListState()
+        }
     }
 
     private suspend fun read(live: Live) {
@@ -48,7 +52,11 @@ class CommunityScreen(val name: String) : Screen {
             "banned" -> "r/$name was banned" to "Reddit closed it for breaking its rules."
             "quarantined" -> "r/$name is quarantined" to "Review Reddit’s warning and decide whether to continue."
             "gated" -> "Restricted community" to "Open Reddit to review the age or access requirements."
-            else -> if (answer.code == 404) "There is no r/$name" to "It may have been removed or renamed." else "r/$name doesn’t open" to "It may not exist, or Reddit keeps it closed."
+            else -> when (answer.code) {
+                404 -> "There is no r/$name" to "It may have been removed or renamed."
+                403 -> "Access to r/$name is restricted here" to "Check the community page on Reddit for details."
+                else -> "r/$name doesn’t open" to "It may not exist, or Reddit keeps it closed."
+            }
         }
     }
 
@@ -62,19 +70,29 @@ class CommunityScreen(val name: String) : Screen {
             }
         }
         val (listing, state) = held(live)
+        val page = listing.guestPage
         val flairs by remember(listing) { derivedStateOf { listing.rows.filterIsInstance<Post>().map { it.flair }.filter { it.isNotEmpty() }.distinct() } }
         Framed(app, {
             Crown(app, "r/${about?.name ?: name}") {
-                if (guest) Tap(Icons.Globe, "Open r/$name on Reddit") { app.reveal(address, "r/$name") }
+                if (page != null) Tap(Icons.Globe, page.label) { page.open(app, live) }
                 Tap(Icons.Search, "Search in r/$name", tint = colors.quiet) { app.open(SearchScreen("", name)) }
                 about?.let { found -> Tap(Icons.Dots, "More options", tint = colors.quiet) { app.show { Menu(app, live, found) } } }
             }
         }) {
             val closed = gate
-            if (closed != null) Column(Modifier.padding(top = topInset())) {
-                Blank(closed.first, closed.second, action = "Open on Reddit") { app.reveal(address, "r/$name") }
-                Pill("Check access again", Modifier.padding(start = 32.dp), quiet = true) {
-                    live.scope.launch { read(live); if (gate == null) listing.refresh() }
+            if (closed != null) Column(Modifier.padding(top = topInset(), bottom = BarHeight).verticalScroll(rememberScrollState())) {
+                Blank(closed.first, closed.second, action = page?.label ?: "Open on Reddit") {
+                    if (page != null) page.open(app, live) else app.reveal(address, "r/$name")
+                }
+                Pill("Check access again", Modifier.padding(horizontal = 32.dp), quiet = true, wrap = true, enabled = !checkingAccess) {
+                    if (checkingAccess || page?.current(app, live) == false) return@Pill
+                    checkingAccess = true
+                    live.scope.launch {
+                        try {
+                            read(live)
+                            if (gate == null && page?.current(app, live) != false) listing.refresh()
+                        } finally { checkingAccess = false }
+                    }
                 }
             }
             else Rows(app, live, listing, state, topInset(), empty = "No posts to show" to if (guest) "Open r/$name on Reddit to check access." else "Try another sort or filter.", inside = name, viewKey = key, include = { row ->

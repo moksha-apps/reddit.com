@@ -10,6 +10,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import computer.nirvana.moksha.runtime.MokshaSettings
 
+/** Keep the submitted search or named community even when a later batch fails.
+ * Back can leave two screens composed. Ignore a tap after its screen, query or account changed. */
+class GuestPage(private val source: Screen, val label: String, private val title: String, val retry: String) {
+    private val path = source.address
+
+    fun current(app: App, live: Live) = app.live === live && live.account.guestReadable &&
+        !app.away && !app.opening && app.visits.top === source && source.address == path
+
+    fun open(app: App, live: Live) {
+        if (current(app, live)) app.reveal(path, title)
+    }
+}
+
 /** Guests can navigate before Reddit supplies a single card. */
 @Composable
 fun GuestStart(app: App, live: Live, listing: Listing) {

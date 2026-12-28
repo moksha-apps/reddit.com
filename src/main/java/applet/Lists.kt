@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 /** One list Reddit gives in parts. It lives in its screen, so it is still there when the reader comes back. [arrange] may add headings to one part, or leave rows out. */
 @Stable
 class Listing(private val live: Live, private val kind: String, private val at: String, private vararg val fields: Pair<String, Any>,
-              val hiddenPosts: Boolean = false, private val arrange: (List<applet.Row>) -> List<applet.Row> = { it }) {
+              val hiddenPosts: Boolean = false, val guestPage: GuestPage? = null, private val arrange: (List<applet.Row>) -> List<applet.Row> = { it }) {
     val rows = mutableStateListOf<applet.Row>()
     val popular get() = kind == "popular"
     /** Its loading shapes look like posts and not like lines. */
@@ -46,6 +46,8 @@ class Listing(private val live: Live, private val kind: String, private val at: 
     val canRetryOnReturn get() = if (live.account.phase == Phase.GUEST)
         popular && live.account.guestReadable && live.account.onPopular && (loaded || failed)
     else autoRetry && failed
+    var refused by mutableStateOf(false)
+        private set
     var problem by mutableStateOf("")
         private set
     private var job: Job? = null
@@ -64,6 +66,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
             else if (reconnect && live.account.connection.value != ReaderState.CONNECTED) live.account.reconnect()
         }
         failed = false
+        closed = null
         load(lastRequest)
     }
     suspend fun refresh(): Boolean {
@@ -90,8 +93,10 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                 }
                 if (!sameOwner()) return@launch
                 Snapshot.withMutableSnapshot {
+                    val notice = if (guestPage != null) guestRefusal(answer.status, answer.code) else null
+                    refused = notice != null
                     failed = if (popular) !answer.good || answer.rows.isEmpty()
-                        else !answer.good && answer.status != "gate"
+                        else refused || !answer.good && answer.status != "gate"
                     closed = if (answer.status == "gate") answer.head.optString("text").ifEmpty { "closed" } else null
                     if (failed) {
                         if (popular) {
@@ -102,8 +107,9 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                             next = ""
                         }
                         reconnect = answer.status == "unavailable"
-                        autoRetry = answer.code != 429 && answer.code != 403 && answer.code != 401
+                        autoRetry = !refused && answer.code != 429 && answer.code != 403 && answer.code != 401
                         problem = when {
+                            notice != null -> closed?.takeUnless { it == "closed" } ?: notice
                             answer.status == "offline" -> "You’re offline. Reconnect and try again."
                             popular -> "No public posts came through. Try a community or search Reddit."
                             reconnect -> "Reddit didn’t send a readable page. Open Reddit to check for a notice, or reconnect."
@@ -206,7 +212,13 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
         if (listing.loading) { delay(4_000); slow = true }
     }
     val scope = rememberCoroutineScope()
-    val pull = remember(listing) { Pull(scope) { refresh?.invoke(); if (!listing.refresh()) app.tell("Couldn’t refresh. Check the connection.") } }
+    val pull = remember(listing) {
+        Pull(scope) {
+            if (listing.guestPage?.current(app, live) == false) return@Pull
+            refresh?.invoke()
+            if (!listing.refresh() && !listing.refused) app.tell("Couldn’t refresh. Check the connection.")
+        }
+    }
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val reels = remember(listing) { Reels() }
     val words = remember(live.data.read("hiddenWords")) { live.data.list("hiddenWords") }
@@ -237,9 +249,9 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                 item(if (listing.loaded) "foot" else "wait", "foot") {
                     when {
                         listing.popular && listing.rows.isEmpty() -> GuestStart(app, live, listing)
-                        listing.failed -> Recovery(app, listing.problem, "Reload feed", { listing.retry() })
+                        listing.failed -> Recovery(app, live, listing) { listing.retry() }
                         listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty())
-                        slow -> Recovery(app, "You can wait or view the page on Reddit.", "Refresh", { pull.run() }, waiting = true)
+                        slow -> Recovery(app, live, listing, waiting = true) { pull.run() }
                         !listing.loaded -> if (bones) Bones(now = app.fresh, posts = listing.posts) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
                         shown.isEmpty() && listing.rows.isNotEmpty() -> Blank("No matching posts", "Try another filter or change your hidden words in Settings.",
                             action = if (listing.next.isNotEmpty()) "Load more" else "") { listing.more() }
@@ -266,13 +278,25 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
 }
 
 @Composable
-private fun Recovery(app: App, detail: String, action: String, retry: () -> Unit, waiting: Boolean = false) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp)) {
+private fun Recovery(app: App, live: Live, listing: Listing, waiting: Boolean = false, retry: () -> Unit) {
+    val page = listing.guestPage
+    val refused = !waiting && listing.refused
+    val detail = if (waiting) "You can wait or view the page on Reddit." else listing.problem
+    val action = if (waiting) "Refresh" else page?.retry ?: "Reload feed"
+    Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp)) {
         Label(if (waiting) "Waiting for Reddit" else "Couldn’t load this page",
             Modifier.semantics { liveRegion = LiveRegionMode.Polite }, 20, colors.text)
         Label(detail, Modifier.padding(vertical = 8.dp), 15, colors.quiet)
-        Pill(action, height = 44.dp, action = retry)
-        Pill("Open Reddit", quiet = true) { app.reveal(app.visits.top.address.ifEmpty { "/" }, "Reddit") }
-        Pill("Moksha Settings", quiet = true) { computer.nirvana.moksha.runtime.MokshaSettings.show(app.context) }
+        if (refused && page != null) {
+            Pill(page.label, wide = true, height = 48.dp, wrap = true) { page.open(app, live) }
+        }
+        Pill(action, quiet = refused, height = 44.dp, wrap = true, enabled = waiting || !listing.loading) {
+            if (page == null || page.current(app, live)) retry()
+        }
+        if (!refused) Pill(page?.label ?: "Open Reddit", quiet = true, wrap = true) {
+            if (page != null) page.open(app, live)
+            else app.reveal(app.visits.top.address.ifEmpty { "/" }, "Reddit")
+        }
+        Pill("Moksha Settings", quiet = true, wrap = true) { computer.nirvana.moksha.runtime.MokshaSettings.show(app.context) }
     }
 }

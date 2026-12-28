@@ -85,8 +85,7 @@ enum class Rank(val label: String) { RELEVANCE("Relevance"), HOT("Hot"), TOP("To
 class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS) : Screen {
     private var inside by mutableStateOf(inside)
     override val key = "search:$inside:$initial:$text"
-    override val address get() = if (asked.isEmpty()) "/search/" else
-        (if (inside.isEmpty()) "/search/?q=" else "/r/$inside/search/?q=") + encoded(asked) + "&type=" + find.name.lowercase()
+    override val address get() = if (writing || asked.isEmpty()) "/search/" else resultsPath.removePrefix("/svc/shreddit")
     private var text by mutableStateOf(text)
     /** The words the results on screen are for. */
     private var asked by mutableStateOf(text.trim())
@@ -99,11 +98,18 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
     private val field = FocusRequester()
     private var suggestionsBlocked = false
 
-    private fun held(live: Live): Pair<Listing, LazyListState> {
+    private val resultsPath: String get() {
         // Reddit has no order for communities and people.
         val ranked = find != Find.COMMUNITIES && find != Find.PEOPLE
-        val at = Site.search(asked, find.name.lowercase(), if (ranked) rank.name.lowercase() else "", if (ranked && span != Span.ALL) span.name.lowercase() else "", inside)
-        return lists.getOrPut(at) { Listing(live, "search", at) to LazyListState() }
+        return Site.search(asked, find.name.lowercase(), if (ranked) rank.name.lowercase() else "", if (ranked && span != Span.ALL) span.name.lowercase() else "", inside)
+    }
+
+    private fun held(live: Live): Pair<Listing, LazyListState> {
+        val at = resultsPath
+        return lists.getOrPut(at) {
+            val page = if (live.account.phase == Phase.GUEST) GuestPage(this, "Search on Reddit", "Search Reddit", "Retry search") else null
+            Listing(live, "search", at, guestPage = page) to LazyListState()
+        }
     }
 
     private fun go(live: Live, words: String) {
@@ -150,8 +156,9 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
             else {
                 val (listing, state) = held(live)
                 Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = "Nothing found" to "Try other words, or fewer of them.", bones = find != Find.COMMUNITIES && find != Find.PEOPLE, header = {
-                    if (live.account.phase == Phase.GUEST && listing.rows.isEmpty() && !listing.failed)
-                        item("website") { Line("Search on Reddit", glyph = Icons.Globe) { app.reveal(address, "Search Reddit") } }
+                    val page = listing.guestPage
+                    if (page != null && listing.rows.isEmpty() && !listing.failed)
+                        item("website") { Line(page.label, glyph = Icons.Globe) { page.open(app, live) } }
                     if (find != Find.COMMUNITIES && find != Find.PEOPLE) item("rank") {
                         Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
                             Chip(rank.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Rank.entries) if (find != Find.COMMENTS || one != Rank.HOT && one != Rank.COMMENTS) SheetChoice(one.label, one == rank) { rank = one; app.hide() } } }
