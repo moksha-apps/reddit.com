@@ -18,6 +18,8 @@ import org.json.JSONObject
 @Immutable
 data class Self(val id: String, val name: String)
 
+enum class ReaderState { WAITING, CONNECTED, UNAVAILABLE, TIMEOUT }
+
 enum class Phase { STARTING, SIGN_IN, GUEST, READY, STUCK }
 
 /**
@@ -29,6 +31,8 @@ enum class Phase { STARTING, SIGN_IN, GUEST, READY, STUCK }
 class Account(private val session: Session, private val scope: CoroutineScope, private val signedIn: suspend () -> Unit, private val changed: () -> Unit) {
     var phase by mutableStateOf(Phase.STARTING)
         private set
+    private val reader = MutableStateFlow(ReaderState.WAITING)
+    val connection = reader.asStateFlow()
     var ownerScope by mutableStateOf<String?>(null)
         private set
     var self by mutableStateOf<Self?>(null)
@@ -62,8 +66,27 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                         watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collectLatest { state ->
                             if (state !is FeedState.Rows) return@collectLatest
                             when (state.items.singleOrNull()?.value?.optJSONObject("value")?.optString("phase")) {
-                                "ready" -> { if (phase == Phase.SIGN_IN || phase == Phase.GUEST) signedIn(); here = true; hold() }
-                                "signin" -> { here = false; forget(); if (phase != Phase.GUEST) phase = Phase.SIGN_IN }
+                                "unavailable" -> unavailable()
+                                "public" -> {
+                                    if (self != null || covered) unavailable()
+                                    else {
+                                        here = false
+                                        reader.value = ReaderState.CONNECTED
+                                        if (phase != Phase.GUEST) phase = Phase.SIGN_IN
+                                    }
+                                }
+                                "ready" -> {
+                                    reader.value = ReaderState.CONNECTED
+                                    if (visiting && self == null) signedIn()
+                                    here = true
+                                    hold()
+                                }
+                                "signin" -> {
+                                    reader.value = ReaderState.CONNECTED
+                                    here = false
+                                    forget()
+                                    if (phase != Phase.GUEST) phase = Phase.SIGN_IN
+                                }
                             }
                         }
                     }
@@ -77,13 +100,37 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** The reader hears about it when Reddit stays silent. */
     private fun limit() {
         slow?.cancel()
-        slow = scope.launch { delay(30_000); if (phase == Phase.STARTING) phase = Phase.STUCK }
+        slow = scope.launch {
+            delay(8_000)
+            if (reader.value == ReaderState.WAITING) reader.value = ReaderState.TIMEOUT
+            if (phase == Phase.STARTING) phase = Phase.STUCK
+        }
+    }
+
+    /** A failed main document cannot answer feed requests or prove a private owner. */
+    fun unavailable() {
+        here = false
+        if (self != null) cover() else generation++
+        reader.value = ReaderState.UNAVAILABLE
+        if (phase != Phase.GUEST) phase = Phase.STUCK
+    }
+
+    /** A guest reconnect keeps the current tab, filters and list position. */
+    fun reconnect() {
+        generation++
+        if (phase != Phase.GUEST) phase = Phase.STARTING
+        reader.value = ReaderState.WAITING
+        here = false
+        limit()
+        scope.launch {
+            try { if (!session.loadPath(MAIN, "/")) unavailable() }
+            catch (_: ClientFailure) { unavailable() }
+        }
     }
 
     /** Reads without an account. */
     fun browse() {
-        // Local navigation stays available offline. The page still requires guest proof before it reads.
-        if (self == null && !covered && (phase == Phase.SIGN_IN || phase == Phase.STUCK)) phase = Phase.GUEST
+        if (self == null && !covered && !visiting) phase = Phase.GUEST
     }
     fun leaveGuest() { if (phase == Phase.GUEST) phase = Phase.SIGN_IN }
 
@@ -145,10 +192,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                 // The page is loaded again and then tells who it is. Until then nobody is.
                 forget()
                 here = false
-                phase = Phase.STARTING
-                covered = false
-                limit()
-                try { session.loadPath(MAIN, "/") } catch (_: ClientFailure) { phase = Phase.STUCK }
+                reconnect()
                 return false
             }
             doubt = false
@@ -199,16 +243,6 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                 }.first().takeIf { it.id.isNotEmpty() }
             }
         } catch (_: ClientFailure) { null }
-    }
-
-    fun retry() {
-        phase = if (self == null) Phase.STARTING else Phase.READY
-        scope.launch {
-            limit()
-            if (here) { hold(); return@launch }
-            // Without a connection the page never arrived, so there is nothing to prove until it is loaded again.
-            try { session.loadPath(MAIN, "/") } catch (_: ClientFailure) { phase = Phase.STUCK }
-        }
     }
 
     /** Someone else is signed in, or nobody. Nothing of the last person may stay. */

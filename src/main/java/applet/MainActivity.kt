@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
             signals = null
             (screen.parent as? android.view.ViewGroup)?.removeView(screen)
             root.removeAllViews()
+            root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
             root.addView(screen)
             root.bringToFront()
         }
@@ -122,19 +123,27 @@ class MainActivity : ComponentActivity() {
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.profiles.handle)
                 session = opened
                 root.removeAllViews()
-                val live = app.begin(opened)
+                val live = app.begin(opened) {
+                    opened.mount(ACTION, behind, View(this@MainActivity), app.palette.page.argb()) { error ->
+                        if (error == "unavailable" || error == "contextReplaced") app.live?.desk?.left()
+                    }
+                }
                 signals = opened.onSignal { signal ->
                     scope.launch signal@{
                         if (app.live !== live) return@signal
                         if (signal is SessionSignal.Website && signal.context == ACTION) {
                             behind.importantForAccessibility = if (signal.visible) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                            root.importantForAccessibility = if (signal.visible) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                             (if (signal.visible) behind else root).bringToFront()
                         }
                         react(live, signal)
                     }
                 }
-                opened.mount(MAIN, root, screen, app.palette.page.argb()) { }
-                opened.mount(ACTION, behind, View(this@MainActivity), app.palette.page.argb()) { }
+                opened.mount(MAIN, root, screen, app.palette.page.argb()) { error ->
+                    if (app.live === live && (error == "unavailable" || error == "contextReplaced" ||
+                            error == "readerFailed" && live.account.phase == Phase.STARTING)) live.account.unavailable()
+                }
+                live.account.start()
                 filled = true
                 opened.failure.collect { if (it != null) ended() }
             } catch (cancelled: CancellationException) { throw cancelled }

@@ -2,6 +2,8 @@ import type { FeedHandle } from "@moksha/page";
 import type { Ask, Read, Result, Row } from "./area.ts";
 import { bytes } from "./rich.ts";
 import { Refused } from "./transport.ts";
+import { publicShell, viewer } from "./identity.ts";
+import { publicPages } from "./areas/reading.ts";
 import { areas } from "./areas/index.ts";
 
 const reads = new Map<string, Read>();
@@ -43,8 +45,22 @@ function publish(feed: FeedHandle, result: Result, done: boolean, owner: string,
     ...rows.slice(0, end).map((row, index) => ({ key: String(index), value: row }))], { complete: done });
 }
 
+/** A missing sign-in marker must not throw and leave the host retrying an unpublished feed. */
+export function guest(key: string, signal: AbortSignal, feed: FeedHandle) {
+  if (signal.aborted) return;
+  const { kind } = JSON.parse(key) as Ask;
+  if (kind === "me") return run(key, signal, feed, () => "identity");
+  const person = viewer(document);
+  if (person === null) return run(key, signal, feed, () => viewer(document) === null ? "guest" : null);
+  if (person === undefined && publicShell(document) && Object.hasOwn(publicPages, kind)) {
+    const current = () => viewer(document) === null || publicShell(document) ? "public" : null;
+    return run(key, signal, feed, current, publicPages[kind]);
+  }
+  publish(feed, { rows: [], status: "unavailable" }, true, "", kind);
+}
+
 /** Runs one ask. The applet names it in the feed's key, with a number that makes each ask its own. */
-export async function run(key: string, signal: AbortSignal, feed: FeedHandle, current: () => string | null) {
+export async function run(key: string, signal: AbortSignal, feed: FeedHandle, current: () => string | null, anonymous?: Read) {
   const owner = current();
   if (!owner || signal.aborted) return;
   const ask = JSON.parse(key) as Ask;
@@ -61,7 +77,7 @@ export async function run(key: string, signal: AbortSignal, feed: FeedHandle, cu
     if (reads.has(name)) throw new Error(`Two parts read ${name}`);
     reads.set(name, read);
   }
-  const read = reads.get(ask.kind);
+  const read = anonymous ?? reads.get(ask.kind);
   if (!read) throw new Error(`Nothing reads ${ask.kind}`);
   function send(result: Result, done: boolean) {
     if (!signal.aborted && owner && current() === owner) publish(feed, result, done, owner, ask.kind);

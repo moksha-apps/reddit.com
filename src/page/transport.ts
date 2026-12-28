@@ -23,8 +23,13 @@ export function readable(address: string): string {
   return path;
 }
 
-async function request(address: string, signal: AbortSignal, accept: string, form?: Record<string, string>): Promise<string> {
+async function request(address: string, signal: AbortSignal, accept: string, form?: Record<string, string>, anonymous = false): Promise<string> {
   const init: RequestInit = { signal, headers: { Accept: accept } };
+  if (anonymous) {
+    init.credentials = "omit";
+    init.redirect = "error";
+    init.cache = "no-store";
+  }
   if (form) {
     init.method = "POST";
     init.headers = { Accept: accept, "Content-Type": "application/x-www-form-urlencoded" };
@@ -58,6 +63,15 @@ async function early(address: string): Promise<string | null> {
 
 export const html = async (address: string, signal: AbortSignal, form?: Record<string, string>): Promise<Document> =>
   new DOMParser().parseFromString((form ? null : await early(address)) ?? await request(address, signal, PARTIAL, form), "text/html");
+
+/** No session, prefetch, form or redirect while a public page lacks an account marker. */
+export async function publicHtml(address: string, signal: AbortSignal): Promise<Document> {
+  const path = readable(address);
+  if (!/^\/svc\/shreddit\/(?:feeds\/(?:popular|news)-feed|community-more-posts\/[a-z]+\/?|partial-feed-post\/t3_[a-z0-9]+|comments\/r\/[a-z0-9_-]+\/t3_[a-z0-9]+(?:\/t1_[a-z0-9]+)?)(?:\?|$)/i.test(path))
+    throw new Error("Expected a public feed or discussion");
+  const body = await request(path, signal, PARTIAL, undefined, true);
+  return new DOMParser().parseFromString(body, "text/html");
+}
 
 export const json = async (address: string, signal: AbortSignal): Promise<any> =>
   JSON.parse(await request(address, signal, "application/json"));

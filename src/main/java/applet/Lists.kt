@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.semantics.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -46,10 +47,16 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         private set
     private var job: Job? = null
     private var lastRequest = ""
+    private var reconnect = false
 
     fun start() { if (!failed && !loaded && job?.isActive != true) load("") }
     fun more() { if (loaded && next.isNotEmpty() && job?.isActive != true && !failed) load(next) }
-    fun retry() { if (job?.isActive != true) { failed = false; load(lastRequest) } }
+    fun retry(onReturn: Boolean = false) {
+        if (job?.isActive == true) return
+        if (!onReturn && reconnect && live.account.phase == Phase.GUEST) live.account.reconnect()
+        failed = false
+        load(lastRequest)
+    }
     suspend fun refresh(): Boolean { job?.cancelAndJoin(); load(""); job?.join(); return !failed }
     fun drop(id: String) { rows.removeAll { it.id == id } }
 
@@ -65,9 +72,12 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                     failed = !answer.good && answer.status != "gate"
                     closed = if (answer.status == "gate") answer.head.optString("text").ifEmpty { "closed" } else null
                     if (failed) {
+                        reconnect = answer.status == "unavailable"
                         autoRetry = answer.code != 429 && answer.code != 403 && answer.code != 401
                         problem = when {
+                            reconnect -> "Reddit didn’t send a readable page. Open Reddit to check for a notice, or reconnect."
                             answer.code == 429 -> "Reddit asked you to slow down. Wait before trying again."
+                            answer.code == 401 && live.account.phase == Phase.GUEST -> "Reddit requires sign-in for this page."
                             answer.code == 401 -> "Your sign-in expired. Sign in again on Reddit."
                             answer.code == 403 -> "Reddit restricted access. Open the original page for details."
                             answer.status == "stale" -> "The page changed. Refresh to load a new copy."
@@ -146,8 +156,11 @@ fun BoxScope.PullRing(pull: Pull, top: Dp) {
 @Composable
 fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp = 0.dp, bottom: Dp = BarHeight, empty: Pair<String, String> = "Nothing here yet" to "", inside: String = "",
          refresh: (suspend () -> Unit)? = null, bones: Boolean = true, viewKey: String? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
-    LaunchedEffect(listing) { listing.start() }
-    LaunchedEffect(listing, app.returns, listing.failed) { if (listing.canRetryOnReturn && listing.tried != app.returns) { listing.tried = app.returns; listing.retry() } }
+    LaunchedEffect(listing) {
+        if (!listing.failed && !listing.loaded) listing.tried = app.returns
+        listing.start()
+    }
+    LaunchedEffect(listing, app.returns, listing.failed) { if (listing.canRetryOnReturn && listing.tried != app.returns) { listing.tried = app.returns; listing.retry(onReturn = true) } }
     if (listing.loaded || listing.failed) SideEffect { app.fresh = false }
     // A short message cannot be scrolled, so bars that slid away over the loading shapes would never come back.
     val short = (listing.loaded || listing.failed) && listing.rows.isEmpty()
@@ -155,7 +168,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     var slow by remember(listing) { mutableStateOf(false) }
     LaunchedEffect(listing, listing.loading) {
         slow = false
-        if (listing.loading) { delay(6_000); slow = true }
+        if (listing.loading) { delay(4_000); slow = true }
     }
     val scope = rememberCoroutineScope()
     val pull = remember(listing) { Pull(scope) { refresh?.invoke(); if (!listing.refresh()) app.tell("Couldn’t refresh. Check the connection.") } }
@@ -185,10 +198,9 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                 // The list stays with the row it shows, so the foot of a full list must not be the one that was waiting.
                 item(if (listing.loaded) "foot" else "wait", "foot") {
                     when {
-                        listing.failed -> if (listing.rows.isEmpty()) Blank("Couldn’t load this", listing.problem, action = "Try again") { listing.retry() }
-                            else Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) { Label(listing.problem, size = 14, color = colors.quiet); Pill("Try again", quiet = true) { listing.retry() } }
+                        listing.failed -> Recovery(app, listing.problem, "Reload feed", { listing.retry() })
                         listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty())
-                        slow -> Blank("Still waiting for Reddit", "You can wait or refresh this list.", action = "Refresh") { pull.run() }
+                        slow -> Recovery(app, "You can wait or view the page on Reddit.", "Refresh", { pull.run() }, waiting = true)
                         !listing.loaded -> if (bones) Bones(now = app.fresh, posts = listing.posts) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
                         shown.isEmpty() && listing.rows.isNotEmpty() -> Blank("No matching posts", "Try another filter or change your hidden words in Settings.",
                             action = if (listing.next.isNotEmpty()) "Load more" else "") { listing.more() }
@@ -201,5 +213,17 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
             }
         }
         PullRing(pull, top)
+    }
+}
+
+@Composable
+private fun Recovery(app: App, detail: String, action: String, retry: () -> Unit, waiting: Boolean = false) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp)) {
+        Label(if (waiting) "Waiting for Reddit" else "Couldn’t load this page",
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite }, 20, colors.strong)
+        Label(detail, Modifier.padding(vertical = 8.dp), 15, colors.quiet)
+        Pill(action, height = 44.dp, action = retry)
+        Pill("Open Reddit", quiet = true) { app.reveal(app.visits.top.address.ifEmpty { "/" }, "Reddit") }
+        Pill("Moksha Settings", quiet = true) { computer.nirvana.moksha.runtime.MokshaSettings.show(app.context) }
     }
 }

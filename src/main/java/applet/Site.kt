@@ -47,6 +47,13 @@ class Reader(private val session: Session, private val account: Account) {
         val ask = JSONObject().put("kind", kind)
         for ((name, value) in fields) ask.put(name, value)
         val guest = account.phase == Phase.GUEST
+        return if (guest) withTimeoutOrNull(8_000) {
+            if (account.connection.first { it != ReaderState.WAITING } == ReaderState.CONNECTED &&
+                account.phase == Phase.GUEST) collect(ask, true, early) else UNAVAILABLE
+        } ?: UNAVAILABLE else collect(ask, false, early)
+    }
+
+    private suspend fun collect(ask: JSONObject, guest: Boolean, early: ((Answer) -> Unit)?): Answer {
         val person = account.self?.id
         var first: Answer? = null
         val rows = ArrayList<Row>()
@@ -73,14 +80,15 @@ class Reader(private val session: Session, private val account: Account) {
             withTimeoutOrNull(35_000) {
                 session.observeObjects(query, Bounds(0, 256)).use { watch ->
                     var told = false
-                    watch.states.map { state ->
+                    watch.states.combine(account.connection) { state, connection ->
+                        if (feed == "guest" && connection != ReaderState.CONNECTED) return@combine Read(UNAVAILABLE, true)
                         when (state) {
                             is FeedState.Rows -> state.items.firstOrNull()?.takeIf { state.items.size.toLong() >= state.total.toLong() }?.let { top ->
                                 val head = top.value
                                 val done = head.optBoolean("done")
                                 // A long answer comes in pieces, and only the last one is marked complete.
-                                if (done && !state.complete) return@map null
-                                if (!done && (early == null || told)) return@map null
+                                if (done && !state.complete) return@combine null
+                                if (!done && (early == null || told)) return@combine null
                                 Read(Answer(head.optString("status"), head, state.items.drop(1).mapNotNull { row(it.value) }, head.optString("next")), done)
                             }
                             is FeedState.Failed, FeedState.Closed -> Read(null, true)
@@ -94,5 +102,8 @@ class Reader(private val session: Session, private val account: Account) {
 
     private class Read(val answer: Answer?, val done: Boolean)
 
-    companion object { val FAILED = Answer("error", JSONObject(), emptyList(), "") }
+    companion object {
+        val FAILED = Answer("error", JSONObject(), emptyList(), "")
+        val UNAVAILABLE = Answer("unavailable", JSONObject(), emptyList(), "")
+    }
 }

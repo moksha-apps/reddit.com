@@ -1,7 +1,7 @@
 import { feed, readBatch, type PageRuntime } from "@moksha/page";
-import { viewer } from "./identity.ts";
+import { sessionPhase, viewer } from "./identity.ts";
 import { quiet } from "./quiet.ts";
-import { run } from "./read.ts";
+import { guest, run } from "./read.ts";
 import { prepare, settle } from "./stage.ts";
 import { ahead } from "./transport.ts";
 
@@ -19,12 +19,7 @@ export const feeds = {
   /** What a screen asked for, read for the signed-in account. */
   list: feed({ shape: "list", keyed: true, max: ROWS_MAX, load: (key, signal, handle) => run(key, signal, handle, () => viewer(document)?.id ?? null) }),
   /** The same without an account. */
-  guest: feed({ shape: "list", keyed: true, max: ROWS_MAX, load: (key, signal, handle) => {
-    // Who is signed in may be asked at any time. The applet compares it with the account it knows.
-    const identity = JSON.parse(key).kind === "me";
-    if (!identity && viewer(document) !== null) throw new Error("No guest proof");
-    return run(key, signal, handle, () => identity ? "identity" : viewer(document) === null ? "guest" : null);
-  } }),
+  guest: feed({ shape: "list", keyed: true, max: ROWS_MAX, load: guest }),
   /** One of Reddit's controls, made ready for one press. */
   stage: feed({ shape: "value", keyed: true, load: prepare }),
   /** The same on the page that opens for a new post or comment. */
@@ -60,7 +55,7 @@ export function start(page: PageRuntime) {
       requested = true;
       if (person) ahead(HOME, () => viewer(page.document)?.id === person.id);
     }
-    const next = person ? "ready" : person === null ? "signin" : "pending";
+    const next = sessionPhase(page.document, person);
     if (next !== phase || created && created !== made) {
       made = created || made;
       page.feed("session").set({ phase: next });
@@ -79,5 +74,6 @@ export function start(page: PageRuntime) {
   const observer = new MutationObserver(() => { batch.schedule(); rest.schedule(); });
   // Reddit's first element already says who is signed in, long before the rest of the page is there.
   observer.observe(page.document, { childList: true, subtree: true, attributes: true, attributeFilter: ["user-logged-in", "logged-in-user-id", "logged-in-username"] });
+  look();
   page.onDocument(() => { look(); rest.schedule(); });
 }

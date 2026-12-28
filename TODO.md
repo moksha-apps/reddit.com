@@ -5,7 +5,9 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 ## 1. Accounts and onboarding
 
 - [ ] Sign in for the first time.
-- [ ] Confirm live guest posts load after Browse without an account. The baseline reached Popular while loading.
+- [x] ✅ Synthetic checks read Popular and community posts without cookies on a public page with no account marker. Missing pages, conflicting account details and access refusals yield no posts.
+- [ ] Confirm live guest posts load through Browse without an account. On the previous phone build, Popular still had no posts after 15 seconds.
+- [ ] Open Browse, Explore interests, Theme and Moksha Settings while the account check is pending. Open Reddit directly, return and confirm the feed recovers without losing the selected sort.
 - [ ] Pick interests and first communities.
 - [ ] Switch between two signed-in profiles and verify that each restores only its own drafts and searches.
 - [ ] Reorder profiles and reopen. Remove a temporary named profile and verify browser data removal across restart.
@@ -49,7 +51,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 - [ ] Look through a gallery.
 - [ ] Watch a video.
 - [ ] Open the viewer’s discussion panel, scroll comments and collapse with Back. Check video position and gallery selection.
-- [ ] ⚠️ External articles can return to the discussion. A simultaneous panel still needs support from the external link view.
+- [ ] Check that a successful outside link returns to the discussion when selected. Cancel a second link and verify the original feed position. Check the browser guidance on GeckoView.
+- [ ] ⚠️ A simultaneous article and discussion panel still requires support from the isolated link view.
 
 ## 4. Explore and search
 
@@ -175,8 +178,9 @@ Use the matching sections of the [product specification](SPEC.md) for scope. Unc
 - [ ] Choose Classic Light and Classic Dark under You, Theme and restart after each change. Check the picker from sign-in and recovery too.
 - [x] ✅ Compare the default Dev APK browser policy with the generated file byte for byte.
 - [x] ✅ Open Moksha Settings during recovery and return with Back. The default Dev upgrade showed Android System WebView selected.
-- [ ] ⚠️ GeckoView was disabled without Moksha Dev. Check switching with a matching installation when available.
-- [ ] ⚠️ After two timeouts the upgrade never reached sign-in. Retest the guest fallback and loaded posts after reconnection.
+- [ ] ⚠️ The previous phone build stalled on both WebView and GeckoView. On each engine, verify that browser errors offer immediate recovery and that a silent startup or guest read offers recovery within eight seconds.
+- [ ] Use TalkBack during a network failure and a website visit. Verify that only the foreground controls can receive focus and that the hidden action page adds no duplicate retry button.
+- [ ] Confirm the first signed-in website visit, receipt recovery, sign-out and expiry still work with the second browser page deferred.
 - [ ] Open You, Settings, then Moksha Settings with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
 - [ ] With test data, start a diagnostic recording. Confirm the timer and Stop control stay visible across navigation, then stop and preview the report.
 - [ ] Delete the test report and reopen the menu. Confirm the report actions disappear.

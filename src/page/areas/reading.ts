@@ -1,9 +1,9 @@
-import type { Area, Ask, Ready, Result, Row, Stage } from "../area.ts";
+import type { Area, Ask, Read, Ready, Result, Row, Stage } from "../area.ts";
 import { bring, choose, confirm, editor, need, undoes, Unready } from "../controls.ts";
 import { attr, deep, has, link, number, pause, time, until, unwrap, wait, words } from "../dom.ts";
 import { following, post, posts } from "../posts.ts";
 import { rich } from "../rich.ts";
-import { html } from "../transport.ts";
+import { html, publicHtml } from "../transport.ts";
 
 /** Some communities show a question or a notice where their posts would be. */
 export function gate(root: Document): string {
@@ -132,6 +132,45 @@ function created(reply: string, under: string): string {
   return "";
 }
 
+function pages(page: typeof publicHtml): Record<string, Read> {
+  return {
+    /** Any page of posts: a feed, a community, a profile or a custom feed. */
+    async posts({ at }, signal): Promise<Result> {
+      const root = await page(String(at), signal);
+      if (signal.aborted) return { rows: [] };
+      const closed = gate(root);
+      const rows = posts(root);
+      if (!rows.length && closed) return { rows, status: "gate", extra: { text: closed } };
+      const next = following(root);
+      // A successful status can still be a notice instead of Popular's first page.
+      if (!rows.length && !next && at?.startsWith("/svc/shreddit/feeds/popular-feed?") &&
+          !new URLSearchParams(at.split("?")[1]).has("after")) return { rows, status: "unavailable" };
+      return { rows, next };
+    },
+
+    async post({ id }, signal): Promise<Result> {
+      const root = await page(`/svc/shreddit/partial-feed-post/${id}?pvc=CommentsPage`, signal);
+      const node = root.querySelector("shreddit-post");
+      const row = node && post(node, true);
+      return { rows: row ? [row] : [] };
+    },
+
+    async thread({ at }, signal, early): Promise<Result> {
+      const root = await page(String(at), signal);
+      if (signal.aborted) return { rows: [] };
+      const tree = root.querySelector("shreddit-comment-tree");
+      const extra = {
+        total: number(attr(root.querySelector("shreddit-comment-tree-stats"), "total-comments") || attr(tree, "totalcomments")),
+        sort: attr(root.querySelector("shreddit-comment-tree-stats"), "sort"),
+        closed: !root.querySelector("comment-composer-host, shreddit-composer, faceplate-textarea-input"),
+      };
+      return { rows: await thread(body(root), signal, rows => early({ rows, extra })), extra };
+    },
+  };
+}
+
+export const publicPages = pages(publicHtml);
+
 export const reading: Area = {
   stages: {
     async votePost(ask, signal) {
@@ -206,34 +245,7 @@ export const reading: Area = {
   },
 
   reads: {
-    /** Any page of posts: a feed, a community, a profile or a custom feed. */
-    async posts({ at }, signal): Promise<Result> {
-      const root = await html(String(at), signal);
-      if (signal.aborted) return { rows: [] };
-      const closed = gate(root);
-      const rows = posts(root);
-      if (!rows.length && closed) return { rows, status: "gate", extra: { text: closed } };
-      return { rows, next: following(root) };
-    },
-
-    async post({ id }, signal): Promise<Result> {
-      const root = await html(`/svc/shreddit/partial-feed-post/${id}?pvc=CommentsPage`, signal);
-      const node = root.querySelector("shreddit-post");
-      const row = node && post(node, true);
-      return { rows: row ? [row] : [] };
-    },
-
-    async thread({ at }, signal, early): Promise<Result> {
-      const root = await html(String(at), signal);
-      if (signal.aborted) return { rows: [] };
-      const tree = root.querySelector("shreddit-comment-tree");
-      const extra = {
-        total: number(attr(root.querySelector("shreddit-comment-tree-stats"), "total-comments") || attr(tree, "totalcomments")),
-        sort: attr(root.querySelector("shreddit-comment-tree-stats"), "sort"),
-        closed: !root.querySelector("comment-composer-host, shreddit-composer, faceplate-textarea-input"),
-      };
-      return { rows: await thread(body(root), signal, rows => early({ rows, extra })), extra };
-    },
+    ...pages(html),
 
     /** The replies behind a "more" row. The website takes them with a form it gave with that row. */
     async more({ at, form }, signal): Promise<Result> {

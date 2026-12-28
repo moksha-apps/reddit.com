@@ -47,7 +47,13 @@ class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: (
 
 /** What the applet holds while one session is open. */
 @Stable
-class Live(app: App, val session: Session, val scope: CoroutineScope) {
+class Live(app: App, val session: Session, val scope: CoroutineScope, mountAction: suspend () -> Unit) {
+    // Mounting starts a second home page. Guest startup needs only the main one.
+    val actionPage = scope.async(start = CoroutineStart.LAZY) {
+        try { mountAction(); true }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { false }
+    }
     val account: Account = Account(session, scope, { app.closeWebsite() }) { app.forget() }
     val reader = Reader(session, account)
     val journal = Journal(session)
@@ -56,19 +62,21 @@ class Live(app: App, val session: Session, val scope: CoroutineScope) {
     val mine = Mine(this)
     val alerts = Alerts(app, this)
     val inbox = Unread(this)
-    val desk = Desk(session, account, scope)
+    val desk = Desk(session, account, scope, actionPage)
     val data = LocalData(app.profiles.local(), account)
     val recents = Recents(this, app.profiles.handle == null)
     val drafts get() = data
 }
 
 /** The page that opens at real addresses: for a comment, a new post, and Reddit itself. One use at a time. */
-class Desk(private val session: Session, private val account: Account, private val scope: CoroutineScope) {
+class Desk(private val session: Session, private val account: Account, private val scope: CoroutineScope,
+           private val actionPage: Deferred<Boolean>) {
     /** The address the page was last sent to and stands ready at. */
     private var at = ""
 
     /** Opens [path] and proves there that it is still the same person. */
     suspend fun open(path: String, again: Boolean = false): Boolean {
+        if (!actionPage.await()) return false
         if (path == at && !again && proven()) return true
         at = ""
         return try {
@@ -123,16 +131,17 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         private set
     lateinit var palette: Palette
 
-    fun begin(session: Session): Live {
-        val live = Live(this, session, scope)
+    fun begin(session: Session, mountAction: suspend () -> Unit): Live {
+        val live = Live(this, session, scope, mountAction)
         this.live = live
-        live.account.start()
         if (profiles.wasUnconfirmed()) tell("The previous sign-in may need to be renewed.")
         scope.launch {
             snapshotFlow { live.account.phase to live.account.ownerScope }.collect { (phase, _) ->
                 if (this@App.live !== live) return@collect
                 bars.show()
                 if (phase == Phase.READY) {
+                    // Signed-in recovery includes receipts from the second page.
+                    live.actionPage.start()
                     live.actions.recover()
                     live.mine.start()
                     live.inbox.look()
@@ -213,22 +222,39 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         else if (phase != null && phase != Phase.STARTING) ask("Sign in to $word", "You sign in on Reddit’s own website.", "Sign in") { signIn() }
     }
 
-    /** Opens Reddit itself for what the applet does not draw. */
-    fun reveal(path: String, title: String) {
+    /** Keep the main reader in place for every visit except sign-in. */
+    fun reveal(path: String, title: String) = visitSite(ACTION, path, title)
+
+    fun signIn() = visitSite(MAIN, "/login/", "Sign in to Reddit")
+
+    private fun visitSite(page: String, path: String, title: String) {
         val live = live ?: return
+        if (opening || away) return
         sheet = null
         playback.stop()
-        if (opening) return
         opening = true
         scope.launch {
             try {
-                live.desk.left()
-                val shown = try {
-                    live.session.loadPath(ACTION, path.removePrefix(Site.ORIGIN).ifEmpty { "/" }) &&
-                        live.session.showWebsite(ACTION, WebsiteSheet(title, color = palette.page.argb(), accent = palette.accent.argb()))
-                } catch (_: ClientFailure) { false }
-                if (!shown) tell("Couldn’t open Reddit")
-            } finally { opening = false }
+                val route = path.removePrefix(Site.ORIGIN).ifEmpty { "/" }
+                val shown = withTimeoutOrNull(10_000) {
+                    // A newly mounted action page is already loading the homepage.
+                    val firstHome = page == ACTION && route == "/" && !live.actionPage.isCompleted
+                    if (page == ACTION) {
+                        live.desk.left()
+                        if (!live.actionPage.await()) return@withTimeoutOrNull false
+                    }
+                    (firstHome || live.session.loadPath(page, route)) && live.session.showWebsite(page,
+                        WebsiteSheet(title, color = palette.page.argb(), accent = palette.accent.argb()))
+                }
+                if (shown != true) visitFailed()
+            } catch (_: ClientFailure) { visitFailed() }
+            finally { opening = false }
+        }
+    }
+
+    private fun visitFailed() {
+        tell("Couldn’t open Reddit. Check your connection or browser.", "Settings") {
+            computer.nirvana.moksha.runtime.MokshaSettings.show(context)
         }
     }
 
@@ -238,23 +264,12 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         live.account.returned()
         when (live.account.phase) {
             Phase.READY -> scope.launch { if (live.account.prove()) { live.mine.stale(); live.inbox.look() } }
-            Phase.STUCK -> live.account.retry()
-            Phase.GUEST -> scope.launch {
-                val now = live.reader.read("me").rows.firstOrNull()?.id
-                if (now != null && now != "nobody") runCatching { live.session.loadPath(MAIN, "/") }
+            Phase.GUEST -> {
+                // Reopen the reading document after sign-in, a site notice or a network failure.
+                live.account.reconnect()
+                returns++
             }
-            else -> Unit
-        }
-    }
-
-    /** Signing in happens on Reddit, in the page that everything is read from. */
-    fun signIn() {
-        val session = live?.session ?: return
-        scope.launch {
-            val shown = runCatching {
-                session.loadPath(MAIN, "/login/") && session.showWebsite(MAIN, WebsiteSheet("Sign in to Reddit", color = palette.page.argb(), accent = palette.accent.argb()))
-            }.getOrDefault(false)
-            if (!shown) tell("Couldn’t open Reddit. Try again.")
+            else -> live.account.reconnect()
         }
     }
 

@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { writing } from "../src/page/areas/writing.ts";
-import { viewer, account } from "../src/page/identity.ts";
+import { viewer, account, sessionPhase } from "../src/page/identity.ts";
 import { story } from "../src/page/posts.ts";
-import { run } from "../src/page/read.ts";
+import { guest, run } from "../src/page/read.ts";
 import { areas } from "../src/page/areas/index.ts";
 import { ahead, html, Refused } from "../src/page/transport.ts";
 
@@ -47,6 +47,100 @@ test("identity distinguishes a missing page, redrawing account and confirmed sig
   assert.equal(account(page({ "user-logged-in": "true" })), null);
   assert.equal(account(page({ "user-logged-in": "false" })), false);
   assert.equal(account(page({ "user-logged-in": "true", "logged-in-user-id": "first" })), "first");
+});
+
+test("startup distinguishes a slow document from a mounted public shell and a site notice", () => {
+  const doc = { readyState: "loading", querySelector: () => null };
+  assert.equal(sessionPhase(doc), "pending");
+  doc.querySelector = () => ({ getAttribute: () => null });
+  assert.equal(sessionPhase(doc), "public");
+  assert.equal(account(doc), null);
+  doc.readyState = "interactive";
+  doc.querySelector = () => null;
+  assert.equal(sessionPhase(doc), "unavailable");
+});
+
+function guestFixture(t) {
+  const origin = "https://www.reddit.com";
+  let attrs = {};
+  const shell = { getAttribute: name => attrs[name] ?? null, querySelector: () => null };
+  const post = {
+    localName: "shreddit-post", getAttribute: name => name === "id" ? "t3_public" : null,
+    hasAttribute: () => false, querySelector: () => null, querySelectorAll: () => [],
+  };
+  globalThis.location = { origin };
+  globalThis.document = { querySelector: name => name === "shreddit-app" && attrs ? shell : null };
+  globalThis.DOMParser = class {
+    parseFromString(text) {
+      return { querySelector: () => null, querySelectorAll: name => name.startsWith("shreddit-post") && text === "posts" ? [post] : [] };
+    }
+  };
+  t.after(() => { delete globalThis.document; delete globalThis.location; delete globalThis.DOMParser; });
+  const requests = [];
+  const page = { status: 200, body: "posts" };
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    requests.push({ path, options });
+    return { ok: page.status === 200, status: page.status, url: origin + path, text: async () => page.body };
+  });
+  const load = async (at = "/svc/shreddit/feeds/popular-feed?sort=BEST", kind = "posts") => {
+    const replies = [];
+    await guest(JSON.stringify({ kind, at }), new AbortController().signal, {
+      publish(entries, { complete }) {
+        assert.ok(complete);
+        replies.push(entries.map(row => row.value));
+      },
+    });
+    return replies;
+  };
+  return { load, requests, change: next => { attrs = next; }, page };
+}
+
+test("a public Reddit shell loads Popular and communities without account cookies", async t => {
+  const { load, requests, change } = guestFixture(t);
+  for (const at of [undefined, "/svc/shreddit/community-more-posts/HOT/?name=test"]) {
+    const [[head, item]] = await load(at);
+    assert.equal(head.status, "ok");
+    assert.equal(item.id, "t3_public");
+    const { options } = requests.at(-1);
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.redirect, "error");
+  }
+  const pending = load();
+  change({ "user-logged-in": "false" });
+  assert.equal((await pending)[0][0].status, "ok");
+  const delayed = load();
+  change({ "user-logged-in": "true", "logged-in-user-id": "another" });
+  assert.deepEqual(await delayed, []);
+});
+
+test("missing, ambiguous and private pages finish guest requests without fetching", async t => {
+  const { load, requests, change } = guestFixture(t);
+  for (const attrs of [null, { "logged-in-user-id": "previous" }, { "user-logged-in": "true" },
+    { "user-logged-in": "true", "logged-in-user-id": "another" }]) {
+    change(attrs);
+    const [[head]] = await load();
+    assert.equal(head.status, "unavailable");
+    assert.equal(head.done, true);
+  }
+  change({});
+  assert.equal((await load("/message/sent.json", "messages"))[0][0].status, "unavailable");
+  for (const at of ["/message/sent.json", "/svc/shreddit/feeds/interest-home-feed?feed=for-you",
+    "https://example.com/svc/shreddit/feeds/popular-feed?sort=BEST"]) {
+    assert.equal((await load(at))[0][0].status, "error");
+  }
+  assert.equal(requests.length, 0);
+});
+
+test("an unrecognized Popular page and a refusal never become empty listings", async t => {
+  const { load, requests, page } = guestFixture(t);
+  page.body = "notice";
+  assert.equal((await load())[0][0].status, "unavailable");
+  page.status = 403;
+  const [[head]] = await load();
+  assert.equal(head.status, "error");
+  assert.equal(head.code, 403);
+  assert.equal(requests.length, 2);
 });
 
 test("split Unicode rows retain order and the real continuation", async () => {
