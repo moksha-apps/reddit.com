@@ -211,7 +211,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             }
         }
         val scope = rememberCoroutineScope()
-        val pull = rememberPull { load(live, true).join() }
+        val pull = rememberPull(app) { load(live, true).join() }
         val reels = remember { Reels() }
         reels.Watch(app, state)
         val top = topInset()

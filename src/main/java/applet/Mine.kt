@@ -117,7 +117,7 @@ class MineScreen : Screen {
     override fun Draw(app: App, live: Live) {
         val mine = live.mine
         LaunchedEffect(Unit) { mine.start() }
-        val pull = rememberPull { if (!mine.refresh()) app.tell("Couldn’t refresh. Check the connection.") }
+        val pull = rememberPull(app) { if (!mine.refresh()) app.tell("Couldn’t refresh. Check the connection.") }
         val found = mine.communities.filter { it.name.contains(filter.trim(), true) }
         Column(Modifier.fillMaxSize().imePadding()) {
             TopBar(app, "Your communities")

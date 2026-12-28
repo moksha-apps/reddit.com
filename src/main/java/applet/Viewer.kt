@@ -119,7 +119,8 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
 
     /** Dragging a picture away closes the viewer from where the finger left it. */
     private suspend fun drop(app: App, drag: Animatable<Float, *>, far: Float, speed: Float) {
-        if (abs(drag.value) > far || abs(speed) > 2400f && speed * drag.value > 0f) app.leave() else drag.animateTo(0f, Motion.settle(), speed)
+        if (app.unproven) drag.snapTo(0f)
+        else if (abs(drag.value) > far || abs(speed) > 2400f && speed * drag.value > 0f) app.leave() else drag.animateTo(0f, Motion.settle(), speed)
     }
 
     @Composable
@@ -132,7 +133,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         val pager = rememberPagerState(first.coerceIn(0, items.lastIndex)) { items.size }
         LaunchedEffect(pager.currentPage) { moved = pager.currentPage - first }
         Box(Modifier.fillMaxSize().draggable(rememberDraggableState { by -> scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(drag.value + by) } }, Orientation.Vertical,
-            onDragStopped = { drop(app, drag, far, it) })) {
+            enabled = !app.unproven, onDragStopped = { drop(app, drag, far, it) })) {
             HorizontalPager(pager, Modifier.fillMaxSize().flies(app.visits, items[pager.currentPage].ratio) { drag.value }, pageSpacing = 16.dp, key = { it }) { Zoomed(app, items[it], it) }
             Chrome(Modifier.align(Alignment.TopCenter), shown) {
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Night.copy(alpha = .75f), Night.copy(alpha = 0f)))).statusBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -289,7 +290,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
             if (pager.currentPage == 0 && pager.currentPageOffsetFraction <= 0f && (drag.value > 0f || by > 0f || queue.size == 1)) scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(if (queue.size == 1) drag.value + by else (drag.value + by).coerceAtLeast(0f)) }
             else pager.dispatchRawDelta(-by)
         }
-        Box(Modifier.fillMaxSize().draggable(pull, Orientation.Vertical, onDragStopped = { speed ->
+        Box(Modifier.fillMaxSize().draggable(pull, Orientation.Vertical, enabled = !app.unproven, onDragStopped = { speed ->
             if (drag.value != 0f) drop(app, drag, far, speed)
             else {
                 val offset = pager.currentPage + pager.currentPageOffsetFraction

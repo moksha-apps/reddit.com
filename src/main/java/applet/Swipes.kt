@@ -55,9 +55,9 @@ fun Swipes(app: App, act: (Swipe) -> Unit, content: @Composable () -> Unit) {
             val far = abs(next) > end
             if (far != armed) { armed = far; if (far) touch.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
             scope.launch { shift.snapTo(next.coerceIn(-end * 1.8f, end * 1.8f)) }
-        }, Orientation.Horizontal, onDragStopped = { speed ->
+        }, Orientation.Horizontal, enabled = !app.unproven, onDragStopped = { speed ->
             val at = shift.value
-            if (abs(at) > end) act(side(at))
+            if (abs(at) > end && !app.unproven) act(side(at))
             armed = false
             launch { shift.animateTo(0f, Motion.settle(), speed.coerceIn(-2000f, 2000f)) }
         })) { content() }

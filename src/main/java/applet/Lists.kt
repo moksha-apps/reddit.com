@@ -164,27 +164,27 @@ class Listing(private val live: Live, private val kind: String, private val at: 
 
 /** Pull down at the top of a list to run [refresh]. */
 @Stable
-class Pull(private val scope: CoroutineScope, private val threshold: Float, private val touch: HapticFeedback, private val refresh: suspend () -> Unit) : NestedScrollConnection {
+class Pull(private val scope: CoroutineScope, private val threshold: Float, private val touch: HapticFeedback, private val held: () -> Boolean, private val refresh: suspend () -> Unit) : NestedScrollConnection {
     var offset by mutableFloatStateOf(0f)
         private set
     private var running = false
     private var motion: Job? = null
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (running || offset <= 0f || available.y >= 0f) return Offset.Zero
+        if (running || held() || offset <= 0f || available.y >= 0f) return Offset.Zero
         val used = maxOf(available.y, -offset)
         move(used)
         return Offset(0f, used)
     }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (running || available.y <= 0f || source != NestedScrollSource.UserInput) return Offset.Zero
+        if (running || held() || available.y <= 0f || source != NestedScrollSource.UserInput) return Offset.Zero
         move(available.y * .45f)
         return Offset(0f, available.y)
     }
 
     override suspend fun onPreFling(available: Velocity): Velocity {
-        if (running || offset <= 0f) return Velocity.Zero
+        if (running || held() || offset <= 0f) return Velocity.Zero
         if (offset > threshold) run() else glide(0f)
         return available
     }
@@ -196,6 +196,9 @@ class Pull(private val scope: CoroutineScope, private val threshold: Float, priv
             try { glide(threshold); refresh() } finally { running = false; glide(0f) }
         }
     }
+
+    /** Lets go of a pull that did not start anything yet. */
+    fun drop() { if (!running) { motion?.cancel(); offset = 0f } }
 
     private fun move(by: Float) {
         motion?.cancel()
@@ -210,11 +213,13 @@ class Pull(private val scope: CoroutineScope, private val threshold: Float, priv
 }
 
 @Composable
-fun rememberPull(key: Any? = Unit, refresh: suspend () -> Unit): Pull {
+fun rememberPull(app: App, key: Any? = Unit, refresh: suspend () -> Unit): Pull {
     val scope = rememberCoroutineScope()
     val far = with(LocalDensity.current) { 56.dp.toPx() }
     val touch = LocalHapticFeedback.current
-    return remember(key) { Pull(scope, far, touch, refresh) }
+    val pull = remember(key) { Pull(scope, far, touch, { app.unproven }, refresh) }
+    LaunchedEffect(pull, app.unproven) { if (app.unproven) pull.drop() }
+    return pull
 }
 
 @Composable
@@ -250,7 +255,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
         slow = false
         if (listing.loading) { delay(4_000); slow = true }
     }
-    val pull = rememberPull(listing) {
+    val pull = rememberPull(app, listing) {
         if (listing.guestPage?.current(app, live) == false) return@rememberPull
         refresh?.invoke()
         if (!listing.refresh() && !listing.refused && !listing.old) app.tell("Couldn’t refresh. Check the connection.")

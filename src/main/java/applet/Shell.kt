@@ -92,6 +92,7 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
             SheetHost(app)
             AskHost(app)
         }
+        LaunchedEffect(app.unproven) { if (app.unproven) app.settle() }
         if (app.opening) Box(Modifier.fillMaxSize().background(colors.page.copy(alpha = .7f)).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
         if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.page).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
     }

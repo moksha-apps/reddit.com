@@ -224,9 +224,12 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     /** Shows what Back would leave behind while the finger still moves. */
     fun peek(progress: Float) {
-        if (question != null) return
+        if (question != null || unproven) return
         if (sheet != null || drawer) scope.launch { lean.snapTo(progress) } else if (!visits.top.steady) visits.peek(progress)
     }
+
+    /** The page is covered until Reddit says who is signed in. What a finger had half done then is let go, and nothing new starts. */
+    val unproven get() = live?.account?.covered == true
 
     /** The finger went back, or Back did something else than leave the page. */
     fun settle() { scope.launch { lean.animateTo(0f, Motion.settle()) }; visits.settle() }
