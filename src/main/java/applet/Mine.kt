@@ -104,7 +104,7 @@ class Recents(private val live: Live, private val main: Boolean) {
     }
 }
 
-/** All communities the reader has joined, with the starred ones first. */
+/** All communities the reader has joined. */
 class MineScreen : Screen {
     override val key = "mine"
     override val address = "/best/communities/1/"
@@ -117,27 +117,14 @@ class MineScreen : Screen {
         LaunchedEffect(Unit) { mine.start() }
         val pull = rememberPull { if (!mine.refresh()) app.tell("Couldn’t refresh. Check the connection.") }
         val found = mine.communities.filter { it.name.contains(filter.trim(), true) }
-        val (starred, others) = found.partition { live.marks.community(it.name).favorite }
         Column(Modifier.fillMaxSize().imePadding()) {
-            TopBar(app, "Your communities") {
-                Tap(Icons.Plus, "Create a community on Reddit") {
-                    app.reveal(Site.CREATE_COMMUNITY, "Create a community")
-                }
-            }
-            Box(Modifier.background(colors.card).padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) { Field(filter, { filter = it }, "Find a community", one = true, glyph = Icons.Search, capitals = false) }
+            TopBar(app, "Your communities")
+            Box(Modifier.background(colors.card).padding(horizontal = 16.dp, vertical = 8.dp)) { Field(filter, { filter = it }, "Filter", one = true, glyph = Icons.Search, capitals = false) }
             Divider()
             Box(Modifier.weight(1f).nestedScroll(pull)) {
                 LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(bottom = BarHeight + 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), horizontalAlignment = Alignment.CenterHorizontally) {
                     @Composable fun wide(content: @Composable () -> Unit) = Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { content() }
-                    if (starred.isNotEmpty()) item("head:star") { wide { Head("Favorites") } }
-                    items(starred, { it.id }) { wide { CommunityRow(app, live, it, star = true) } }
-                    if (mine.loaded && filter.isBlank()) {
-                        item("head:custom") { wide { Head("Custom feeds") } }
-                        items(mine.custom, { it.id }) { wide { RowView(app, live, it) } }
-                        item("make") { wide { Box(Modifier.background(colors.card)) { SheetRow("New custom feed", Icons.Plus) { app.open(FolderScreen()) } } } }
-                    }
-                    if (others.isNotEmpty()) item("head:all") { wide { Head("Communities") } }
-                    items(others, { it.id }) { wide { CommunityRow(app, live, it, star = true) } }
+                    items(found, { it.id }) { wide { CommunityRow(app, live, it) } }
                     item("foot") {
                         when {
                             mine.failed && !mine.loaded -> Failure("Your communities didn’t load", "Check the connection, then try again.") { mine.stale() }

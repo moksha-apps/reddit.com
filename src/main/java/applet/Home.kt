@@ -108,12 +108,7 @@ class HomeScreen : Screen {
         Row(Modifier.fillMaxWidth().background(colors.card).ruled().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
             if (feed == Feed.POPULAR && guest) Chip("Sort and region on Reddit", glyph = Icons.Globe) { app.reveal(address, "Popular on Reddit") }
             else if (feed == Feed.POPULAR) {
-                Chip(sort.label, glyph = Icons.Sort, more = true) {
-                    app.show { SheetTitle("Sort by"); for (one in Sort.entries) SheetChoice(one.label, one == sort) { sort = one; app.hide() } }
-                }
-                if (sort == Sort.TOP) Chip(span.label, glyph = Icons.Clock, more = true) {
-                    app.show { SheetTitle("Top posts from"); for (one in Span.entries) SheetChoice(one.label, one == span) { span = one; app.hide() } }
-                }
+                SortChip(app, sort, span) { to, time -> sort = to; span = time }
                 Chip("Region on Reddit", glyph = Icons.Globe) { app.reveal(address, "Popular on Reddit") }
             }
             ViewChip(app, live, viewKey)
@@ -130,6 +125,29 @@ class HomeScreen : Screen {
 suspend fun LazyListState.toTop() {
     if (firstVisibleItemIndex > 6) scrollToItem(6)
     animateScrollToItem(0)
+}
+
+/** The order of a feed. Top asks for a range of time next. */
+@Composable
+fun SortChip(app: App, sort: Sort, span: Span, orders: List<Sort> = Sort.entries, pick: (Sort, Span) -> Unit) =
+    Chip(if (sort == Sort.TOP) "Top · ${span.label}" else sort.label, glyph = Icons.Sort, more = true) {
+        app.show {
+            SheetTitle("Sort by")
+            for (one in orders) SheetChoice(one.label, one == sort, detail = if (one == Sort.TOP) "Then choose a time range" else "") {
+                if (one != Sort.TOP) { app.hide(); pick(one, span) }
+                else app.show {
+                    SheetTitle("Top posts from")
+                    for (time in Span.entries) SheetChoice(time.label, sort == Sort.TOP && time == span) { app.hide(); pick(Sort.TOP, time) }
+                }
+            }
+        }
+    }
+
+/** Keeps the top of a page where it is when another list takes its place under [fixed] rows that both share. */
+fun LazyListState.follow(before: LazyListState, fixed: Int) {
+    if (before === this) return
+    if (before.firstVisibleItemIndex < fixed) requestScrollToItem(before.firstVisibleItemIndex, before.firstVisibleItemScrollOffset)
+    else if (firstVisibleItemIndex < fixed) requestScrollToItem(fixed)
 }
 
 val LocalView = staticCompositionLocalOf<Density?> { null }

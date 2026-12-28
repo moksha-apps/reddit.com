@@ -13,6 +13,13 @@ const name = (value: unknown) => encodeURIComponent(String(value));
 const closed = (error: unknown): Result | null => error instanceof Refused && (error.status === 403 || error.status === 404)
   ? { rows: [], status: "gate", extra: { code: error.status, reason: error.reason } } : null;
 
+/** What a moderator looks after, in words. Reddit names the parts for its own settings pages. */
+const DUTIES: Record<string, string> = { all: "Everything", posts: "Posts", flair: "Flair", wiki: "Wiki", mail: "Messages", access: "Members", config: "Settings", chat_config: "Chat", chat_operator: "Chat", community_chat: "Chat" };
+const duties = (parts: unknown): string => {
+  const known = Array.isArray(parts) ? [...new Set(parts.map(part => DUTIES[String(part)]).filter(Boolean))] as string[] : [];
+  return known.includes("Everything") ? "Everything" : known.map((part, index) => index ? part.toLowerCase() : part).join(", ");
+};
+
 /** The buttons at the top of a community, which also hold its menus. */
 const header = (ask: Ask, signal: AbortSignal) => bring(`/r/${name(ask.name)}/`, signal,
   ...["SubredditFeedPage", "SubredditHeader_", "CommunityJoinActions", "CustomFeedAddModal"].map(part => `faceplate-loader[name^="${part}"]`), "shreddit-subreddit-header-buttons");
@@ -108,7 +115,7 @@ export const communities: Area = {
         const { data } = await json(`/r/${name(which)}/about.json`, signal);
         if (!data?.display_name) return { rows: [], status: "gate", extra: { code: 404 } };
         return { rows: [{
-          k: "about", id: data.name, name: data.display_name, title: plain(data.title), text: plain(data.public_description), members: data.subscribers ?? 0, at: (data.created_utc ?? 0) * 1000,
+          k: "about", id: data.name, name: data.display_name, title: plain(data.title), text: plain(data.public_description), members: data.subscribers ?? 0, here: data.accounts_active ?? data.active_user_count ?? 0, at: (data.created_utc ?? 0) * 1000,
           icon: link(plain(data.community_icon) || plain(data.icon_img)), banner: link(plain(data.banner_background_image) || plain(data.mobile_banner_image) || plain(data.banner_img)), color: data.primary_color || data.key_color || "",
           type: data.subreddit_type, nsfw: !!data.over18, quarantine: !!data.quarantine, joined: !!data.user_is_subscriber, favorite: !!data.user_has_favorited, muted: !!data.user_is_muted,
           level: String(data.notification_level ?? "").toUpperCase(), banned: !!data.user_is_banned, moderator: !!data.user_is_moderator, closed: !!data.restrict_posting && data.subreddit_type === "restricted" && !data.user_is_contributor,
@@ -127,7 +134,7 @@ export const communities: Area = {
       const text = page(about?.data?.description_html);
       if (text.length) rows.push({ k: "text", id: "text", body: text });
       (rules?.rules ?? []).forEach((rule: any, index: number) => rows.push({ k: "rule", id: `rule:${index}`, title: plain(rule.short_name), body: page(rule.description_html), kind: rule.kind }));
-      for (const one of team?.data?.children ?? []) rows.push({ k: "person", id: `u/${one.name}`, name: one.name, icon: "", karma: 0 });
+      for (const one of team?.data?.children ?? []) rows.push({ k: "person", id: `u/${one.name}`, name: one.name, icon: "", karma: 0, role: duties(one.mod_permissions) });
       return { rows };
     },
 
@@ -147,6 +154,27 @@ export const communities: Area = {
         }
         const title = attr(root.querySelector("shreddit-title"), "title").replace(/^r\/\S+ Wiki:\s*/, "");
         return { rows: parts.map(({ box }, index) => ({ k: "text", id: `part:${index}`, body: rich(box).body })).filter(row => row.body.length), extra: { title } };
+      } catch (error) { const answer = closed(error); if (answer) return answer; throw error; }
+    },
+
+    /** The pages of a community's wiki: the first one, and those it links to. */
+    async wikiPages({ name: which }, signal): Promise<Result> {
+      const start = `/r/${name(which)}/wiki/`;
+      try {
+        const root = await html(`${start}index/`, signal);
+        const text = root.querySelector(".md.wiki") ?? root.querySelector("main .md, main .wiki-content");
+        if (!text) return { rows: [] };
+        const rows: Row[] = [{ k: "leaf", id: "leaf:index", name: "Start here", page: "index" }];
+        const seen = new Set(["index"]);
+        for (const one of text.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+          const at = new URL(attr(one, "href"), location.origin).pathname;
+          if (!at.toLowerCase().startsWith(start.toLowerCase())) continue;
+          const page = at.slice(start.length).replace(/\/$/, "");
+          if (!/^[\w/-]+$/.test(page) || /^(pages|revisions|settings|edit|discussions)(\/|$)/.test(page) || seen.has(page.toLowerCase()) || !words(one)) continue;
+          seen.add(page.toLowerCase());
+          rows.push({ k: "leaf", id: `leaf:${page.toLowerCase()}`, name: words(one).slice(0, 120), page });
+        }
+        return { rows };
       } catch (error) { const answer = closed(error); if (answer) return answer; throw error; }
     },
 

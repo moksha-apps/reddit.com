@@ -46,7 +46,6 @@ fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
         is Notice -> NoticeRow(app, row)
         is Message -> MessageRow(app, row)
         is Body -> Box(Modifier.fillMaxWidth().background(colors.card).padding(16.dp)) { Prose(row.body, open = app::follow, show = { app.show(it) }) }
-        is Rule -> RuleRow(app, row)
         is Trophy -> Line(row.name, row.text, row.icon, Icons.Star, null)
         else -> Unit
     }
@@ -148,7 +147,7 @@ fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false, se
     val tie = live.marks.community(row.name)
     ListRow({ seen(); app.open(CommunityScreen(row.name)) }, lead = { Avatar(row.icon, 36.dp, name = row.name, square = true) }, trail = {
         if (star) Tap(if (tie.favorite) Icons.StarFill else Icons.Star, if (tie.favorite) "Remove from favorites" else "Add to favorites", Modifier.pops(tie.favorite), if (tie.favorite) colors.accent else colors.quiet, 22.dp) { live.marks.favorite(row.name, row.id) }
-        else JoinButton(tie.joined, Modifier.padding(end = 8.dp)) { live.marks.join(row.name, row.id) }
+        else JoinButton(tie.joined, Modifier.padding(end = 8.dp)) { app.joinOrLeave(live, row.name, row.id) }
     }) {
         Label("r/${row.name}", size = 15, weight = FontWeight.Bold, lines = 1)
         if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), Modifier.padding(top = 1.dp), 13, colors.quiet, lines = 1)
@@ -159,7 +158,8 @@ fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false, se
 @Composable
 private fun PersonRow(app: App, row: Person) = ListRow({ app.open(ProfileScreen(row.name)) }, lead = { Avatar(row.icon, 40.dp, name = row.name) }, trail = { Icon(Icons.Right, colors.quiet, Modifier.padding(end = 8.dp), 17.dp) }) {
     Label("u/${row.name}", size = 15, weight = FontWeight.Bold, lines = 1)
-    if (row.karma > 0) Label("${short(row.karma)} karma", Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 1)
+    val words = row.role.ifEmpty { if (row.karma > 0) "${short(row.karma)} karma" else "" }
+    if (words.isNotEmpty()) Label(words, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 1)
 }
 
 @Composable
@@ -185,17 +185,5 @@ private fun MessageRow(app: App, row: Message) {
         if (open || row.path.isEmpty() && row.body.size < 3) Prose(row.body, size = 15, open = app::follow) else Label(glance(row.body), size = 15, lines = 3, height = 21f)
         // Only a message can be answered with one. A reply to a comment belongs in its thread.
         if (row.path.isEmpty() && whom.isNotEmpty() && !sent) Pill("Reply", Modifier.padding(top = 8.dp), quiet = true) { app.open(MessageScreen(whom, if (row.title.startsWith("re:", true)) row.title else "re: ${row.title}")) }
-    }
-}
-
-@Composable
-private fun RuleRow(app: App, row: Rule) {
-    var open by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().background(colors.card).ruled().animateContentSize(Motion.grow()).clickable(enabled = row.body.isNotEmpty(), role = Role.Button) { open = !open }.semantics { if (row.body.isNotEmpty()) stateDescription = if (open) "Expanded" else "Collapsed" }) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label("${row.id.substringAfter(':').toIntOrNull()?.plus(1) ?: ""}. ${row.title}", Modifier.weight(1f), 15, weight = FontWeight.Bold)
-            if (row.body.isNotEmpty()) Icon(if (open) Icons.Up else Icons.Down, colors.quiet, size = 16.dp)
-        }
-        if (open) Prose(row.body, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), 15, open = app::follow)
     }
 }

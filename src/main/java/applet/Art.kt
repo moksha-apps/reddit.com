@@ -42,7 +42,7 @@ enum class Art(val ink: List<Color>) {
 
 /** Draws [art] on a square of two hundred units. */
 @Composable
-fun Artwork(art: Art, modifier: Modifier = Modifier) = Spacer(modifier.size(120.dp).clip(colors.box).drawWithCache {
+fun Artwork(art: Art, modifier: Modifier = Modifier, wide: Boolean = false) = Spacer((if (wide) modifier else modifier.size(120.dp).clip(colors.box)).drawWithCache {
     val sky = Brush.verticalGradient(art.ink.take(2))
     onDrawBehind {
         drawRect(sky)

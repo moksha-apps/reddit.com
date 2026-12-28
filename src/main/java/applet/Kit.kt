@@ -333,6 +333,29 @@ fun Field(value: String, change: (String) -> Unit, hint: String, modifier: Modif
     }
 }
 
+/** The name of a field, above it, with how much is written at the end. */
+@Composable
+fun Entry(name: String, count: String = "", modifier: Modifier = Modifier, field: @Composable () -> Unit) = Column(modifier) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+        Label(name, Modifier.weight(1f), 13, colors.text, FontWeight.Bold)
+        if (count.isNotEmpty()) Label(count, size = 12, color = colors.quiet, mono = true)
+    }
+    field()
+}
+
+/** A line that leads to a page, with what is set there now or how many things it holds. */
+@Composable
+fun Way(name: String, value: String = "", detail: String = "", glyph: Glyph? = null, open: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).ruled().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        glyph?.let { Icon(it, colors.accent, Modifier.padding(end = 14.dp), 21.dp) }
+        Column(Modifier.weight(1f)) {
+            Label(name, size = 15, weight = FontWeight.Medium)
+            if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 3)
+        }
+        if (value.isNotEmpty()) Label(value, Modifier.padding(start = 12.dp).widthIn(max = 150.dp), 13, colors.quiet, lines = 1)
+        Icon(Icons.Right, colors.quiet, Modifier.padding(start = 6.dp), 17.dp)
+    }
+
 /** A line with a switch. */
 @Composable
 fun Toggle(title: String, detail: String = "", on: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {

@@ -64,7 +64,7 @@ private fun Side(app: App, live: Live) {
             item("make") { SheetRow("Create a community", Icons.Plus, detail = "Opens on Reddit") { go { app.reveal(Site.CREATE_COMMUNITY, "Create a community") } } }
             if (starred.isNotEmpty()) item("head:star") { Eyebrow("Favourites") }
             items(starred, { "star:${it.id}" }) { Place(app, live, it, Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.fade())) }
-            item("head:custom") { Eyebrow("Custom feeds", link = if (mine.custom.isEmpty()) "New" else "Manage") { go { if (mine.custom.isEmpty()) app.open(FolderScreen()) else app.open(MineScreen()) } } }
+            item("head:custom") { Eyebrow("Custom feeds", link = if (mine.custom.isEmpty()) "New" else "Manage") { go { if (mine.custom.isEmpty()) app.open(FolderScreen()) else app.open(FeedsScreen()) } } }
             items(mine.custom, { "feed:${it.path}" }) { one -> SheetRow(one.name, Icons.Folder) { go { app.open(CustomScreen(one.path, one.name)) } } }
             item("head:joined") { Eyebrow("Joined") }
             items(mine.communities, { "joined:${it.id}" }) { Place(app, live, it, Modifier.animateItem(null, Motion.grow(), Motion.fade())) }
@@ -75,7 +75,7 @@ private fun Side(app: App, live: Live) {
                 } else Bones(posts = false, count = 2)
             } else if (mine.communities.isEmpty()) item("none") { Label("Communities you join show up here.", Modifier.padding(16.dp), 15, colors.quiet) }
         }
-        item("all") { SheetRow("All communities", Icons.Communities) { go { app.choose(Tab.DISCOVER) } } }
+        item("all") { SheetRow("All communities", Icons.Communities) { go { if (member) app.open(MineScreen()) else app.choose(Tab.DISCOVER) } } }
     }
 }
 

@@ -247,8 +247,8 @@ class WriteScreen(private val title: String, private val detail: String, private
     }
 }
 
-/** A message to a person, as `u/name`, or to the moderators of a community, as `r/name`. */
-class MessageScreen(private val to: String = "", title: String = "") : Screen {
+/** A message to a person, as `u/name`, or to the moderators of a community, as `r/name`. When [joining] it asks them to be let in. */
+class MessageScreen(private val to: String = "", title: String = "", private val joining: Boolean = false, private val sent: () -> Unit = {}) : Screen {
     override val key = "message:${to.lowercase()}"
     override val bare = true
     override val rises = true
@@ -286,9 +286,14 @@ class MessageScreen(private val to: String = "", title: String = "") : Screen {
             }
         }
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-            WriteBar(app, if (to.startsWith("r/")) "Message mods" else "New message", "Send", known.matches(whom()) && title.isNotBlank() && text.isNotBlank() && text.length <= 10_000, busy) { send(app, live) }
+            WriteBar(app, if (joining) "Ask to join" else if (to.startsWith("r/")) "Message mods" else "New message", "Send", known.matches(whom()) && title.isNotBlank() && text.isNotBlank() && text.length <= 10_000, busy) { send(app, live) }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
                 Trouble(trouble, unsure) { send(app, live, true) }
+                if (joining) {
+                    Entry("Why would you like to join?", "${text.length}/500") { Field(text, { text = it.take(500) }, "", Modifier.heightIn(min = 120.dp), enabled = !busy) }
+                    Label("All moderators can read this.", Modifier.padding(top = 8.dp), 13, colors.quiet)
+                    return@Column
+                }
                 if (to.isEmpty()) Field(name, { name = it.trim() }, "To: u/name or r/community", Modifier.padding(bottom = 12.dp), one = true, enabled = !busy, capitals = false)
                 else Label("To $to", Modifier.padding(bottom = 12.dp), 15, colors.quiet, FontWeight.Bold)
                 Field(title, { title = it.replace('\n', ' ').take(100) }, "Subject", size = 19, weight = FontWeight.Bold, plain = true, enabled = !busy)
@@ -315,7 +320,7 @@ class MessageScreen(private val to: String = "", title: String = "") : Screen {
                 if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@go }
                 live.drafts.remove(key)
                 if (app.visits.top === this@MessageScreen) app.leave()
-                app.tell("Your message is sent")
+                if (joining) sent() else app.tell(if (whom.startsWith("r/")) "Sent to the moderators" else "Your message is sent")
             } finally { busy = false }
         }
     }

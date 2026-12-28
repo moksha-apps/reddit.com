@@ -126,9 +126,9 @@ private fun held(live: Live, post: Post) = live.marks.of(post.id).edited != null
 
 /** Join, or Joined once Reddit's answer is awaited or in. */
 @Composable
-fun JoinButton(joined: Boolean, modifier: Modifier = Modifier, height: Dp = 36.dp, action: () -> Unit) =
+fun JoinButton(joined: Boolean, modifier: Modifier = Modifier, height: Dp = 36.dp, main: Boolean = false, action: () -> Unit) =
     AnimatedContent(joined, modifier, transitionSpec = { Motion.swap() }, label = "join") { on ->
-        Pill(if (on) "Joined" else "Join", quiet = true, height = height, glyph = if (on) Icons.Check else null, action = action)
+        Pill(if (on) "Joined" else "Join", quiet = on || !main, height = height, glyph = if (on && !main) Icons.Check else null, action = action)
     }
 
 @OptIn(ExperimentalLayoutApi::class)

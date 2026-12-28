@@ -126,7 +126,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL) : Screen {
         SheetRow("Open on Reddit", Icons.Globe) { app.reveal(address, "u/$name") }
         if (own) return
         SheetRow("Send a message", Icons.Mail) { app.member("send messages") { app.open(MessageScreen("u/$name")) } }
-        if (person.place.isNotEmpty()) SheetRow("Add to a custom feed", Icons.Folder) { app.member("use custom feeds") { app.show { FolderSheet(app, live, person.place) } } }
+        if (person.place.isNotEmpty()) SheetRow("Add to a custom feed", Icons.Folder) { app.member("use custom feeds") { app.show { FolderSheet(app, live, person.place, "u/$name") } } }
         SheetRow("Report on Reddit", Icons.Flag, colors.danger) { app.reveal(address, "Report u/$name") }
         val blocked = live.marks.person(name).blocked
         SheetRow(if (blocked) "Unblock u/$name" else "Block u/$name", Icons.Block, colors.danger) { act { live.marks.block(name, person.id) } }

@@ -150,8 +150,20 @@ class Marks(private val app: App, private val live: Live) {
             }
         }) { tie.joined = it; tie.favorite = it && favorite }
     }
-    fun favorite(name: String, id: String) { val tie = community(name); tie(tie, "favorite", id, tie.favorite, !tie.favorite, "change favorites", { if (it == Outcome.DONE) live.mine.stale() }) { tie.favorite = it } }
-    fun mute(name: String, id: String) { val tie = community(name); tie(tie, "mute", id, tie.muted, !tie.muted, "mute r/$name", { if (it == Outcome.DONE) app.tell(if (tie.muted) "r/$name is muted" else "r/$name is no longer muted") }) { tie.muted = it } }
+    fun favorite(name: String, id: String) {
+        val tie = community(name)
+        val to = !tie.favorite
+        tie(tie, "favorite", id, tie.favorite, to, "change favorites", {
+            if (it == Outcome.DONE) { live.mine.stale(); if (to) app.tell("r/$name moves to the top of your list", "Undo") { if (tie.favorite) favorite(name, id) } }
+        }) { tie.favorite = it }
+    }
+    fun mute(name: String, id: String) {
+        val tie = community(name)
+        val to = !tie.muted
+        tie(tie, "mute", id, tie.muted, to, if (to) "mute r/$name" else "unmute r/$name", {
+            if (it == Outcome.DONE) app.tell(if (to) "r/$name won’t show in your feeds" else "r/$name can show in your feeds again", "Undo") { if (tie.muted == to) mute(name, id) }
+        }) { tie.muted = it }
+    }
     fun level(name: String, id: String, to: String) { val tie = community(name); tie(tie, "level", id, tie.level, to, "change notifications") { tie.level = it } }
     fun friend(name: String, id: String) { val tie = person(name); tie(tie, "follow", id, tie.joined, !tie.joined, "follow u/$name") { tie.joined = it } }
     fun block(name: String, id: String) {

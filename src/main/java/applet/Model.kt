@@ -78,12 +78,14 @@ data class Remark(override val id: String, override val parent: String, val post
 @Immutable data class Deeper(override val id: String, override val parent: String, override val depth: Int, val path: String) : Branch
 
 @Immutable
-data class About(override val id: String, val name: String, val title: String, val text: String, val members: Long, val at: Long, val icon: String, val banner: String,
+data class About(override val id: String, val name: String, val title: String, val text: String, val members: Long, val here: Long, val at: Long, val icon: String, val banner: String,
                  val type: String, val nsfw: Boolean, val quarantine: Boolean, val joined: Boolean, val favorite: Boolean, val muted: Boolean, val level: String,
                  val banned: Boolean, val moderator: Boolean, val closed: Boolean, val note: String, val wiki: Boolean) : Row
 @Immutable data class Body(override val id: String, val body: List<Block>) : Row
 @Immutable data class Rule(override val id: String, val title: String, val body: List<Block>) : Row
-@Immutable data class Person(override val id: String, val name: String, val icon: String, val karma: Long) : Row
+@Immutable data class Person(override val id: String, val name: String, val icon: String, val karma: Long, val role: String = "") : Row
+/** One page of a community's wiki. */
+@Immutable data class Leaf(override val id: String, val name: String, val page: String) : Row
 @Immutable data class Community(override val id: String, val name: String, val icon: String, val text: String, val weekly: Long, val joined: Boolean, val favorite: Boolean, val muted: Boolean) : Row
 @Immutable data class Custom(override val id: String, val name: String, val path: String, val icon: String, val count: Int, val added: Boolean) : Row
 @Immutable data class Topic(override val id: String, val name: String, val path: String) : Row
@@ -147,11 +149,12 @@ fun row(o: JSONObject): Row? {
             b("admin"), b("pinned"), b("locked"), s("flair"), s("path"), b("saved"), b("followed"), b("replies"), b("folded"), b("gone"), blocks(o.optJSONArray("body")), b("cut"))
         "more" -> More(id, s("parent"), o.optInt("depth"), s("at"), o.optJSONObject("form")?.toString() ?: "{}", o.optInt("count"))
         "deeper" -> Deeper(id, s("parent"), o.optInt("depth"), s("path"))
-        "about" -> About(id, s("name"), s("title"), s("text"), n("members"), n("at"), s("icon"), s("banner"), s("type"), b("nsfw"), b("quarantine"), b("joined"), b("favorite"),
+        "about" -> About(id, s("name"), s("title"), s("text"), n("members"), n("here"), n("at"), s("icon"), s("banner"), s("type"), b("nsfw"), b("quarantine"), b("joined"), b("favorite"),
             b("muted"), s("level"), b("banned"), b("moderator"), b("closed"), s("note"), b("wiki"))
         "text" -> Body(id, blocks(o.optJSONArray("body")))
         "rule" -> Rule(id, s("title"), blocks(o.optJSONArray("body")))
-        "person" -> Person(id, s("name"), s("icon"), n("karma"))
+        "person" -> Person(id, s("name"), s("icon"), n("karma"), s("role"))
+        "leaf" -> Leaf(id, s("name"), s("page"))
         "community" -> Community(id, s("name"), s("icon"), s("text"), n("weekly"), b("joined"), b("favorite"), b("muted"))
         "custom" -> Custom(id, s("name"), s("path"), s("icon"), n("count").toInt(), b("added"))
         "topic" -> Topic(id, s("name"), s("path"))
