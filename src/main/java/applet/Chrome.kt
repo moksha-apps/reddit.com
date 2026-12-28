@@ -142,7 +142,10 @@ fun ToastHost(app: App) {
             .heightIn(min = 48.dp).padding(start = 16.dp, end = if (toast.action == null) 16.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
             toast.glyph?.let { Icon(it, colors.onToast, Modifier.padding(end = 12.dp), 20.dp) }
             Label(toast.text, Modifier.weight(1f).padding(vertical = 13.dp), 15, colors.onToast, height = 21f)
-            toast.action?.let { action -> TextButton(action, color = colors.onToastAction) { app.quiet(toast); toast.run() } }
+            toast.action?.let { action -> TextButton(action, color = colors.onToastAction) {
+                // The message is still drawn while it fades, but its time is over.
+                if (app.toast === toast) { app.quiet(toast); toast.run() }
+            } }
         }
     }
 }
