@@ -79,7 +79,11 @@ class Desk(private val session: Session, private val account: Account, private v
         } catch (_: ClientFailure) { false }
     }
 
-    private suspend fun proven() = try { session.verifyAccount(ACTION) && account.self != null } catch (_: ClientFailure) { false }
+    private suspend fun proven(): Boolean = try {
+        val proof = account.proof.value
+        val owner = if (proof != 0L) session.accountScope(MAIN) else null
+        owner != null && session.verifyAccount(ACTION) && session.accountScope(ACTION) == owner && proof == account.proof.value
+    } catch (_: ClientFailure) { false }
     fun left() { at = "" }
     fun again() { if (at.isNotEmpty()) scope.launch { withTimeoutOrNull(12_000) { while (!proven()) delay(150) } } }
 }
@@ -119,7 +123,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         val live = Live(this, session, scope)
         this.live = live
         live.account.start()
-        scope.launch { snapshotFlow { live.account.phase }.collect { bars.show(); if (it == Phase.READY) { live.actions.recover(); live.mine.start(); live.inbox.look(); live.recents.start() } } }
+        scope.launch { snapshotFlow { live.account.phase to live.account.self?.id }.collect { bars.show(); if (it.first == Phase.READY) { live.actions.recover(); live.mine.start(); live.inbox.look(); live.recents.start() } } }
         return live
     }
 
@@ -268,6 +272,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     }
 
     fun end() {
+        forget()
         live = null
         away = false
         ended = true
@@ -278,10 +283,10 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 /** The five places in the bottom bar. The one without [make] opens over the page the reader is on. */
 enum class Tab(val label: String, val line: Glyph, val fill: Glyph, val make: (() -> Screen)?) {
     HOME("Home", Icons.Home, Icons.HomeFill, { HomeScreen() }),
-    DISCOVER("Discover", Icons.Search, Icons.SearchFill, { DiscoverScreen() }),
+    DISCOVER("Explore", Icons.Search, Icons.SearchFill, { DiscoverScreen() }),
     CREATE("Create", Icons.Plus, Icons.Plus, null),
     INBOX("Inbox", Icons.Bell, Icons.BellFill, { InboxScreen() }),
-    ME("Me", Icons.Person, Icons.PersonFill, { MeScreen() })
+    ME("You", Icons.Person, Icons.PersonFill, { MeScreen() })
 }
 
 /** Each tab's own pages. The page under the top one stays composed, so Back has nothing to build. */

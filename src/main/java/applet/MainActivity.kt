@@ -1,6 +1,5 @@
 package applet
 
-import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
@@ -11,7 +10,6 @@ import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
@@ -26,6 +24,7 @@ class MainActivity : ComponentActivity() {
     // Compose's own dispatcher, because the pages animate from here.
     private val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.Main)
     private lateinit var app: App
+    private var signals: java.io.Closeable? = null
     private var session: Session? = null
     /** The applet's view fills the window, so nothing shows the window's own background. */
     private var filled = false
@@ -35,9 +34,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         DebugControls.install(this)
         val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
-        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         app = App(this, appearance, scope)
-        paint(appearance.palette(night))
+        paint(appearance.palette())
         // Two pages live side by side. The one behind, for a comment or for Reddit itself, comes to the front only when it is shown.
         val all = FrameLayout(this)
         val behind = FrameLayout(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
@@ -49,7 +47,7 @@ class MainActivity : ComponentActivity() {
             // Opening the session moves this view. Its pages must survive that.
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                val palette = appearance.palette(isSystemInDarkTheme())
+                val palette = appearance.palette()
                 val tall = app.visits.top.tall && app.live?.account?.phase in setOf(Phase.READY, Phase.GUEST)
                 // Its own opaque background is the only one the graphics chip has to paint.
                 SideEffect { setBackgroundColor(palette.page.argb()) }
@@ -70,7 +68,11 @@ class MainActivity : ComponentActivity() {
         fun ended() {
             filled = false
             app.end()
-            if (screen.parent == null) root.addView(screen)
+            signals?.close()
+            signals = null
+            (screen.parent as? android.view.ViewGroup)?.removeView(screen)
+            root.removeAllViews()
+            root.addView(screen)
             root.bringToFront()
         }
         scope.launch {
@@ -79,8 +81,9 @@ class MainActivity : ComponentActivity() {
                 session = opened
                 root.removeAllViews()
                 val live = app.begin(opened)
-                opened.onSignal { signal ->
-                    scope.launch {
+                signals = opened.onSignal { signal ->
+                    scope.launch signal@{
+                        if (app.live !== live) return@signal
                         if (signal is SessionSignal.Website && signal.context == ACTION) {
                             behind.importantForAccessibility = if (signal.visible) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                             (if (signal.visible) behind else root).bringToFront()
@@ -137,6 +140,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        signals?.close()
         scope.cancel()
         session?.close()
         super.onDestroy()

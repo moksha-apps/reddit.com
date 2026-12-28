@@ -33,7 +33,13 @@ fun Shell(app: App, reconnect: () -> Unit) {
             }
             else -> Pages(app, live)
         }
-        if (live?.account?.let { it.covered && it.phase == Phase.READY } != true) ToastHost(app)
+        if (app.ended || live == null || live.account.phase !in listOf(Phase.GUEST, Phase.READY) || live.account.covered) {
+            Tap(Icons.Settings, "Moksha Settings", Modifier.align(Alignment.TopEnd).statusBarsPadding()
+                .padding(4.dp).background(colors.card, androidx.compose.foundation.shape.CircleShape)) {
+                computer.nirvana.moksha.runtime.MokshaSettings.show(app.context)
+            }
+        }
+        if (!app.ended && live?.account?.covered != true) ToastHost(app)
     }
 }
 
@@ -96,7 +102,11 @@ private fun Opening(app: App) = BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
             Spacer(Modifier.fillMaxWidth().background(colors.card).statusBarsPadding())
             Box(Modifier.fillMaxWidth().background(colors.card).height(BarHeight).padding(horizontal = 16.dp), Alignment.CenterStart) { Label(app.visits.tab.label, size = 20, color = colors.strong, weight = FontWeight.Bold) }
-            Bones(now = true)
+            var slow by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(6_000); slow = true }
+            if (slow) Blank("Still connecting to Reddit", "You can wait or choose a browser in Moksha Settings.",
+                action = "Try again") { app.live?.account?.retry() ?: app.context.recreate() }
+            else Bones(now = true)
         }
     }
     if (!wide) BottomBar(app, null, Modifier.align(Alignment.BottomCenter))
@@ -104,11 +114,14 @@ private fun Opening(app: App) = BoxWithConstraints(Modifier.fillMaxSize()) {
 
 @Composable
 private fun SignIn(app: App, live: Live) = Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp), Arrangement.Center) {
-    Label("Reddit", Modifier.semantics { heading() }, 40, colors.strong, FontWeight.ExtraBold, height = 48f)
+    Spacer(Modifier.height(56.dp))
+    Label("MOKSHA  ·  REDDIT.COM", size = 13, color = colors.quiet, weight = FontWeight.Medium)
+    Label("Reddit", Modifier.padding(top = 12.dp).semantics { heading() }, 32, colors.strong, FontWeight.Bold)
+    Label("Look around first", size = 26, color = colors.strong, weight = FontWeight.Bold)
     Label("Your communities, their posts and the conversations under them.", Modifier.padding(top = 8.dp, bottom = 40.dp), 18, colors.text, height = 26f)
-    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(50)).background(colors.strong).clickable(role = Role.Button) { app.signIn() }, Alignment.Center) {
-        Label("Sign in", size = 17, color = colors.onStrong, weight = FontWeight.Bold)
+    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(if (colors === MokshaLight) RoundedCornerShape(3.dp) else RoundedCornerShape(50)).background(colors.strong).clickable(role = Role.Button) { app.signIn() }, Alignment.Center) {
+        Label("Sign in on reddit.com", size = 17, color = colors.onStrong, weight = FontWeight.Bold)
     }
     Pill("Browse without an account", Modifier.padding(top = 4.dp).fillMaxWidth(), quiet = true, height = 52.dp, wide = true) { live.account.browse() }
-    Label("You sign in on Reddit’s own website. This app never sees your password.", Modifier.padding(top = 16.dp), 14, colors.quiet)
+    Label("Your password stays on Reddit’s website.", Modifier.padding(top = 16.dp), 14, colors.quiet)
 }

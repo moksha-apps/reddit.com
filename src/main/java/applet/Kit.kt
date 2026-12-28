@@ -103,7 +103,7 @@ fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color 
 fun Pill(text: String, modifier: Modifier = Modifier, quiet: Boolean = false, fill: Color = colors.strong, ink: Color = colors.onStrong,
          enabled: Boolean = true, height: Dp = 34.dp, wide: Boolean = false, action: () -> Unit) =
     Box(modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, enabled, role = Role.Button, onClick = action), Alignment.Center) {
-        val shape = RoundedCornerShape(50)
+        val shape = if (colors === MokshaLight) RoundedCornerShape(3.dp) else RoundedCornerShape(50)
         Box(Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).alpha(if (enabled) 1f else .5f).heightIn(min = height).clip(shape)
             .then(if (quiet) Modifier.border(1.dp, colors.line, shape) else Modifier.background(fill)).padding(horizontal = 18.dp, vertical = 6.dp), Alignment.Center) {
             Label(text, size = 15, color = if (quiet) colors.strong else ink, weight = FontWeight.Bold, lines = 1)
@@ -137,11 +137,10 @@ fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp) {
 fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = true, now: Boolean = false, posts: Boolean = true) {
     val shown = remember { Animatable(if (now) 1f else 0f) }
     LaunchedEffect(Unit) { delay(120); shown.animateTo(1f, tween(200)) }
-    val pulse = rememberInfiniteTransition(label = "bones").animateFloat(1f, .55f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "bones")
     val fill = colors.field
     @Composable fun bar(width: Float, height: Dp, top: Dp) =
         Spacer(Modifier.padding(top = top).fillMaxWidth(width).height(height).background(fill, RoundedCornerShape(4.dp)))
-    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }.graphicsLayer { alpha = shown.value * pulse.value }) {
+    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }.graphicsLayer { alpha = shown.value }) {
         if (!posts) repeat(count * 2) {
             Row(Modifier.fillMaxWidth().background(colors.card).padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.padding(end = 12.dp).size(40.dp).background(fill, CircleShape))

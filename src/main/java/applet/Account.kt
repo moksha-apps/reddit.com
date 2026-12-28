@@ -44,7 +44,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** Reddit's page says that someone is signed in. */
     private var here = false
     private var slow: Job? = null
-    private var late: Job? = null
+    private var generation = 0L
     /** The reader was on Reddit itself, and may have changed the account there. The page would still show the last one. */
     private var doubt = false
     private var asks = 0L
@@ -83,6 +83,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     fun leaveGuest() { if (phase == Phase.GUEST) phase = Phase.SIGN_IN }
 
     fun cover() {
+        generation++
         covered = true
         current.value = 0
     }
@@ -99,12 +100,9 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     fun lost() {
-        current.value = 0
-        if (visiting || phase != Phase.READY) return
-        scope.launch { hold() }
-        // A page that moves is proven again at once. When that takes longer, private rows do not stay in sight.
-        late?.cancel()
-        late = scope.launch { delay(4_000); if (current.value == 0L && phase == Phase.READY && !visiting) covered = true }
+        if (phase != Phase.READY) { generation++; current.value = 0; return }
+        cover()
+        if (!visiting) scope.launch { hold() }
     }
 
     /** Proves the account, and tries again for as long as a slow connection gets in the way. */
@@ -115,6 +113,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** Proves the account again and returns whether it is still the same person. */
     suspend fun prove(): Boolean = proving.withLock {
         if (current.value != 0L) return true
+        val attempt = generation
         val found = withTimeoutOrNull(12_000) {
             while (!visiting) {
                 val proven = try { session.verifyAccount(MAIN) } catch (_: ClientFailure) { false }
@@ -124,12 +123,14 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
             }
             null
         }
+        if (attempt != generation || visiting) return false
         if (found == null) {
             if (phase == Phase.READY && !visiting) phase = Phase.STUCK
             return false
         }
         if (doubt) {
             val now = said?.await() ?: asked()
+            if (attempt != generation || visiting) return false
             said = null
             if (now == null) {
                 if (phase == Phase.READY && !visiting) phase = Phase.STUCK
@@ -149,6 +150,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         }
         val before = self
         if (before != null && before.id != found.id) forget()
+        if (before == null && phase == Phase.GUEST) changed()
         self = found
         phase = Phase.READY
         covered = false
@@ -203,6 +205,11 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** Someone else is signed in, or nobody. Nothing of the last person may stay. */
     private fun forget() {
         current.value = 0
+        generation++
+        doubt = false
+        said?.cancel()
+        said = null
+        covered = false
         if (self != null) changed()
         self = null
     }

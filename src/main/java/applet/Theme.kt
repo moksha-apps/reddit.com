@@ -50,15 +50,15 @@ val Dark = Palette(
     chip = Color(0xffffd16a), onChip = Color(0xff21160c), unread = Color(0xff30291f),
 )
 
-/** Moksha's own light theme: cream paper, maroon headings, orange actions and gold for what is chosen. */
+/** White reading surfaces, warm controls and wine headings. */
 val MokshaLight = Palette(
-    dark = false, page = Color(0xfffdf6e3), card = Color(0xfffffbf0), field = Color(0xffeee8d5), line = Color(0xffe0d9c3),
-    text = Color(0xff1e1419), quiet = Color(0xff5e5157), strong = Color(0xff5e1a14), onStrong = Color(0xfffffbf0),
-    accent = Color(0xffb5410f), onAccent = Color.White, link = Color(0xff254ca3), danger = Color(0xffa01c36),
+    dark = false, page = Color(0xfffbf7ef), card = Color.White, field = Color(0xfff1e8da), line = Color(0xffcfc5c9),
+    text = Color(0xff1e1419), quiet = Color(0xff65585e), strong = Color(0xff5e1a14), onStrong = Color(0xffffffff),
+    accent = Color(0xff5e1a14), onAccent = Color.White, link = Color(0xff254ca3), danger = Color(0xffa0322f),
     chip = Color(0xffd9a441), onChip = Color(0xff22100c), unread = Color(0xfffff0bf),
 )
 
-private val current = staticCompositionLocalOf { Light }
+private val current = staticCompositionLocalOf { MokshaLight }
 
 val colors: Palette @Composable get() = current.current
 

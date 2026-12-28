@@ -157,7 +157,9 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## Remaining verification
 
-- [ ] Open Me, Settings, then Accessibility with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
+- [ ] Check that Moksha theme opens first. Choose Classic Light and Classic Dark under You, Theme and restart after each change.
+- [ ] Check browser availability on the Dev build and return to the same screen after closing Moksha Settings.
+- [ ] Open You, Settings, then Moksha Settings with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
 - [ ] With test data, start a diagnostic recording. Confirm the timer and Stop control stay visible across navigation, then stop and preview the report.
 - [ ] Delete the test report and reopen the menu. Confirm the report actions disappear.
 - [ ] Inspect the app icon in the Android launcher and confirm the artwork is centered and recognizable.
