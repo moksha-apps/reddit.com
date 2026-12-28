@@ -99,7 +99,7 @@ class DraftsScreen(private val from: String = "") : Screen {
         when {
             key.startsWith("message:") -> app.open(MessageScreen.of(key, live.drafts[key].orEmpty()))
             place != null && key.startsWith("reply:") -> app.open(ReplyScreen(place.optString("id"), place.optString("post"), place.optString("path"), place.optString("sub"), place.optString("title"), place.optString("author")))
-            post != null -> app.open(ThreadScreen(post.first, post.second))
+            post != null -> app.open(ThreadScreen(post.first, comment = post.second))
             else -> app.tell("Open the post it belongs to and it will be there")
         }
     }
