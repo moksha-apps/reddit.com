@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
@@ -24,6 +25,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+
+/** While something slides away it takes no touches, and a screen reader can't press what is left of it. */
+fun Modifier.leaves(gone: () -> Boolean): Modifier = (if (gone()) clearAndSetSemantics { } else this).pointerInput(Unit) {
+    awaitPointerEventScope { while (true) { val event = awaitPointerEvent(PointerEventPass.Initial); if (gone()) event.changes.forEach { it.consume() } } }
+}
 
 /** The panel at the bottom for menus and choices. It follows the finger, and keeps its content while it slides away. */
 @Composable
@@ -38,8 +44,10 @@ fun SheetHost(app: App) {
     val content = last ?: return
     val scope = rememberCoroutineScope()
     val height = remember { floatArrayOf(1f) }
-    fun drag(delta: Float) { scope.launch { open.snapTo((open.value - delta / height[0]).coerceIn(0f, 1f)) } }
+    // Once the sheet is closed only the slide above moves it. A finger that is still down would stop that slide halfway.
+    fun drag(delta: Float) { scope.launch { if (app.sheet != null) open.snapTo((open.value - delta / height[0]).coerceIn(0f, 1f)) } }
     suspend fun drop(speed: Float) {
+        if (app.sheet == null) return
         if (speed > 900f || speed > -200f && open.value < .7f) app.hide()
         else open.animateTo(1f, Motion.settle(), -speed / height[0])
     }
@@ -64,7 +72,7 @@ fun SheetHost(app: App) {
         }
     }
     val edge = colors.edge
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().leaves { app.sheet == null }) {
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .4f * open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } }
             .semantics { contentDescription = "Close"; onClick { app.hide(); true } })
         Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 24.dp).widthIn(max = 640.dp).fillMaxWidth()
@@ -88,9 +96,10 @@ fun AskHost(app: App) {
         if (current != null) { last = current; open.animateTo(1f, Motion.quick()) }
         else { open.animateTo(0f, Motion.quick()); last = null }
     }
+    // The guard reads [last], since one question can follow another without this box leaving.
     val question = last ?: return
     val shape = RoundedCornerShape(if (colors.square) 4.dp else 12.dp)
-    Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .5f * open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
+    Box(Modifier.fillMaxSize().leaves { app.question !== last }.drawBehind { drawRect(Color.Black, alpha = .5f * open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
         .systemBarsPadding().imePadding().padding(24.dp), Alignment.Center) {
         Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().graphicsLayer { alpha = open.value; scaleX = .94f + .06f * open.value; scaleY = scaleX }
             .clip(shape).background(colors.page).border(1.dp, colors.edge, shape).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = question.title }

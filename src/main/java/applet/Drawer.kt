@@ -28,11 +28,11 @@ fun DrawerHost(app: App, live: Live) {
     if (!there && !app.drawer) return
     val scope = rememberCoroutineScope()
     val edge = colors.edge
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().leaves { !app.drawer }) {
         val room = minOf(326.dp, maxWidth - 48.dp)
         val width = with(androidx.compose.ui.platform.LocalDensity.current) { room.toPx() }
-        val drag = Modifier.draggable(rememberDraggableState { by -> scope.launch { open.snapTo((open.value + by / width).coerceIn(0f, 1f)) } }, Orientation.Horizontal,
-            onDragStopped = { speed -> if (speed < -900f || speed < 200f && open.value < .6f) app.drawer = false else open.animateTo(1f, Motion.settle(), speed / width) })
+        val drag = Modifier.draggable(rememberDraggableState { by -> scope.launch { if (app.drawer) open.snapTo((open.value + by / width).coerceIn(0f, 1f)) } }, Orientation.Horizontal,
+            onDragStopped = { speed -> if (!app.drawer) Unit else if (speed < -900f || speed < 200f && open.value < .6f) app.drawer = false else open.animateTo(1f, Motion.settle(), speed / width) })
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .4f * open.value) }.then(drag).pointerInput(Unit) { detectTapGestures { app.drawer = false } }
             .semantics { contentDescription = "Close"; onClick { app.drawer = false; true } })
         Column(Modifier.width(room).fillMaxHeight().graphicsLayer { translationX = (open.value * (1f - app.lean.value * .15f) - 1f) * size.width }.background(colors.card)
