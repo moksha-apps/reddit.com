@@ -30,8 +30,16 @@ class SettingsScreen : Screen {
             Line("Theme", look.look.label, glyph = Icons.Sun) { app.show { LookSheet(app) } }
             Line("Moksha Settings", "Browser and diagnostics", glyph = Icons.Settings) { MokshaSettings.show(app.context) }
             Line("How posts look", look.density.label, glyph = Icons.Card) { app.show { DensitySheet(app) } }
+            Line("Text size", look.textSize.label, glyph = Icons.Text) {
+                app.show {
+                    SheetTitle("Text size")
+                    for (size in TextSize.entries) SheetChoice(size.label, size == look.textSize) { look.textSize = size; app.hide() }
+                }
+            }
+            Toggle("Tap to load media", "Skip post previews until you choose to load them", look.tapMedia) { look.tapMedia = it }
             Toggle("Play videos by themselves", "Without sound, while they are in view", look.autoplay) { look.autoplay = it }
-            Toggle("Swipe to vote and reply", "Swipe a post or a comment to the left to upvote it, or to the right to reply", look.swipes) { look.swipes = it }
+            Toggle("Post and comment swipes", "Swipe left to upvote. Swipe right to " + if (look.swipeSave) "save or unsave." else "reply.", look.swipes) { look.swipes = it }
+            if (look.swipes) Toggle("Swipe right to save", "Turn off to reply instead", look.swipeSave) { look.swipeSave = it }
             Toggle("Cover adult pictures", "Tap one to see it", look.blur) { look.blur = it }
             Head("Reading")
             val feeds = if (live.account.phase == Phase.GUEST) listOf(Feed.POPULAR, Feed.NEWS) else Feed.entries
@@ -60,12 +68,24 @@ class SettingsScreen : Screen {
             }
             Toggle("Fold moderator comments", "Applies when you open a discussion", live.data.read("foldMods") == "true") { live.data.write("foldMods", it.toString()) }
             Toggle("Jump to next comment", "Show a shortcut in discussions", live.data.read("jump") != "false") { live.data.write("jump", it.toString()) }
+            Head("About")
+            val version = remember { app.context.run { packageManager.getPackageInfo(packageName, 0).versionName } }
+            Line("Reddit", "Version $version", glyph = Icons.Globe) { app.reveal("/", "Reddit") }
+            Line("Help center", glyph = Icons.Globe) { app.away("https://support.reddithelp.com/") }
+            Line("Content policy", glyph = Icons.Globe) { app.away("https://redditinc.com/policies/content-policy") }
+            Line("App info", "Permissions, storage and installation details", glyph = Icons.Settings) {
+                val details = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", app.context.packageName, null))
+                if (runCatching { app.context.startActivity(details) }.isFailure) app.tell("Open App info in Android settings")
+            }
             if (live.account.phase != Phase.READY) return@Column
             Head("Your Reddit account")
             for (page in Page.entries) Line(page.label, page.detail, glyph = page.glyph) { app.open(SettingsPage(page)) }
             Head("On Reddit’s website")
             Line("Account", "Email, password, sign-in methods and language", glyph = Icons.Lock) { app.reveal("/settings/account", "Account settings") }
             Line("Avatar, banner and links", glyph = Icons.Photo) { app.reveal("/settings/profile", "Profile settings") }
+            Line("Privacy and connected apps", glyph = Icons.Lock) { app.reveal("/settings/privacy", "Privacy settings") }
+            Line("Request your data", glyph = Icons.Globe) { app.reveal("/settings/data-request", "Request your data") }
             Line("Email settings", glyph = Icons.Mail) { app.reveal("/settings/email", "Email settings") }
         }
     }

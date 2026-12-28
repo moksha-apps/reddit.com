@@ -130,6 +130,7 @@ class MeScreen : Screen {
         if (live.account.phase == Phase.GUEST || self == null) {
             Blank("You’re browsing as a guest", "Sign in to vote, comment, post and see your own communities.", action = "Sign in") { app.signIn() }
             Line("Switch or add account", glyph = Icons.Person) { app.show { Accounts(app) } }
+            Line("Opened on this phone", glyph = Icons.Clock) { app.open(HistoryScreen()) }
             Head("App")
             Line("Theme", app.appearance.look.label, glyph = Icons.Sun) { app.show { LookSheet(app) } }
             Line("Settings", glyph = Icons.Settings) { app.open(SettingsScreen()) }
@@ -148,7 +149,8 @@ class MeScreen : Screen {
         Line("Drafts on this phone", glyph = Icons.Edit) { app.show { Drafts(app, live) } }
         fun part(one: Part) = app.open(ProfileScreen(self.name, one))
         Line("Saved", glyph = Icons.Bookmark) { part(Part.SAVED) }
-        Line("History", glyph = Icons.Clock) { part(Part.HISTORY) }
+        Line("Opened on this phone", glyph = Icons.Clock) { app.open(HistoryScreen()) }
+        Line("History on Reddit", glyph = Icons.Clock) { part(Part.HISTORY) }
         Line("Upvoted", glyph = Icons.VoteUp) { part(Part.UPVOTED) }
         Line("Downvoted", glyph = Icons.VoteDown) { part(Part.DOWNVOTED) }
         Line("Hidden", glyph = Icons.EyeOff) { part(Part.HIDDEN) }

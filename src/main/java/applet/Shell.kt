@@ -33,6 +33,10 @@ fun Shell(app: App, reconnect: () -> Unit) {
             live.account.phase == Phase.STUCK -> Column(Modifier.align(Alignment.Center)) {
                 Blank("Couldn’t reach Reddit", "Check the connection, then try again.", action = "Try again") { live.account.retry() }
                 Pill("Open Reddit", Modifier.padding(start = 32.dp), quiet = true, height = 44.dp) { app.signIn() }
+                if (live.account.self == null) {
+                    Pill("Browse without an account", Modifier.padding(start = 32.dp), quiet = true) { live.account.browse() }
+                    Pill("Theme", Modifier.padding(start = 32.dp), quiet = true) { app.show { LookSheet(app) } }
+                }
             }
             else -> Pages(app, live)
         }
@@ -134,5 +138,6 @@ private fun SignIn(app: App, live: Live) = Column(Modifier.fillMaxSize().systemB
     Pill("Browse without an account", Modifier.padding(top = 4.dp).fillMaxWidth(), quiet = true, height = 52.dp, wide = true) { live.account.browse() }
     Pill("Explore interests", Modifier.fillMaxWidth(), quiet = true, wide = true) { live.account.browse(); app.choose(Tab.DISCOVER); app.show { Interests(app, live) } }
     Pill("Switch or add account", Modifier.fillMaxWidth(), quiet = true, wide = true) { app.show { Accounts(app) } }
+    Pill("Theme", Modifier.fillMaxWidth(), quiet = true, wide = true) { app.show { LookSheet(app) } }
     Label("Your password stays on Reddit’s website.", Modifier.padding(top = 16.dp), 14, colors.quiet)
 }

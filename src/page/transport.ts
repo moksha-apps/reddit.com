@@ -38,20 +38,22 @@ async function request(address: string, signal: AbortSignal, accept: string, for
 }
 
 /** One answer asked for before anybody needed it. It is used once, and only while it is new. */
-let ready: { path: string; at: number; text: Promise<string | null> } | null = null;
+let ready: { current: () => boolean; path: string; at: number; text: Promise<string | null> } | null = null;
 const READY_MS = 60_000;
 
 /** Asks for a page now, so that the first read of it does not have to wait for everything that comes before. */
-export function ahead(address: string) {
+export function ahead(address: string, current: () => boolean) {
   const text = request(address, AbortSignal.timeout(20_000), PARTIAL).catch(() => null);
-  ready = { path: readable(address), at: Date.now(), text };
+  ready = { current, path: readable(address), at: Date.now(), text };
 }
 
 async function early(address: string): Promise<string | null> {
   const found = ready;
   if (found?.path !== readable(address)) return null;
   ready = null;
-  return Date.now() - found.at < READY_MS ? found.text : null;
+  if (!found.current() || Date.now() - found.at >= READY_MS) return null;
+  const text = await found.text;
+  return found.current() ? text : null;
 }
 
 export const html = async (address: string, signal: AbortSignal, form?: Record<string, string>): Promise<Document> =>

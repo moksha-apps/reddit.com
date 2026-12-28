@@ -37,7 +37,13 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
     val card = Modifier.fillMaxWidth().background(colors.card)
         .combinedClickable(onLongClickLabel = "More options", onLongClick = menu) { app.open(ThreadScreen(post.id, post.sub, start = post)) }
     // The gap below stays outside the part that moves, so the page shows through it.
-    Box(Modifier.padding(bottom = if (density == Density.CARD) 8.dp else 1.dp)) { Swipes(app, { live.marks.vote(post.id, post.sub, 1) }, { app.open(ThreadScreen(post.id, post.sub, start = post)); app.member("comment") { app.open(ReplyScreen(post.id, post.id, post.path, post.sub, post.title)) } }) {
+    Box(Modifier.padding(bottom = if (density == Density.CARD) 8.dp else 1.dp)) { Swipes(app, { live.marks.vote(post.id, post.sub, 1) }, {
+        if (post.locked || post.archived || post.removed.isNotEmpty()) app.tell("Replies are closed")
+        else app.member("comment") {
+            app.open(ThreadScreen(post.id, post.sub, start = post))
+            app.open(ReplyScreen(post.id, post.id, post.path, post.sub, post.title))
+        }
+    }, { live.marks.save(post.id, post.sub) }) {
         Column(card.padding(top = 4.dp, bottom = 4.dp)) {
             PostHead(app, live, post, inside, menu)
             if (density == Density.CARD) {
@@ -147,10 +153,14 @@ fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, rep
 fun MediaBox(app: App, post: Post, held: Held, modifier: Modifier = Modifier) {
     val media = post.media ?: return
     val covered = (held.nsfw && app.appearance.blur || held.spoiler) && !app.bare.containsKey(post.id)
+    var requested by remember(post.id) { mutableStateOf(false) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val wide = constraints.maxWidth.coerceIn(320, 1080)
         when {
             covered && media !is Preview -> Cover(held, media.shape) { app.bare[post.id] = Unit }
+            app.appearance.tapMedia && !requested -> {
+                Pill(if (media is Video) "Load video preview" else "Load preview", Modifier.padding(vertical = 6.dp), quiet = true) { requested = true }
+            }
             media is Video -> VideoBox(app, post, media, wide)
             media is Stills -> Gallery(app, post, media, wide)
             media is Preview -> LinkBox(app, post, media, wide, covered)
@@ -239,7 +249,8 @@ private fun Thumb(app: App, post: Post, held: Held, side: Dp, modifier: Modifier
     Box(modifier.size(side).clip(shape).clickable(role = Role.Button, onClickLabel = "Open media") {
         when (val media = post.media) { is Video -> app.open(ViewerScreen(video = media, post = post)); is Stills -> app.open(ViewerScreen(media.items, 0, post)); else -> app.follow(post.url) }
     }, Alignment.Center) {
-        Picture(still, 320, Modifier.fillMaxSize(), label = "Preview")
+        if (app.appearance.tapMedia) Icon(Icons.Photo, colors.quiet)
+        else Picture(still, 320, Modifier.fillMaxSize(), label = "Preview")
         if (post.media is Video) Icon(Icons.Play, Color.White, Modifier.background(Color.Black.copy(alpha = .6f), CircleShape).padding(6.dp), 16.dp)
         if (post.media is Stills && post.media.items.size > 1) Label(post.media.items.size.toString(), Modifier.align(Alignment.BottomEnd).background(Color.Black.copy(alpha = .65f), RoundedCornerShape(topStart = 6.dp)).padding(horizontal = 5.dp), 11, Color.White, FontWeight.Bold)
     }

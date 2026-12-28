@@ -3,10 +3,13 @@ export function viewer(doc: Document): { id: string; name: string } | null | und
   const app = doc.querySelector("shreddit-app");
   if (!app) return undefined;
   const state = app.getAttribute("user-logged-in");
-  if (state === "false") return null;
-  if (state !== "true") return undefined;
   const id = app.getAttribute("logged-in-user-id") ?? "";
-  return id ? { id, name: app.getAttribute("logged-in-username") ?? "" } : undefined;
+  const name = app.getAttribute("logged-in-username") ?? "";
+  if (state === "true") return id ? { id, name } : undefined;
+  if (id || name) return undefined;
+  // A guest document can omit the boolean attribute. Wait for a mounted sign-in control.
+  if (state === "false" || state == null && app.querySelector?.('#login-button, a[href^="/login"], shreddit-login')) return null;
+  return undefined;
 }
 
 export function account(doc: Document): string | false | null {

@@ -58,7 +58,7 @@ export function start(page: PageRuntime) {
     const person = viewer(page.document);
     if (!requested && person !== undefined && page.location.pathname === "/") {
       requested = true;
-      if (person) ahead(HOME);
+      if (person) ahead(HOME, () => viewer(page.document)?.id === person.id);
     }
     const next = person ? "ready" : person === null ? "signin" : "pending";
     if (next !== phase || created && created !== made) {

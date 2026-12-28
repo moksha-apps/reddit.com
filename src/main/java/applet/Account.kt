@@ -81,7 +81,10 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     /** Reads without an account. */
-    fun browse() { if (phase == Phase.SIGN_IN) phase = Phase.GUEST }
+    fun browse() {
+        // Local navigation stays available offline. The page still requires guest proof before it reads.
+        if (self == null && !covered && (phase == Phase.SIGN_IN || phase == Phase.STUCK)) phase = Phase.GUEST
+    }
     fun leaveGuest() { if (phase == Phase.GUEST) phase = Phase.SIGN_IN }
 
     fun cover() {

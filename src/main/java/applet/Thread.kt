@@ -81,6 +81,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         drop()
         return live.scope.launch {
             loading = true
+            missing = false
             failed = false
             try {
                 coroutineScope {
@@ -94,7 +95,9 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                     if (sub.isEmpty()) whole.await()
                     if (sub.isEmpty()) return@coroutineScope
                     val answer = live.reader.read("thread", "at" to if (comment.isEmpty()) Site.thread(sub, id, order?.name.orEmpty()) else Site.branch(sub, id, comment)) { if (!loaded || again) put(live, it) }
-                    if (answer.good) put(live, answer) else if (answer.status == "gate" || answer.code == 404) missing = post == null else failed = true
+                    if (answer.good) put(live, answer) else if (answer.status == "gate" || answer.code == 404) {
+                        if (post == null) missing = true else failed = true
+                    } else failed = true
                 }
             } finally { loading = false }
         }.also { job = it }
@@ -161,6 +164,9 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                 if (comment.isEmpty()) order = applet.Order.entries.find { it.name == live.data.read("commentOrder") }
             }
             if (!loaded && !loading) load(live)
+        }
+        LaunchedEffect(post?.id, live.account.covered) {
+            if (!live.account.covered) post?.let(live.data::opened)
         }
         val visible = LocalFront.current && app.front && !app.away && !live.account.covered
         LaunchedEffect(order, visible, failed) {
@@ -336,7 +342,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                 Line("View conversation", glyph = Icons.Reply) { app.follow(row.path) }
             }
             if (row.depth == 0) Spacer(Modifier.height(8.dp))
-            Swipes(app, { live.marks.vote(row.id, sub, 1) }, reply) {
+            Swipes(app, { live.marks.vote(row.id, sub, 1) }, reply, { live.marks.save(row.id, sub) }) {
                 Box {
                 Column(Modifier.fillMaxWidth().background(if (comment.isNotEmpty() && row.id.removePrefix("t1_") == comment.removePrefix("t1_")) colors.unread else colors.card).rails(row)
                     .combinedClickable(remember { MutableInteractionSource() }, null, onLongClickLabel = "More options", onLongClick = menu, onClick = fold).semantics { stateDescription = if (shut) "Collapsed" else "Expanded" }.padding(start = row.inset.dp)) {

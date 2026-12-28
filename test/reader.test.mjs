@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { viewer, account } from "../src/page/identity.ts";
 import { run } from "../src/page/read.ts";
 import { areas } from "../src/page/areas/index.ts";
-import { Refused } from "../src/page/transport.ts";
+import { ahead, html, Refused } from "../src/page/transport.ts";
 
 // A fixture goes through the same registry and publication path as the site readers.
 const rows = Array.from({ length: 317 }, (_, index) => ({
@@ -36,6 +36,12 @@ test("identity distinguishes a missing page, redrawing account and confirmed sig
   const page = attrs => ({ querySelector: () => attrs && ({ getAttribute: key => attrs[key] ?? null }) });
   assert.equal(viewer(page(null)), undefined);
   assert.equal(account(page({})), null);
+  const signedOut = attrs => ({ querySelector: () => ({
+    getAttribute: key => attrs[key] ?? null, querySelector: selector => selector.includes("#login-button") ? {} : null,
+  }) });
+  assert.equal(account(signedOut({})), false);
+  assert.equal(account(signedOut({ "logged-in-user-id": "previous" })), null);
+  assert.equal(account(signedOut({ "user-logged-in": "true" })), null);
   assert.equal(account(page({ "user-logged-in": "true" })), null);
   assert.equal(account(page({ "user-logged-in": "false" })), false);
   assert.equal(account(page({ "user-logged-in": "true", "logged-in-user-id": "first" })), "first");
@@ -87,4 +93,29 @@ test("oversized bodies are marked incomplete and rate limits retain the status",
   const [[head]] = await read("refused");
   assert.equal(head.status, "error");
   assert.equal(head.code, 429);
+});
+
+test("only the owner that prefetched a home feed can read it", async t => {
+  const origin = "https://www.reddit.com";
+  const home = "/svc/shreddit/feeds/interest-home-feed?feed=for-you";
+  const signal = new AbortController().signal;
+  let calls = 0;
+  globalThis.location = { origin };
+  globalThis.DOMParser = class { parseFromString(body) { return body; } };
+  t.after(() => { delete globalThis.location; delete globalThis.DOMParser; });
+  t.mock.method(globalThis, "fetch", async path => {
+    const number = ++calls;
+    return { ok: true, url: origin + path, text: async () => "result " + number };
+  });
+  let owner = "first";
+  ahead(home, () => owner === "first");
+  assert.equal(await html(home, signal), "result 1");
+  assert.equal(calls, 1);
+  ahead(home, () => owner === "first");
+  const pending = html(home, signal);
+  owner = "second";
+  assert.equal(await pending, "result 3");
+  ahead(home, () => owner === "second");
+  owner = "guest";
+  assert.equal(await html(home, signal), "result 5");
 });

@@ -40,12 +40,14 @@ class Listing(private val live: Live, private val kind: String, private val at: 
     /** The return after which this list last tried again by itself. */
     var tried = 0
     private val ids = HashSet<String>()
+    private var autoRetry = true
+    val canRetryOnReturn get() = autoRetry && failed
     var problem by mutableStateOf("")
         private set
     private var job: Job? = null
     private var lastRequest = ""
 
-    fun start() { if (!loaded && job?.isActive != true) load("") }
+    fun start() { if (!failed && !loaded && job?.isActive != true) load("") }
     fun more() { if (loaded && next.isNotEmpty() && job?.isActive != true && !failed) load(next) }
     fun retry() { if (job?.isActive != true) { failed = false; load(lastRequest) } }
     suspend fun refresh(): Boolean { job?.cancelAndJoin(); load(""); job?.join(); return !failed }
@@ -63,6 +65,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                     failed = !answer.good && answer.status != "gate"
                     closed = if (answer.status == "gate") answer.head.optString("text").ifEmpty { "closed" } else null
                     if (failed) {
+                        autoRetry = answer.code != 429 && answer.code != 403 && answer.code != 401
                         problem = when {
                             answer.code == 429 -> "Reddit asked you to slow down. Wait before trying again."
                             answer.code == 401 -> "Your sign-in expired. Sign in again on Reddit."
@@ -144,7 +147,7 @@ fun BoxScope.PullRing(pull: Pull, top: Dp) {
 fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp = 0.dp, bottom: Dp = BarHeight, empty: Pair<String, String> = "Nothing here yet" to "", inside: String = "",
          refresh: (suspend () -> Unit)? = null, bones: Boolean = true, viewKey: String? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
     LaunchedEffect(listing) { listing.start() }
-    LaunchedEffect(listing, app.returns, listing.failed) { if (listing.failed && listing.tried != app.returns) { listing.tried = app.returns; listing.retry() } }
+    LaunchedEffect(listing, app.returns, listing.failed) { if (listing.canRetryOnReturn && listing.tried != app.returns) { listing.tried = app.returns; listing.retry() } }
     if (listing.loaded || listing.failed) SideEffect { app.fresh = false }
     // A short message cannot be scrolled, so bars that slid away over the loading shapes would never come back.
     val short = (listing.loaded || listing.failed) && listing.rows.isEmpty()

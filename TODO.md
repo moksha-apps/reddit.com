@@ -106,7 +106,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Edit your profile.
 - [ ] Return to something saved or voted on.
-- [ ] Clear your history.
+- [ ] Pause and clear the local list of opened discussions. Confirm that it omits covered titles and stays separate from history on Reddit.
 - [ ] Unhide a post.
 - [ ] See your achievements.
 - [ ] Follow someone.
@@ -145,7 +145,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Set gender, feed location, profile maturity, activity visibility by community, follower visibility, discoverability and ad personalization or topic exclusions.
 - [ ] Choose app and content languages, translation, mature content and blur, recommendations, hidden words, blocked people and muted communities.
 - [ ] Set comment defaults, automatic moderator folding, link handling and the attached post panel.
-- [ ] Control opening feed, view density, video and image data use, gestures, jump button and text size.
+- [ ] Reopen after changing the opening feed, density, autoplay, tap-to-load previews, jump button and text size. Check layout at the largest setting.
+- [ ] Use both right-swipe choices and the left-swipe vote. Check locked discussions, horizontal galleries and the same actions by tap.
 - [ ] Set alert categories, per-community levels and quiet hours.
 - [ ] Control chat and message eligibility, online presence and Android notification permission.
 - [ ] Report media and offline feed space separately and allow downloaded media cleanup.
@@ -162,7 +163,9 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Check that Moksha theme opens first. Choose Classic Light and Classic Dark under You, Theme and restart after each change.
 - [x] ✅ Compare the default Dev APK browser policy with the generated file byte for byte.
-- [ ] Check browser availability on the Dev build and return to the same screen after closing Moksha Settings.
+- [x] ✅ Open Moksha Settings during recovery and return with Back. The default Dev upgrade showed Android System WebView selected.
+- [ ] ⚠️ GeckoView was disabled without Moksha Dev. Check switching with a matching installation when available.
+- [ ] ⚠️ After two timeouts the upgrade never reached sign-in. Retest the guest fallback and loaded posts after reconnection.
 - [ ] Open You, Settings, then Moksha Settings with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
 - [ ] With test data, start a diagnostic recording. Confirm the timer and Stop control stay visible across navigation, then stop and preview the report.
 - [ ] Delete the test report and reopen the menu. Confirm the report actions disappear.
@@ -179,6 +182,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Recheck site handoffs for custom feed edits and verify current phone support before promising poll creation, comment attachments or user flair.
 - [ ] Use controlled replies to check stale reversals, missing Unblock controls, closed polls, hidden scores, profile discussion links and late replies after sorting.
 - [x] ✅ Exercise split Unicode rows, stale continuations, changed owners, aborted reads and rate-limit status in synthetic reader tests.
+- [x] ✅ Reject a prefetched home feed after an account change before or during retrieval in a synthetic test.
 - [ ] Repeat oversized discussion checks on the emulator and confirm that errors reveal no private information.
 - [ ] Repeat the [scroll measurements](docs/verification.md#speed) on an approved phone. The emulator exceeded both percentile targets.
 - [ ] During distribution checks, verify Lite consent and reconnect.
