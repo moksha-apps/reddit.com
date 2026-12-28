@@ -206,7 +206,7 @@ fun BoxScope.PullRing(pull: Pull, top: Dp) {
  */
 @Composable
 fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp = 0.dp, bottom: Dp = BarHeight, empty: Bare = Bare("Nothing here yet"), inside: String = "",
-         refresh: (suspend () -> Unit)? = null, bones: Boolean = true, viewKey: String? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
+         refresh: (suspend () -> Unit)? = null, bones: Boolean = true, viewKey: String? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, group: ((List<applet.Row>) -> List<applet.Row>)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
     LaunchedEffect(listing) {
         if (!listing.failed && !listing.loaded) listing.tried = app.returns
         listing.start()
@@ -237,12 +237,11 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     val filtered = if (include == null && words.isEmpty()) listing.rows else listing.rows.filter { row ->
         include?.invoke(row) != false && (row !is Post || words.none { row.title.contains(it, true) || row.text.contains(it, true) })
     }
-    val shown = if (viewKey == "home.NEWS") {
-        val news = filtered.toList()
-        remember(news) { stories(news) }
-    } else filtered
-    LaunchedEffect(listing, state) {
-        snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 && state.layoutInfo.totalItemsCount >= listing.rows.size && listing.next.isNotEmpty() && !listing.loading }
+    val shown = if (group == null) filtered else filtered.toList().let { all -> remember(all, group) { group(all) } }
+    // A group takes one place in the list, so counting places says nothing there about what a filter hid.
+    val grouped = group != null && filtered.size == listing.rows.size
+    LaunchedEffect(listing, state, grouped) {
+        snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 && (grouped || state.layoutInfo.totalItemsCount >= listing.rows.size) && listing.next.isNotEmpty() && !listing.loading }
             .distinctUntilChanged().collect { if (it) listing.more() }
     }
     SideEffect { reels.films = { shown.filterIsInstance<Post>().filter { it.media is Video && !app.covers(it, live.marks.of(it.id)) } } }
@@ -273,7 +272,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                         !listing.loaded -> if (bones) Bones(now = app.fresh, posts = listing.posts) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
                         shown.isEmpty() && listing.rows.isNotEmpty() -> Blank("No matching posts", "Try another filter or change your hidden words in Settings.", whole, Art.STRATA,
                             action = if (listing.next.isNotEmpty()) "Load more" else "") { listing.more() }
-                        listing.next.isNotEmpty() && shown.size < listing.rows.size && !listing.loading -> Pill("Load more", quiet = true) { listing.more() }
+                        listing.next.isNotEmpty() && filtered.size < listing.rows.size && !listing.loading -> Pill("Load more", quiet = true) { listing.more() }
                         listing.next.isNotEmpty() -> Box(Modifier.fillMaxWidth().height(88.dp), Alignment.Center) { Ring() }
                         listing.rows.isEmpty() -> Blank(empty, whole)
                         listing.popular -> Pill("Continue on Reddit", Modifier.padding(16.dp), quiet = true) {

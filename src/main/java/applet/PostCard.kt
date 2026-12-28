@@ -301,11 +301,32 @@ private fun LinkName(media: Preview, post: Post) = Row(Modifier.fillMaxWidth().h
     Label(if (post.waits) "Reddit is still preparing this video" else media.from.ifEmpty { post.domain }, Modifier.weight(1f), 14, colors.text, FontWeight.Medium, 1)
 }
 
+/** A post in a grid, as its picture alone. */
+@Composable
+fun PostTile(app: App, live: Live, post: Post, modifier: Modifier) =
+    Box(modifier.background(colors.field).clickable(role = Role.Button) { app.open(ThreadScreen(post.id, post.sub, start = post)) }.semantics { contentDescription = post.title }, Alignment.Center) {
+        val still = post.still
+        when {
+            still.isEmpty() -> Icon(if (post.media is Preview) Icons.Link else Icons.Photo, colors.quiet)
+            app.covers(post, live.marks.of(post.id)) -> Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture")
+            else -> Picture(still, 480, Modifier.fillMaxSize(), label = "Preview")
+        }
+        (post.media as? Video)?.takeIf { it.seconds > 0 }?.let { Note(clock(it.seconds), Modifier.align(Alignment.BottomEnd).padding(5.dp)) }
+    }
+
+/** The smallest picture that stands for the post. */
+private val Post.still get() = when (val media = media) {
+    is Video -> media.poster
+    is Stills -> media.items.first().let { it.small.ifEmpty { it.url } }
+    is Preview -> media.items.firstOrNull()?.let { it.small.ifEmpty { it.url } }.orEmpty()
+    null -> ""
+}
+
 @Composable
 private fun Thumb(app: App, post: Post, held: Held, modifier: Modifier) {
     val media = post.media ?: return
     val place = modifier.size(84.dp, 64.dp)
-    val still = when (media) { is Video -> media.poster; is Stills -> media.items.first().let { it.small.ifEmpty { it.url } }; is Preview -> media.items.firstOrNull()?.let { it.small.ifEmpty { it.url } }.orEmpty() }
+    val still = post.still
     if (still.isEmpty() || app.covers(post, held)) {
         Box(place.background(colors.field, Corner), Alignment.Center) { Icon(if (still.isNotEmpty()) Icons.EyeOff else if (media is Preview) Icons.Link else Icons.Photo, colors.quiet) }
         return

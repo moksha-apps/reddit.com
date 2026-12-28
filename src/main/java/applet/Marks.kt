@@ -67,6 +67,8 @@ class Marks(private val app: App, private val live: Live) {
             }
             is Remark -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false; it.edited = null } }
             is Said -> of(row.id).let { if (fresh(it)) { it.vote = row.vote; it.score = row.score } }
+            // Search does not say how the reader voted, so what is already known stays.
+            is Found -> of(row.id).let { if (fresh(it)) { it.score = row.score; it.nsfw = row.nsfw; it.spoiler = row.spoiler } }
             is About -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite; it.muted = row.muted; it.level = row.level } }
             is Community -> community(row.name).let { if (fresh(it)) { it.joined = row.joined; it.favorite = row.favorite } }
             is Profile -> person(row.name).let { if (fresh(it)) { it.joined = row.followed; it.blocked = row.blocked } }

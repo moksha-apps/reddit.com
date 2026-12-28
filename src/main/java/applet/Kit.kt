@@ -276,7 +276,7 @@ fun <T> Tabs(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifier = 
 
 /** A small button that opens a choice, such as the sort of a list. */
 @Composable
-fun Chip(text: String, modifier: Modifier = Modifier, glyph: Glyph? = null, on: Boolean = false, more: Boolean = false, action: () -> Unit) {
+fun Chip(text: String, modifier: Modifier = Modifier, glyph: Glyph? = null, on: Boolean = false, more: Boolean = false, close: Boolean = false, action: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val at by animateFloatAsState(if (on) 1f else 0f, Motion.quick(), label = "chip")
     Box(modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClick = action).semantics { if (on) selected = true }, Alignment.Center) {
@@ -286,6 +286,7 @@ fun Chip(text: String, modifier: Modifier = Modifier, glyph: Glyph? = null, on: 
             glyph?.let { Icon(it, ink, Modifier.padding(end = 7.dp), 17.dp) }
             Label(text, size = 14, color = ink, weight = FontWeight.Medium, lines = 1)
             if (more) Icon(Icons.Down, ink, Modifier.padding(start = 5.dp), 15.dp)
+            if (close) Icon(Icons.Close, ink, Modifier.padding(start = 7.dp), 15.dp, "Remove")
         }
     }
 }

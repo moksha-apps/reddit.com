@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /** The part of time a list of the best posts covers. */
-enum class Span(val label: String) { HOUR("Past hour"), DAY("Today"), WEEK("This week"), MONTH("This month"), YEAR("This year"), ALL("All time") }
+enum class Span(val label: String) { HOUR("Past hour"), DAY("Today"), WEEK("Past week"), MONTH("Past month"), YEAR("Past year"), ALL("All time") }
 
 /** One community: what it is, and its posts. */
 class CommunityScreen(val name: String) : Screen {
@@ -75,7 +75,7 @@ class CommunityScreen(val name: String) : Screen {
         Framed(app, {
             Crown(app, "r/${about?.name ?: name}") {
                 if (page != null) Tap(Icons.Globe, page.label) { page.open(app, live) }
-                Tap(Icons.Search, "Search in r/$name", tint = colors.quiet) { app.open(SearchScreen("", name)) }
+                Tap(Icons.Search, "Search in r/$name", tint = colors.quiet) { app.open(SearchScreen("", name, flairs = flairs)) }
                 about?.let { found -> Tap(Icons.Dots, "More options", tint = colors.quiet) { app.show { Menu(app, live, found) } } }
             }
         }) {

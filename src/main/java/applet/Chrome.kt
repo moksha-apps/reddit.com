@@ -110,7 +110,7 @@ fun Avatar(url: String, size: Dp, modifier: Modifier = Modifier, name: String = 
     val shape = if (square) if (colors.square) RoundedCornerShape(3.dp) else RoundedCornerShape((size.value * .22f).dp) else CircleShape
     if (url.isNotEmpty()) Picture(url, with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }, modifier.size(size), shape)
     else Box(modifier.size(size).background(colors.field, shape).clearAndSetSemantics { }, Alignment.Center) {
-        Label(name.removePrefix("r/").removePrefix("u/").take(1).uppercase(), size = (size.value * .5f).toInt().coerceAtLeast(8), color = colors.strong, weight = FontWeight.Bold, lines = 1)
+        Label(name.removePrefix("r/").removePrefix("u/").take(1).uppercase(), size = (size.value * .5f / androidx.compose.ui.platform.LocalDensity.current.fontScale).toInt().coerceAtLeast(5), color = colors.strong, weight = FontWeight.Bold, lines = 1)
     }
 }
 

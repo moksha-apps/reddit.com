@@ -93,7 +93,7 @@ class HomeScreen : Screen {
                 val (listing, state) = held(live, one)
                 val viewKey = "home.${one.name}"
                 CompositionLocalProvider(LocalFront provides (LocalFront.current && one == feed)) {
-                    Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), viewKey = viewKey,
+                    Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), viewKey = viewKey, group = if (one == Feed.NEWS) ::stories else null,
                         empty = when (one) {
                             Feed.FOLLOWING -> Bare("Join a community to fill this", "Posts from places you join show here.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }
                             else -> Bare("Nothing here yet", "Explore communities or try a different feed.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }

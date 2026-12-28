@@ -88,11 +88,9 @@ class Unread(private val live: Live) {
     fun clear() { at = 0; count = 0; total = 0; seen = 0 }
 }
 
-/** The last searches of one account, kept on this phone. */
+/** Brings the last searches that an older version kept with the session to this phone's own store. */
 @Stable
 class Recents(private val live: Live, private val main: Boolean) {
-    val words get() = live.data.list("recents")
-
     fun start() {
         // Import the original profile once. Never import into a new browser profile.
         val owner = live.account.self?.id ?: return
@@ -104,10 +102,6 @@ class Recents(private val live: Live, private val main: Boolean) {
                 live.data.save("recents", old?.optJSONArray("words").words().take(20))
         }
     }
-
-    fun add(text: String) = live.data.remember("recents", text)
-    fun drop(text: String) = live.data.save("recents", words - text)
-    fun wipe() = live.data.save("recents", emptyList())
 }
 
 /** All communities the reader has joined, with the starred ones first. */

@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,8 +15,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Communities worth a look, and the way into search. */
 class DiscoverScreen : Screen {
@@ -29,60 +30,79 @@ class DiscoverScreen : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        val listing = remember { listing ?: Listing(live, "explore", address, arrange = { rows -> topics = rows.filterIsInstance<Topic>(); placed(rows) }).also { this.listing = it } }
+        val listing = remember { listing ?: Listing(live, "explore", address, arrange = { rows -> topics = rows.filterIsInstance<Topic>().filter { it.path.trim('/').count { mark -> mark == '/' } == 1 }; placed(rows) }).also { this.listing = it } }
+        val first = listing.rows.firstOrNull { it is Heading }?.id
+        val pick = { app.show { Interests(app, live) } }
         Framed(app, {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(colors.field)
-                .clickable(role = Role.Button) { app.open(SearchScreen("")) }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tap(Icons.Menu, "Communities and feeds") { app.drawer = true }
+                Label("Explore", Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, colors.text, FontWeight.Bold)
+                Tap(Icons.Chat, "Reddit Answers, on Reddit’s own page") { app.reveal("/answers/", "Reddit Answers") }
+            }
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().height(SearchHeight - 8.dp).clip(colors.box).background(colors.well).border(1.dp, colors.edge, colors.box)
+                .clickable(role = Role.Button) { app.open(SearchScreen("")) }.padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Search, colors.quiet, Modifier.padding(end = 10.dp), 20.dp)
-                Label("Search Reddit", size = 16, color = colors.quiet)
+                Label("Search Reddit", size = 16, color = colors.quiet, lines = 1)
             }
         }) {
-            Rows(app, live, listing, state, topInset(), empty = Bare("Nothing to suggest", "Search for a community by name.", Art.BLOOM), bones = false, header = {
-                item("answers") { Line("Reddit Answers", "Ask a question or review past questions on Reddit", glyph = Icons.Chat) { app.reveal("/answers/", "Reddit Answers") } }
-                item("interests") { Line("Pick interests", "Find communities by topic", glyph = Icons.Tag) { app.show { Interests(app, live) } } }
-                if (topics.isNotEmpty()) item("topics") {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-                        for (one in topics) Chip(one.name) { app.open(TopicScreen(one.path, one.name)) }
-                    }
-                }
-            })
+            Rows(app, live, listing, state, topInset(BarHeight + SearchHeight), empty = Bare("Nothing to suggest", "Search for a community by name, or pick what you like.", Art.BLOOM, "Pick interests", run = pick), bones = false,
+                // The place of the topics is there from the start, or the list would stay with the row below it.
+                header = if (listing.loaded && listing.rows.isEmpty()) null else ({ item("topics") { if (topics.isNotEmpty()) Topics(topics, null, { app.scope.launch { state.toTop() } }) { app.open(TopicScreen(it.path, it.name)) } } }),
+                row = { row -> if (row is Heading && row.id == first) { Head(row.title, "Pick interests", pick); true } else false })
         }
     }
 
-    override suspend fun top(app: App) { if (state.firstVisibleItemIndex == 0) app.open(SearchScreen("")) else state.toTop() }
+    override suspend fun top(app: App) { if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) app.open(SearchScreen("")) else state.toTop() }
 }
+
+private val SearchHeight = 56.dp
+
+/** All, and the narrower choices. Nothing [chosen] means All. */
+@Composable
+private fun Topics(topics: List<Topic>, chosen: String?, all: () -> Unit, choose: (Topic) -> Unit) =
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
+        Chip("All", on = chosen == null, action = all)
+        for (one in topics) Chip(one.name, on = one.path == chosen) { choose(one) }
+    }
 
 /** Without the topics, and without a heading that nothing stands under. */
 private fun placed(rows: List<applet.Row>) = rows.filter { it !is Topic }.let { all -> all.filterIndexed { at, one -> one !is Heading || all.getOrNull(at + 1) is Community } }
 
+/** Communities of one topic. Its narrower topics change the list in place. */
 class TopicScreen(private val path: String, private val name: String) : Screen {
     override val key = "topic:$path"
-    override val address = path
-    private var listing: Listing? = null
+    private var chosen by mutableStateOf<String?>(null)
+    override val address get() = chosen ?: path
+    private val lists = HashMap<String, Pair<Listing, LazyListState>>()
     private var under by mutableStateOf<List<Topic>>(emptyList())
-    private val state = LazyListState()
 
-    @Composable
-    override fun Draw(app: App, live: Live) {
-        val listing = remember { listing ?: Listing(live, "explore", path, arrange = { rows -> under = rows.filterIsInstance<Topic>().filter { it.path != path && it.path.startsWith(path.trimEnd('/') + "/") }; placed(rows) }).also { this.listing = it } }
-        Framed(app, { Crown(app, name) }) {
-            Rows(app, live, listing, state, topInset(), empty = Bare("Nothing to suggest", art = Art.BLOOM), bones = false, header = {
-                if (under.isNotEmpty()) item("topics") {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) { for (one in under) Chip(one.name) { app.open(TopicScreen(one.path, one.name)) } }
-                }
-            })
+    private fun held(live: Live) = address.let { at ->
+        lists.getOrPut(at) {
+            Listing(live, "explore", at, arrange = { rows ->
+                if (at == path) under = rows.filterIsInstance<Topic>().filter { it.path != path && it.path.startsWith(path.trimEnd('/') + "/") }
+                placed(rows)
+            }) to LazyListState()
         }
     }
 
-    override suspend fun top(app: App) = state.toTop()
+    @Composable
+    override fun Draw(app: App, live: Live) {
+        val (listing, state) = held(live)
+        Framed(app, { Crown(app, name) }) {
+            Rows(app, live, listing, state, topInset(), empty = Bare("Nothing to suggest", "Try another topic, or search by name.", Art.BLOOM), bones = false,
+                header = if (listing.loaded && listing.rows.isEmpty() && under.isEmpty()) null else ({ item("topics") { if (under.isNotEmpty()) Topics(under, chosen, { chosen = null }) { chosen = it.path } } }))
+        }
+    }
+
+    override suspend fun top(app: App) { app.live?.let { held(it).second.toTop() } }
 }
 
 enum class Find(val label: String) { POSTS("Posts"), COMMUNITIES("Communities"), COMMENTS("Comments"), MEDIA("Media"), PEOPLE("People") }
 
-enum class Rank(val label: String) { RELEVANCE("Relevance"), HOT("Hot"), TOP("Top"), NEW("New"), COMMENTS("Comment count") }
+enum class Rank(val label: String) { RELEVANCE("Relevance"), HOT("Hot"), TOP("Top"), NEW("New"), COMMENTS("Most comments") }
 
-/** Search in all of Reddit, or only [inside] one community. */
-class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS) : Screen {
+/** Search in all of Reddit, or only [inside] one community, which may bring the [flairs] of its posts. */
+class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS, private val flairs: List<String> = emptyList()) : Screen {
     private var inside by mutableStateOf(inside)
     override val key = "search:$inside:$initial:$text"
     override val address get() = if (writing || asked.isEmpty()) "/search/" else resultsPath.removePrefix("/svc/shreddit")
@@ -99,8 +119,6 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
     private var suggestionsBlocked = false
 
     private val resultsPath: String get() {
-        // Reddit has no order for communities and people.
-        val ranked = find != Find.COMMUNITIES && find != Find.PEOPLE
         return Site.search(asked, find.name.lowercase(), if (ranked) rank.name.lowercase() else "", if (ranked && span != Span.ALL) span.name.lowercase() else "", inside)
     }
 
@@ -118,8 +136,20 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
         if (asked != text) lists.clear()
         asked = text
         writing = false
-        live.recents.add(asked)
+        live.data.remember(past, asked)
     }
+
+    /** What was searched in one community is kept apart from the rest. */
+    private val past get() = if (inside.isEmpty()) "recents" else "recents.${inside.lowercase()}"
+
+    /** Opens a place that was named in full, and keeps it with the recent searches. */
+    private fun visit(app: App, live: Live, name: String) {
+        if (inside.isEmpty()) live.data.remember(past, name)
+        app.open(if (name.startsWith("u/")) ProfileScreen(name.drop(2)) else CommunityScreen(name.drop(2)))
+    }
+
+    /** Reddit has no order for communities and people. */
+    private val ranked get() = find != Find.COMMUNITIES && find != Find.PEOPLE
 
     @Composable
     override fun Draw(app: App, live: Live) {
@@ -139,11 +169,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Back, "Back") { focus.clearFocus(); app.back() }
-                if (inside.isNotEmpty()) Tap(Icons.Close, "Search all Reddit instead of r/$inside") {
-                    inside = ""
-                    lists.clear()
-                }
-                Field(text, { text = it; writing = true }, if (inside.isEmpty()) "Search Reddit" else "Search r/$inside", Modifier.weight(1f).focusRequester(field), one = true, act = ImeAction.Search, capitals = false, done = { focus.clearFocus(); go(live, text) }) {
+                Field(text, { text = it; writing = true }, if (inside.isEmpty()) "Search Reddit" else "Search r/$inside", Modifier.padding(start = 2.dp, end = 12.dp).weight(1f).focusRequester(field), one = true, glyph = Icons.Search, act = ImeAction.Search, capitals = false, done = { focus.clearFocus(); go(live, text) }) {
                     if (text.isNotEmpty()) Tap(Icons.Close, "Clear", tint = colors.quiet, size = 18.dp) { text = ""; writing = true; runCatching { field.requestFocus() } }
                 }
             }
@@ -155,54 +181,74 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
             if (writing) Ideas(app, live) { focus.clearFocus(); go(live, it) }
             else {
                 val (listing, state) = held(live)
-                Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = Bare("Nothing found", "Check the spelling, or use fewer words.", Art.STRATA), bones = find != Find.COMMUNITIES && find != Find.PEOPLE, header = {
+                val wider = ranked && span != Span.ALL
+                Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = Bare("Nothing for “$asked”" + if (wider) " " + span.label.lowercase() else "", if (wider) "Check the spelling or look further back." else "Check the spelling, or use fewer words.", Art.STRATA,
+                    if (wider) "Search all time" else if (inside.isNotEmpty()) "Search all of Reddit" else "") { if (wider) span = Span.ALL else inside = "" },
+                    bones = ranked && find != Find.MEDIA, group = if (find == Find.MEDIA) ::pairs else null, header = {
                     val page = listing.guestPage
                     if (page != null && listing.rows.isEmpty() && !listing.failed)
                         item("website") { Line(page.label, glyph = Icons.Globe) { page.open(app, live) } }
-                    if (find != Find.COMMUNITIES && find != Find.PEOPLE) item("rank") {
-                        Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
-                            Chip(rank.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Rank.entries) if (find != Find.COMMENTS || one != Rank.HOT && one != Rank.COMMENTS) SheetChoice(one.label, one == rank) { rank = one; app.hide() } } }
-                            Chip(span.label, glyph = Icons.Clock, more = true) { app.show { SheetTitle("Posts from"); for (one in Span.entries) SheetChoice(one.label, one == span) { span = one; app.hide() } } }
+                    if (ranked || inside.isNotEmpty()) item("rank") {
+                        Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().background(colors.card).ruled().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
+                            if (inside.isNotEmpty()) Within()
+                            if (ranked) Chip(rank.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Rank.entries) if (find != Find.COMMENTS || one != Rank.HOT && one != Rank.COMMENTS) SheetChoice(one.label, one == rank) { rank = one; app.hide() } } }
+                            if (ranked) Chip(span.label, on = span != Span.ALL, more = true) { app.show { SheetTitle("Posted in"); for (one in Span.entries.reversed()) SheetChoice(one.label, one == span) { span = one; app.hide() } } }
                         }
                     }
-                }, row = { row -> if (find == Find.MEDIA && row is Found && row.image.isNotEmpty()) { Large(app, row); true } else false })
+                })
             }
         }
     }
 
+    /** Names the community that is searched. A tap searches everything instead. */
+    @Composable
+    private fun Within() = Chip("r/$inside", on = true, close = true) { inside = "" }
+
     /** Before the search: what was searched before, and communities whose names fit. */
     @Composable
+    @OptIn(ExperimentalLayoutApi::class)
     private fun Ideas(app: App, live: Live, go: (String) -> Unit) = LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(top = topInset(), bottom = BarHeight + 24.dp)) {
         val words = text.trim()
-        if (words.isNotEmpty()) item("go") { Line("Search for “$words”", if (inside.isEmpty()) "" else "in r/$inside", glyph = Icons.Search) { go(words) } }
+        val kept = live.data.list(past).filter { it.contains(words, true) }
+        if (inside.isNotEmpty()) item("inside") { Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).animateItem(null, null, Motion.fade())) { Within() } }
+        if (words.isNotEmpty()) item("go") { Phrase(words, Icons.Search) { go(words) } }
         if (words.length > 1 && inside.isEmpty()) {
             // Someone who types u/ or r/ names one place, so it comes first.
-            communityName(words)?.let { name ->
-                item("community") { Line("Go to r/$name", glyph = Icons.Communities) { app.open(CommunityScreen(name)) } }
+            val place = communityName(words)
+            val person = Regex("/?u/([A-Za-z0-9_-]{2,21})").matchEntire(words)?.groupValues?.get(1) ?: words.takeIf { place == null && Regex("[A-Za-z0-9_-]{3,20}").matches(it) }
+            if (place != null || ideas.isNotEmpty()) item("communities") { Eyebrow("Communities") }
+            place?.let { name -> item("community") { ListRow({ visit(app, live, "r/$name") }, lead = { Avatar("", 36.dp, name = name, square = true) }) { Label("r/$name", size = 15, weight = FontWeight.Bold, lines = 1) } } }
+            items(ideas.filterNot { it.name.equals(place, true) }, { it.id }) { CommunityRow(app, live, it) { live.data.remember(past, "r/${it.name}") } }
+            person?.let { name ->
+                item("people") { Eyebrow("People") }
+                item("person") { ListRow({ visit(app, live, "u/$name") }, lead = { Avatar("", 36.dp, name = name) }) { Label("u/$name", size = 15, weight = FontWeight.Bold, lines = 1); Label("Go to this profile", Modifier.padding(top = 2.dp), 13, colors.quiet) } }
             }
-            Regex("/?u/([A-Za-z0-9_-]{2,21})").matchEntire(words)?.groupValues?.get(1)?.let { name ->
-                item("named") { Line("Go to u/$name", glyph = Icons.Person) { app.open(ProfileScreen(name)) } }
-            }
-            items(ideas, { it.id }) { CommunityRow(app, live, it) }
-            if (Regex("[A-Za-z0-9_-]{3,20}").matches(words)) item("person") { Line("Go to u/$words", glyph = Icons.Person) { app.open(ProfileScreen(words)) } }
         }
-        val past = live.recents.words.filter { it.contains(words, true) }
-        if (past.isNotEmpty()) {
+        if (kept.isNotEmpty()) {
             item("recent") {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Label("Recent searches", Modifier.weight(1f).semantics { heading() }, 17, colors.text, FontWeight.Bold)
-                    Pill("Clear", quiet = true) { live.recents.wipe() }
+                Eyebrow(if (inside.isEmpty()) "Recent" else "Recent here", link = "Clear all") {
+                    app.ask("Clear all recent searches?", "They’re only on this phone.", "Clear all") { live.data.save(past, emptyList()) }
                 }
             }
-            items(past, { "recent:$it" }) { one ->
-                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { go(one) }.heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Clock, colors.quiet, Modifier.padding(end = 12.dp), 20.dp)
-                    Label(one, Modifier.weight(1f), 16, lines = 1)
-                    Tap(Icons.Close, "Forget $one", tint = colors.quiet, size = 16.dp) { live.recents.drop(one) }
-                }
+            items(kept, { "recent:$it" }) { one ->
+                val place = inside.isEmpty() && (one.startsWith("r/") || one.startsWith("u/")) && one.drop(2).matches(Regex("[A-Za-z0-9_-]+"))
+                ListRow({ if (place) visit(app, live, one) else go(one) }, Modifier.animateItem(null, Motion.grow(), Motion.fade()),
+                    lead = { if (place) Avatar("", 30.dp, name = one, square = one.startsWith("r/")) else Icon(Icons.Clock, colors.quiet, size = 20.dp) },
+                    trail = { Tap(Icons.Close, "Forget $one", tint = colors.quiet, size = 18.dp) { live.data.save(past, live.data.list(past) - one) } }) { Label(one, size = 15, weight = FontWeight.Medium, lines = 1) }
+            }
+        } else if (words.isEmpty()) item("start") {
+            Label(if (inside.isEmpty()) "Search for posts, communities, comments or people." else "Search the posts and comments of r/$inside.", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 30.dp), 15, colors.quiet, align = TextAlign.Center)
+        }
+        if (inside.isNotEmpty() && words.isEmpty() && flairs.isNotEmpty()) {
+            item("flair") { Eyebrow("Flair") }
+            item("flairs") {
+                FlowRow(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) { for (one in flairs) Chip(one) { go("flair:\"${one.replace("\"", "")}\"") } }
             }
         }
     }
+
+    @Composable
+    private fun Phrase(words: String, glyph: Glyph, go: () -> Unit) = ListRow(go, lead = { Icon(glyph, colors.quiet, size = 20.dp) }) { Label(words, size = 15, weight = FontWeight.Medium, lines = 2) }
 
     override val steady get() = true
 
@@ -216,12 +262,4 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
     override suspend fun top(app: App) { app.live?.let { held(it).second.toTop() } }
 }
 
-/** A picture or video that was found, as large as the list is wide. */
-@Composable
-private fun Large(app: App, row: Found) = Column(Modifier.padding(bottom = 8.dp).fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.follow(row.path) }.padding(16.dp)) {
-    Label(if (row.at > 0) "${row.subName} · ${ago(row.at)}" else row.subName, size = 13, color = colors.quiet, lines = 1)
-    Label(row.title, Modifier.padding(vertical = 6.dp), 16, weight = FontWeight.Bold, lines = 2)
-    val box = Modifier.fillMaxWidth().aspectRatio(row.ratio.coerceIn(.8f, 2f))
-    if (row.spoiler || row.nsfw && app.appearance.blur) Box(box.background(colors.field, RoundedCornerShape(12.dp)), Alignment.Center) { Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture") }
-    else Picture(row.image, 640, box, RoundedCornerShape(12.dp), row.title)
-}
+private fun pairs(rows: List<applet.Row>) = tiles(rows, 2)
