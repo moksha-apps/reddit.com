@@ -143,7 +143,6 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         val live = Live(this, session, scope, mountAction)
         this.live = live
         if (profiles.wasUnconfirmed()) tell("The previous sign-in may need to be renewed.")
-        profiles.kept()?.let { tell("${profiles.label(it)} stays. Reddit didn’t say whether anyone is signed in there.", "Accounts") { open(AccountsScreen()) } }
         scope.launch {
             snapshotFlow { Triple(live.account.phase, live.account.ownerScope, live.account.signedOut) }.collect { (phase, _, out) ->
                 if (this@App.live !== live) return@collect
@@ -151,7 +150,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
                 if (phase == Phase.SIGN_IN) {
                     // Only a page that offers to sign in says so. One that is still being drawn says nothing.
                     if (out) profiles.lapse()
-                    if (profiles.shows()) signIn()
+                    if (profiles.attempt?.shown == false) signIn()
                 }
                 if (phase == Phase.READY) {
                     (profiles.joined() ?: profiles.left())?.let { from ->
@@ -270,7 +269,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     fun signOut() {
         val name = live?.account?.self?.name ?: return
-        ask("Sign out of u/$name?", "Reddit opens. Tap your picture there, then Log Out." + if (profiles.order.size > 1) " Your other accounts stay signed in." else "", "Open Reddit", danger = true) { reveal("/", "Sign out") }
+        ask("Sign out of u/$name?", "Reddit opens. Tap your picture there, then Log Out." + if (profiles.ready.size > 1) " Your other accounts stay signed in." else "", "Open Reddit", danger = true) { reveal("/", "Sign out") }
     }
 
     private fun visitSite(page: String, path: String, title: String, current: Boolean = false) {
@@ -281,6 +280,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         opening = true
         scope.launch {
             try {
+                if (!profiles.expose()) { tell("Couldn’t save the account choice."); return@launch }
                 val route = path.removePrefix(Site.ORIGIN).ifEmpty { "/" }
                 val shown = withTimeoutOrNull(10_000) {
                     // A newly mounted action page is already loading the homepage.

@@ -301,13 +301,6 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         before == null || before.id == found.id
     }
 
-    /** Whether nobody is signed in, by the page that is open now and by Reddit's own answer. In doubt it is false. */
-    suspend fun nobody(): Boolean {
-        val page = document
-        if (!signedOut || withTimeoutOrNull(5_000) { asked() } != "nobody") return false
-        return signedOut && page == document
-    }
-
     /** Who Reddit itself says is signed in, or "nobody". Null when it does not answer. */
     private suspend fun asked(): String? = withTimeoutOrNull(10_000) {
         val key = JSONObject().put("kind", "me").put("nonce", "doubt ${++asks}").toString()

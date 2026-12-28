@@ -42,7 +42,9 @@ export const profiles: Area = {
         if (reason instanceof Refused && (reason.status === 401 || reason.status === 403)) return null;
         throw reason;
       });
-      return { rows: [{ k: "me", id: me?.id ? `t2_${me.id}` : "nobody", icon: link(plain(me?.snoovatar_img) || plain(me?.icon_img)), karma: me?.total_karma ?? (me?.link_karma ?? 0) + (me?.comment_karma ?? 0) }] };
+      // Any other answer without a person says nothing about who is signed in.
+      if (me !== null && !me?.id) throw new Unready("unclear");
+      return { rows: [{ k: "me", id: me ? `t2_${me.id}` : "nobody", icon: link(plain(me?.snoovatar_img) || plain(me?.icon_img)), karma: me?.total_karma ?? (me?.link_karma ?? 0) + (me?.comment_karma ?? 0) }] };
     },
     async person({ name }, signal): Promise<Result> {
       const base = `/user/${encodeURIComponent(String(name))}`;

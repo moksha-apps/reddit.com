@@ -25,7 +25,14 @@ fun Accounts(app: App) {
     SheetTitle("Accounts")
     for (id in profiles.order) {
         val active = id == profiles.current
-        ListRow({ if (active) app.hide() else profiles.select(app, id) }, Modifier.semantics { selected = active }, if (active) "Keep using this account" else "Switch to this account",
+        if (!active && profiles.unfinished(id)) ListRow(null, lead = { Portrait(profiles, id) }) {
+            Names(profiles, id)
+            FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
+                Pill("Continue") { profiles.join(app, id) }
+                Pill("Remove", quiet = true) { removal(app, id) }
+            }
+        }
+        else ListRow({ if (active) app.hide() else profiles.select(app, id) }, Modifier.semantics { selected = active }, if (active) "Keep using this account" else "Switch to this account",
             lead = { Portrait(profiles, id) }, trail = if (active) ({ Icon(Icons.Check, colors.danger, Modifier.padding(end = 8.dp), 20.dp) }) else null) { Names(profiles, id) }
     }
     AddRow(app)
@@ -48,7 +55,7 @@ private fun Portrait(profiles: Profiles, id: String) = Avatar(profiles.face(id)?
 private fun Names(profiles: Profiles, id: String, use: Boolean = false) {
     val face = profiles.face(id)
     Label(face?.name ?: profiles.label(id), size = 15, weight = FontWeight.Medium, lines = 1)
-    val detail = listOf(if (face != null && face.karma >= 0) short(face.karma) + " karma" else "", if (use) "in use" else "").filter { it.isNotEmpty() }.joinToString(" · ")
+    val detail = listOf(if (profiles.unfinished(id)) "Sign-in not finished" else "", if (face != null && face.karma >= 0) short(face.karma) + " karma" else "", if (use) "in use" else "").filter { it.isNotEmpty() }.joinToString(" · ")
     if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
 }
 
@@ -109,17 +116,21 @@ fun AccountOptions(app: App, id: String) {
     val live = app.live
     val active = id == profiles.current
     SheetTitle(profiles.name(id))
-    if (active) SheetRow("Notifications", Icons.Bell, value = if (live?.data?.read("alerts") == "true") "On" else "Off") { app.open(notificationSettings()) }
+    if (profiles.unfinished(id)) SheetRow("Continue signing in", Icons.Person) { profiles.join(app, id) }
+    else if (active) SheetRow("Notifications", Icons.Bell, value = if (live?.data?.read("alerts") == "true") "On" else "Off") { app.open(notificationSettings()) }
     else SheetRow("Switch to this account", Icons.Swap) { profiles.select(app, id) }
-    if (!active || live?.account?.phase != Phase.READY) SheetRow("Sign in again", Icons.Reload) { if (active) app.signIn() else profiles.join(app, id) }
-    if (id != "default") SheetRow("Remove from this phone", Icons.Leave, colors.danger) {
-        val drafts = profiles.drafts(id)
-        app.ask("Remove ${profiles.name(id)}?", "You’ll be signed out here only." + when (drafts) {
-            0 -> ""
-            1 -> " 1 draft for this account is deleted from this phone."
-            else -> " $drafts drafts for this account are deleted from this phone."
-        }, "Remove", danger = true) { profiles.remove(app, id) }
-    }
+    if (!profiles.unfinished(id) && (!active || live?.account?.phase != Phase.READY)) SheetRow("Sign in again", Icons.Reload) { if (active) app.signIn() else profiles.join(app, id) }
+    if (id != "default") SheetRow("Remove from this phone", Icons.Leave, colors.danger) { removal(app, id) }
     else if (active && live?.account?.phase == Phase.READY) SheetRow("Sign out", Icons.Leave, colors.danger) { app.signOut() }
     else if (!active) Label("The first account stays on this phone. Switch to it to sign it out.", Modifier.padding(16.dp), 13, colors.quiet)
+}
+
+/** Asks before an account, or a sign-in that was not finished, leaves this phone. */
+private fun removal(app: App, id: String) {
+    val drafts = app.profiles.drafts(id)
+    app.ask("Remove ${app.profiles.name(id)}?", "You’ll be signed out here only." + when (drafts) {
+        0 -> ""
+        1 -> " 1 draft for this account is deleted from this phone."
+        else -> " $drafts drafts for this account are deleted from this phone."
+    }, "Remove", danger = true) { app.profiles.remove(app, id) }
 }
