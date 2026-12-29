@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -56,6 +57,22 @@ fun Modifier.leaves(gone: () -> Boolean): Modifier {
 /** The keys that press what has the focus. */
 private val PRESSES = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
 
+/** Counts something that is drawn over the pages, until it has left. */
+@Composable
+fun Layer(app: App) = DisposableEffect(Unit) { app.layers++; onDispose { app.layers-- } }
+
+/**
+ * Whether what moves in can be used: from when half of it is there until it is closed. A finger that pulls it back down does not
+ * take that away, since the same finger still holds it.
+ */
+@Composable
+fun come(wanted: Boolean, open: () -> Float): State<Boolean> {
+    val here = remember { mutableStateOf(false) }
+    if (!wanted) here.value = false
+    LaunchedEffect(wanted) { if (wanted) { snapshotFlow { open() >= HALF }.first { it }; here.value = true } }
+    return here
+}
+
 /** The panel at the bottom for menus and choices. It follows the finger, and keeps its content while it slides away. */
 @Composable
 fun SheetHost(app: App, shut: () -> Boolean = { false }) {
@@ -67,6 +84,8 @@ fun SheetHost(app: App, shut: () -> Boolean = { false }) {
         else { open.animateTo(0f, Motion.fall()); last = null }
     }
     val content = last ?: return
+    Layer(app)
+    val here by come(app.sheet != null) { open.value }
     val scope = rememberCoroutineScope()
     val height = remember { floatArrayOf(1f) }
     // Once the sheet is closed only the slide above moves it. A finger that is still down would stop that slide halfway.
@@ -97,7 +116,7 @@ fun SheetHost(app: App, shut: () -> Boolean = { false }) {
         }
     }
     val edge = colors.edge
-    Box(Modifier.fillMaxSize().leaves { app.sheet == null || shut() }) {
+    Box(Modifier.fillMaxSize().leaves { !here || shut() }) {
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .4f * open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } }
             .semantics { contentDescription = "Close"; onClick { app.hide(); true } })
         Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 24.dp).widthIn(max = 640.dp).fillMaxWidth()
@@ -123,8 +142,10 @@ fun AskHost(app: App, shut: () -> Boolean = { false }) {
     }
     // The guard reads [last], since one question can follow another without this box leaving.
     val question = last ?: return
+    Layer(app)
+    val here by come(app.question === last) { open.value }
     val shape = RoundedCornerShape(if (colors.square) 4.dp else 12.dp)
-    Box(Modifier.fillMaxSize().leaves { app.question !== last || shut() }.drawBehind { drawRect(Color.Black, alpha = .5f * open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
+    Box(Modifier.fillMaxSize().leaves { !here || shut() }.drawBehind { drawRect(Color.Black, alpha = .5f * open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
         .systemBarsPadding().imePadding().padding(24.dp), Alignment.Center) {
         Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().graphicsLayer { alpha = open.value; scaleX = .96f + .04f * open.value; scaleY = scaleX }
             .clip(shape).background(colors.page).border(1.dp, colors.edge, shape).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = question.title }

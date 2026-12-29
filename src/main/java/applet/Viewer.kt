@@ -71,7 +71,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
     val lifted get() = if (moved == 0 && !from.isEmpty) "$mark/$first" else ""
 
     /** How much of the viewer is here, from 0 in the page to 1 on the whole screen. */
-    private fun here(visits: Visits) = if (visits.leaving === this || visits.leaving == null && visits.top === this) visits.cover.value else 1f
+    private fun here(visits: Visits) = visits.come(this)
 
     private fun Modifier.flies(visits: Visits, ratio: Float, drag: () -> Float) = graphicsLayer {
         val here = here(visits)
@@ -125,7 +125,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
 
     @Composable
     private fun Chrome(modifier: Modifier, shown: () -> Float, content: @Composable () -> Unit) =
-        AnimatedVisibility(chrome, modifier.graphicsLayer { alpha = shown() }.leaves { !chrome || shown() < FAINT }, fadeIn(Motion.quick()), fadeOut(Motion.fade())) { content() }
+        AnimatedVisibility(chrome, modifier.graphicsLayer { alpha = shown() }.leaves { !chrome || shown() < HALF }, fadeIn(Motion.quick()), fadeOut(Motion.fade())) { content() }
 
     @Composable
     private fun Pictures(app: App, live: Live, drag: Animatable<Float, *>, far: Float, shown: () -> Float) {

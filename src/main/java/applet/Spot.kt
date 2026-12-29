@@ -27,14 +27,14 @@ fun Modifier.grows(app: App, page: Screen, from: Rect): Modifier {
     val visits = app.visits
     fun moves() = page === (visits.leaving ?: visits.top)
     // The page itself slides in too. That part is taken off again, so the path between the two places is straight.
-    fun aside(width: Float) = (1f - visits.cover.value) * width * Motion.step
+    fun aside(width: Float) = (1f - visits.come(page)) * width * Motion.step
     return onGloballyPositioned { at ->
-        if (moves() && (visits.cover.value == 1f || rest[0] == null))
+        if (moves() && (visits.come(page) == 1f || rest[0] == null))
             rest[0] = Rect(at.positionInWindow().let { it.copy(x = it.x - aside(app.pageWidth)) }, Size(at.size.width.toFloat(), at.size.height.toFloat()))
     }.graphicsLayer {
-        val cover = visits.cover.value
+        val cover = visits.come(page)
         val own = rest[0]
-        if (own == null || own.isEmpty || cover == 1f || !moves()) return@graphicsLayer
+        if (own == null || own.isEmpty || cover == 1f) return@graphicsLayer
         scaleX = lerp(from.width / own.width, 1f, cover)
         scaleY = scaleX
         translationX = (from.center.x - own.center.x) * (1f - cover) - aside(app.pageWidth)

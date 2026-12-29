@@ -73,7 +73,7 @@ fun Connecting(app: App, restart: () -> Unit) = BoxWithConstraints(Modifier.fill
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Snagged(app: App, snag: Snag, modifier: Modifier, restart: () -> Unit) =
-    Column(modifier.widthIn(max = 560.dp).fillMaxWidth().leaves { app.sheet != null || app.question != null }.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(28.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+    Column(modifier.widthIn(max = 560.dp).fillMaxWidth().leaves { app.raised }.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(28.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
         val account = app.live?.account
         val still = !app.opening
         // Somebody was proven here in this run, so only their own account may come back.

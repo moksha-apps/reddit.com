@@ -131,7 +131,9 @@ fun ToastHost(app: App) {
         if (current != null) {
             last = current
             shown.animateTo(1f, Motion.rise())
-            delay(if (current.action == null) 3_000 else 6_000)
+            // Under a sheet or a question it can't be read or pressed, so its time waits.
+            var left = if (current.action == null) 12 else 24
+            while (left > 0) { delay(250); if (!app.busy) left-- }
             app.quiet(current)
         } else {
             shown.animateTo(0f, Motion.fall())
@@ -139,8 +141,9 @@ fun ToastHost(app: App) {
         }
     }
     val toast = last ?: return
+    val here by come(app.toast === last) { shown.value }
     Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(bottom = BarHeight + 12.dp, start = 12.dp, end = 12.dp), Alignment.BottomCenter) {
-        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().leaves { app.toast !== last }.graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 24.dp.toPx() }
+        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().leaves { !here || app.busy }.graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 24.dp.toPx() }
             .clip(colors.box).background(colors.toast).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite }
             .heightIn(min = 48.dp).padding(start = 16.dp, end = if (toast.action == null) 16.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
             toast.glyph?.let { Icon(it, colors.onToast, Modifier.padding(end = 12.dp), 20.dp) }

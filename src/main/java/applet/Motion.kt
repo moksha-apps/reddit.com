@@ -76,8 +76,8 @@ class Pace : MotionDurationScale {
 /** The phone shows no animations, so nothing waits for one either. */
 suspend fun still() = currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f
 
-/** Below this a page or a bar is too faint to know what a tap on it would do. */
-const val FAINT = .3f
+/** Whatever moves in can be used once this much of it is there, and what lies below once this much of that has gone. */
+const val HALF = .5f
 
 /** A small bounce each time [mark] changes, such as a vote being cast. Nothing moves when it first shows. */
 @Composable

@@ -26,9 +26,11 @@ fun DrawerHost(app: App, live: Live, shut: () -> Boolean) {
     LaunchedEffect(app.drawer) { if (app.drawer) open.animateTo(1f, Motion.rise()) else open.animateTo(0f, Motion.fall()) }
     val there by remember { derivedStateOf { open.value > 0f } }
     if (!there && !app.drawer) return
+    Layer(app)
+    val here by come(app.drawer) { open.value }
     val scope = rememberCoroutineScope()
     val edge = colors.edge
-    BoxWithConstraints(Modifier.fillMaxSize().leaves { !app.drawer || shut() }) {
+    BoxWithConstraints(Modifier.fillMaxSize().leaves { !here || shut() }) {
         val room = minOf(326.dp, maxWidth - 48.dp)
         val width = with(androidx.compose.ui.platform.LocalDensity.current) { room.toPx() }
         val drag = Modifier.draggable(rememberDraggableState { by -> scope.launch { if (app.drawer) open.snapTo((open.value + by / width).coerceIn(0f, 1f)) } }, Orientation.Horizontal,

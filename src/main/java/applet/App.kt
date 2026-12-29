@@ -200,8 +200,21 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         }
     }
 
+    /** How many sheets, questions and drawers are drawn, with the ones that are still on their way out. */
+    var layers by mutableIntStateOf(0)
+    /** A sheet, a question or the drawer stands over the pages, or has not quite left. */
+    val raised get() = sheet != null || question != null || drawer || layers > 0
+    /** Something stands over the pages and the bars, so nothing in them can be used. */
+    val busy get() = raised || opening || profiles.switching || unproven
+    /** A layer or a page is on its way out. */
+    val passing get() = visits.passing || layers > listOf(sheet != null, question != null, drawer).count { it }
+    /** Somebody can see [page] and use it: it is in front, nothing covers it, and the applet itself is in front. */
+    fun shows(page: Screen) = visits.ready(page) && !busy && !connecting && front && !away
+
     /** Back closes the nearest layer first. False when nothing is left to close. */
     fun back(): Boolean = when {
+        // One movement is one Back. Another one meanwhile would close something that nobody has seen yet.
+        passing || profiles.switching -> true
         question != null -> { question = null; true }
         sheet != null -> { sheet = null; true }
         drawer -> { drawer = false; true }
@@ -218,11 +231,11 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** How far a sheet follows the finger of a Back gesture. */
     val lean = Animatable(0f)
     /** Nothing is left for Back to close, so the system may show what is behind the applet. */
-    val bottom get() = question == null && sheet == null && !drawer && !cancels && visits.tab == Tab.HOME && visits.stack.size == 1
+    val bottom get() = !raised && !passing && !profiles.switching && !cancels && visits.tab == Tab.HOME && visits.stack.size == 1
 
     /** Shows what Back would leave behind while the finger still moves. */
     fun peek(progress: Float) {
-        if (question != null || unproven) return
+        if (question != null || unproven || passing) return
         if (sheet != null || drawer) scope.launch { lean.snapTo(progress) } else if (!visits.top.steady) visits.peek(progress)
     }
 
@@ -386,36 +399,112 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
     var leaving by mutableStateOf<Screen?>(null)
         private set
     /** How far the top page, or the one that is leaving, covers the one below. */
-    val cover = Animatable(1f)
+    val cover = Part()
     private var motion: Job? = null
     private var peeking = false
+
+    /** How far the page of a newly chosen tab has come in, and from which side. */
+    val entry = Part()
+    var way = 1
+        private set
+    /** The page of the tab before. It fades out while the new one comes in. */
+    var past by mutableStateOf<Screen?>(null)
+        private set
+    private var turn: Job? = null
+
+    /** A share from 0 to 1. Unlike an Animatable it takes a new value at once, also in the middle of a movement that was just stopped. */
+    class Part {
+        var value by mutableFloatStateOf(1f)
+        suspend fun to(end: Float, spec: androidx.compose.animation.core.AnimationSpec<Float>) =
+            androidx.compose.animation.core.animate(value, end, animationSpec = spec) { now, _ -> value = now }
+    }
+
+    /** Where a page was drawn: how far aside and down in pixels, how solid, and how far it had come. */
+    class Place(val x: Float, val y: Float, val alpha: Float, val cover: Float)
+    /** Each page writes down where it was drawn last. */
+    val drawn = HashMap<Screen, Place>()
+    /**
+     * When one movement takes over from another, the places all pages had at that moment, from the lowest page up. Each page then moves
+     * from there to its new place over the length of [blend], so nothing jumps. A page that has no new place stays and fades.
+     */
+    var held by mutableStateOf<Map<Screen, Place>>(emptyMap(), referentialEqualityPolicy())
+        private set
+    val blend = Part()
+
+    /** All pages that are drawn, from the lowest up. The page below the top one stays composed, so Back shows it at once. */
+    val pages: List<Screen> get() {
+        val list = ArrayList<Screen>()
+        past?.let { list += it }
+        list += stack.takeLast(if (leaving == null) 2 else 1)
+        leaving?.let { list += it }
+        // The ones that only fade keep their place among the others, below the page on top.
+        var below = -1
+        for (page in held.keys) {
+            val at = list.indexOf(page)
+            if (at >= 0) below = at
+            else { below = (below + 1).coerceAtMost(list.lastIndex); list.add(below, page) }
+        }
+        return list
+    }
+
+    /** Pages are on their way. */
+    val moving get() = leaving != null || past != null || cover.value != 1f || entry.value != 1f || held.isNotEmpty()
+    /** Something is on its way out. */
+    val passing get() = leaving != null || past != null
+
+    /** The one page that can be used, from the moment most of it shows. While pages change places there is never a second one. */
+    fun ready(page: Screen) = page === top && entry.value >= HALF && if (leaving == null) cover.value >= HALF else cover.value < HALF
+
+    /** How far [page] has come, from 0 to 1, for what moves inside it. */
+    fun come(page: Screen): Float {
+        if (page === (leaving ?: top)) return cover.value
+        val from = held[page]?.cover ?: return 1f
+        return if (page === top || page in stack) from + (1f - from) * blend.value else from
+    }
+
+    /** Notes where every page is now, for a movement that takes over. */
+    private fun hold() {
+        val now = pages
+        drawn.keys.retainAll(now.toSet())
+        held = LinkedHashMap<Screen, Place>().apply { for (page in now) drawn[page]?.let { put(page, it) } }
+    }
+
+    /** Runs a movement to its end, together with the way there from the places in [held]. */
+    private suspend fun go(what: Part, to: Float, spec: androidx.compose.animation.core.AnimationSpec<Float>) {
+        val from = held
+        coroutineScope {
+            if (from.isNotEmpty()) launch { blend.to(1f, spec) }
+            what.to(to, spec)
+        }
+        if (held === from) held = emptyMap()
+    }
 
     /** Waits for the frame that builds a new page. A movement that starts together with it would lose its first part to that long frame. */
     private suspend fun built() { androidx.compose.runtime.withFrameNanos { } }
 
     /** Waits until no page moves, so what arrives meanwhile is not built in the middle of a movement. It never waits for long. */
-    suspend fun rest() { withTimeoutOrNull(600) { snapshotFlow { leaving == null && past == null && cover.value == 1f && entry.value == 1f }.first { it } } }
+    suspend fun rest() { withTimeoutOrNull(600) { snapshotFlow { !moving }.first { it } } }
 
     fun push(screen: Screen) {
         motion?.cancel()
         peeking = false
+        if (leaving != null || cover.value != 1f || held.isNotEmpty()) hold()
         leaving = null
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            if (still()) { cover.snapTo(1f); stack.add(screen); return@launch }
-            cover.snapTo(0f)
+            if (still()) { held = emptyMap(); cover.value = 1f; stack.add(screen); return@launch }
+            blend.value = 0f
+            cover.value = 0f
             stack.add(screen)
             built()
-            cover.animateTo(1f, if (screen.rises) Motion.rise() else Motion.page())
+            go(cover, 1f, if (screen.rises) Motion.rise() else Motion.page())
         }
     }
 
+    /** Puts [screen] in the place of the top page. When that one is moving, the new one goes on with its movement. */
     fun swap(screen: Screen) {
-        motion?.cancel()
-        peeking = false
-        leaving = null
+        settle()
         stack.add(screen)
         if (stack.size > 2) close(stack.removeAt(stack.lastIndex - 1))
-        scope.launch { cover.snapTo(1f) }
     }
 
     fun pop(): Boolean {
@@ -423,31 +512,39 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
         motion?.cancel()
         val led = peeking
         peeking = false
+        // The page goes back from where it is, so only what an earlier movement left behind has to be held.
+        val other = leaving != null
+        if (other || held.isNotEmpty()) hold()
         leaving = stack.removeAt(stack.lastIndex).also(close)
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            if (still()) { leaving = null; cover.snapTo(1f); return@launch }
+            if (still()) { held = emptyMap(); leaving = null; cover.value = 1f; return@launch }
+            blend.value = 0f
+            // Another page was leaving above this one, which has not moved yet.
+            if (other) cover.value = 1f
             built()
             // A page that a finger already moved goes on from there at once.
-            cover.animateTo(0f, if (led) Motion.settle() else if (leaving?.rises == true) Motion.fall() else Motion.pageAway())
+            go(cover, 0f, if (led) Motion.settle() else if (leaving?.rises == true) Motion.fall() else Motion.pageAway())
             leaving = null
-            cover.snapTo(1f)
+            cover.value = 1f
         }
         return true
     }
 
     /** Moves the top page a little aside, so the one below can be seen. */
     fun peek(progress: Float) {
-        if (stack.size < 2 || leaving != null) return
+        if (stack.size < 2 || passing) return
+        // A page that is still coming in is not pulled ahead by the finger.
+        if (!peeking && cover.value != 1f) return
         peeking = true
         motion?.cancel()
-        motion = scope.launch(start = CoroutineStart.UNDISPATCHED) { cover.snapTo(1f - progress * .35f) }
+        cover.value = 1f - progress * .35f
     }
 
     fun settle() {
         if (!peeking) return
         peeking = false
         motion?.cancel()
-        motion = scope.launch { cover.animateTo(1f, Motion.settle()) }
+        motion = scope.launch { cover.to(1f, Motion.settle()) }
     }
 
     fun reset() {
@@ -455,45 +552,39 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
         pop()
     }
 
-    /** How far the page of a newly chosen tab has come in, and from which side. */
-    val entry = Animatable(1f)
-    var way = 1
-        private set
-    /** The page of the tab before. It fades out while the new one comes in, from as much as [seen] of it showed. */
-    var past by mutableStateOf<Screen?>(null)
-        private set
-    var seen = 1f
-        private set
-    private var turn: Job? = null
-
-    /** Goes to another tab. During a change it goes on from there: back to the tab that still fades out, or away from the one half come in. */
+    /** Goes to another tab. During a change every page goes on from where it is, also back to the tab that still fades out. */
     fun select(next: Tab) {
         motion?.cancel()
         turn?.cancel()
         peeking = false
+        if (moving) hold()
         leaving = null
         val old = top
-        val before = past
         way = if (next > tab) 1 else -1
         turn = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            cover.snapTo(1f)
-            val far = entry.value
+            cover.value = 1f
             tab = next
-            if (still()) { past = null; entry.snapTo(1f); return@launch }
-            val back = top === before
-            entry.snapTo(if (back) 1f - far else 0f)
-            seen = if (back) 1f else far
+            if (still()) { past = null; held = emptyMap(); entry.value = 1f; return@launch }
+            blend.value = 0f
+            entry.value = 0f
             past = old
-            if (!back) built()
-            entry.animateTo(1f, Motion.tab())
+            built()
+            go(entry, 1f, Motion.tab())
             past = null
         }
     }
 
     fun clear() {
+        motion?.cancel()
+        turn?.cancel()
+        peeking = false
+        held = emptyMap()
+        drawn.clear()
         leaving = null
         past = null
         tab = Tab.HOME
         for ((tab, stack) in stacks) { stack.forEach(close); stack.clear(); tab.make?.let { stack.add(it()) } }
+        cover.value = 1f
+        entry.value = 1f
     }
 }

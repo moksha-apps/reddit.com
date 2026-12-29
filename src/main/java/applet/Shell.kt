@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 
 /** Everything on screen: the open pages, the bars and what floats over them. */
 @Composable
@@ -23,7 +24,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
     val live = app.live
     Box(Modifier.fillMaxSize()) {
         val reading = live != null && live.account.phase in setOf(Phase.READY, Phase.GUEST)
-        val modal = live?.account?.covered != true && (app.sheet != null || app.question != null)
+        val modal = live?.account?.covered != true && app.raised
         if (live != null && reading) Pages(app, live)
         else if (!app.connecting) Box(Modifier.fillMaxSize().leaves { modal }) {
             Welcome(app, live, reconnect)
@@ -36,11 +37,13 @@ fun Shell(app: App, reconnect: () -> Unit) {
                 computer.nirvana.moksha.runtime.MokshaSettings.show(app.context)
             }
         }
-        if (!reading && live?.account?.covered != true && !app.profiles.switching) {
-            SheetHost(app)
-            AskHost(app)
+        if (!reading) {
+            if (!app.ended && live?.account?.covered != true) ToastHost(app)
+            if (live?.account?.covered != true && !app.profiles.switching) {
+                SheetHost(app)
+                AskHost(app)
+            }
         }
-        if (!app.ended && live?.account?.covered != true) ToastHost(app)
     }
 }
 
@@ -51,46 +54,55 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
     LaunchedEffect(app.away) { if (app.away) focus.clearFocus() }
     key(live.account.self?.id) {
         val visits = app.visits
-        val leaving = visits.leaving
-        val bare = visits.top.bare
-        // The page below stays composed, so Back shows it at once.
-        val pages = listOfNotNull(visits.past) + visits.stack.takeLast(if (leaving == null) 2 else 1) + listOfNotNull(leaving)
+        val pages = visits.pages
+        val moved = visits.leaving ?: visits.top.takeIf { visits.stack.size > 1 }
+        val below = if (visits.leaving != null) visits.top else visits.stack.getOrNull(visits.stack.size - 2)
         Beneath(app) {
-            if (wide && !bare) BottomBar(app, live, Modifier, rail = true)
+            if (wide && !visits.top.bare) BottomBar(app, live, Modifier, rail = true)
             Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().onSizeChanged { app.pageWidth = it.width.toFloat() }.nestedScroll(app.bars)) {
                 pages.forEachIndexed { index, page ->
                     key(page) {
                         // The page of the tab before fades out in place, below those of the open tab.
                         val old = page === visits.past
-                        val under = !old && index < pages.lastIndex
-                        val upper = index == pages.lastIndex && index > 0 && pages[index - 1] !== visits.past
+                        val upper = !old && page === moved
+                        val under = !old && page === below
+                        // One that no longer has a place stays where a movement was broken off, and fades.
+                        val spare = !old && !upper && !under && page !== visits.top
                         // The view behind all pages has this colour already. Only a page that moves over another one paints its own.
                         val paper = colors.ground
                         // Covered, it cannot be reached. It is still drawn when the page above lets it through.
                         val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
                         Box(Modifier.fillMaxSize().graphicsLayer {
                             val entry = visits.entry.value
-                            if (old) {
-                                alpha = visits.seen * (1f - entry)
-                                translationX = -entry * 28.dp.toPx() * visits.way
-                                return@graphicsLayer
-                            }
-                            alpha = entry
-                            translationX = (1f - entry) * 28.dp.toPx() * visits.way
-                            // The viewer moves its own picture, from where it was tapped and back.
-                            if (upper && page.clear) Unit // The viewer moves its own picture.
-                            else if (upper && page.rises) translationY = (1f - visits.cover.value) * size.height
+                            val cover = visits.cover.value
+                            var x = if (old) -entry * 28.dp.toPx() * visits.way else (1f - entry) * 28.dp.toPx() * visits.way
+                            var y = 0f
+                            var solid = if (old) 1f - entry else entry
+                            if (old || page.clear) Unit // The viewer moves its own picture, from where it was tapped and back.
+                            else if (upper && page.rises) y = (1f - cover) * size.height
                             else if (upper) {
                                 // It comes in from close by while it fades, so the eye never has to cross the whole screen.
-                                translationX = (1f - visits.cover.value) * size.width * Motion.step
-                                alpha = entry * (visits.cover.value / .6f).coerceAtMost(1f)
-                            } else if (under && !pages.last().rises && !pages.last().clear) translationX = -visits.cover.value * size.width * Motion.step / 3
-                        }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.leaves { old || page === visits.leaving || under && visits.leaving == null || upper && visits.cover.value < FAINT || visits.entry.value < FAINT }.drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f)) drawRect(paper) }
+                                x = (1f - cover) * size.width * Motion.step
+                                solid = entry * (cover / .6f).coerceAtMost(1f)
+                            } else if (under && moved?.rises != true && moved?.clear != true) x = -cover * size.width * Motion.step / 3
+                            visits.held[page]?.let { from ->
+                                val blend = visits.blend.value
+                                if (spare) { x = from.x; y = from.y; solid = if (page in visits.stack) from.alpha else from.alpha * (1f - blend) }
+                                else { x = lerp(from.x, x, blend); y = lerp(from.y, y, blend); solid = lerp(from.alpha, solid, blend) }
+                            }
+                            alpha = solid
+                            translationX = x
+                            translationY = y
+                            visits.drawn[page] = Visits.Place(x, y, solid, visits.come(page))
+                        }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.leaves { !visits.ready(page) }
+                            .drawBehind { if (!page.clear && (upper && (visits.leaving != null || visits.cover.value < 1f) || index > 0 && visits.held.isNotEmpty())) drawRect(paper) }
                             .pointerInput(Unit) { detectTapGestures { } }) { CompositionLocalProvider(LocalFront provides (page === visits.top)) { Page(page, app, live) } }
                     }
                 }
             }
         }
+        val bare = visits.top.bare
+        ToastHost(app)
         // Each of these guards only its own place. A guard on a box that fills the screen would take the touches of the pages below.
         if (!bare && !wide) BottomBar(app, live, Modifier.align(Alignment.BottomStart).graphicsLayer { translationY = app.bars.level * size.height }.leaves { app.bars.away || app.busy })
         val shut = { live.account.covered || app.opening }
@@ -111,9 +123,6 @@ private fun Page(page: Screen, app: App, live: Live) { page.Draw(app, live) }
 @Composable
 private fun Beneath(app: App, content: @Composable RowScope.() -> Unit) =
     Row(Modifier.fillMaxSize().leaves { app.busy }, content = content)
-
-/** Something stands over the pages and the bars. */
-private val App.busy get() = sheet != null || question != null || drawer || opening || profiles.switching || live?.account?.covered == true
 
 /** Public choices are independent of the website's account check. */
 @Composable
