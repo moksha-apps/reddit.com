@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
@@ -47,6 +48,9 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         private set
     /** Private rows are hidden: the reader was away, and may have changed the account there. */
     var covered by mutableStateOf(false)
+        private set
+    /** How often the page was covered. What was started before the last time does not count any more. */
+    var losses by mutableIntStateOf(0)
         private set
     private val current = MutableStateFlow(0L)
     val proof: StateFlow<Long> = current.asStateFlow()
@@ -223,6 +227,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     fun cover() {
+        losses++
         covering()
         generation++
         covered = true
@@ -260,6 +265,9 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     /** Whose account this is, while that is proven. */
     val owner get() = ownerScope.takeIf { phase == Phase.READY && !covered && current.value != 0L }
+
+    /** Who is reading and under which proof. It equals an earlier one only while neither changed. Null while nobody may see the page. */
+    val stand: Any? get() = if (guestReadable) phase else owner?.let { it to current.value }
 
     /** Asks the page once more whether it is still [person]. */
     suspend fun still(person: String): Boolean = try {
