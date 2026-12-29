@@ -6,6 +6,7 @@ import computer.nirvana.moksha.sdk.Session
 import java.security.MessageDigest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONException
 import org.json.JSONObject
 
 /** A name for what is stored for one account, which does not say whose it is. */
@@ -34,13 +35,15 @@ class Journal(private val session: Session) {
     /** [told]: the reader heard about it. [known]: Reddit answered it. [aside]: the reader put it aside, still unconfirmed. */
     data class Left(val identity: Submission, val told: Boolean, val known: Boolean, val aside: Boolean)
 
-    /** What is still here. */
-    suspend fun left(owner: String): List<Left> = lock.withLock {
-        val stored = try { session.get(COLLECTION, ownerKey(owner), Json)?.value } catch (_: ClientFailure) { null } ?: return emptyList()
-        stored.keys().asSequence().map { id ->
-            val entry = stored.getJSONObject(id)
-            Left(Submission(entry.getString("context"), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision")), entry.optBoolean("told"), entry.optBoolean("known"), entry.optBoolean("aside"))
-        }.toList()
+    /** What is still here, or null when it can't be read. Then nobody knows what was sent before. */
+    suspend fun left(owner: String): List<Left>? = lock.withLock {
+        try {
+            val stored = session.get(COLLECTION, ownerKey(owner), Json)?.value ?: return emptyList()
+            stored.keys().asSequence().map { id ->
+                val entry = stored.getJSONObject(id)
+                Left(Submission(entry.getString("context"), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision")), entry.optBoolean("told"), entry.optBoolean("known"), entry.optBoolean("aside"))
+            }.toList()
+        } catch (_: ClientFailure) { null } catch (_: JSONException) { null }
     }
 
     private suspend fun change(owner: String, edit: (JSONObject) -> Unit): Boolean = lock.withLock {
