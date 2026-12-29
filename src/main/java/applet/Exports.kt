@@ -48,7 +48,8 @@ class Exports(private val app: App) {
             running.remove(job)?.let(app::quiet)
             val now = same()
             ended(mine.kept && now)
-            when {
+            // The notice of a save that still runs stays. How this one ended would hide it.
+            if (running.values.none { it != null && it === app.toast }) when {
                 now -> app.tell(if (mine.kept) "Saved to your ${word}s" else "The $word couldn’t be saved")
                 // Only the person who asked hears that nothing was kept. One guest can't be told from the next, so guests don't.
                 !mine.kept && here() && owner != null && account.ownerScope == owner ->
