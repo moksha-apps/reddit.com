@@ -79,7 +79,7 @@ class Unread(private val live: Live) {
         live.scope.launch {
             val owner = live.account.owner
             if (owner == null || !live.alerts.on) { at = 0; return@launch }
-            val answer = live.reader.read("bell")
+            val answer = live.reader.read("bell", wanted = { live.alerts.on })
             if (owner != live.account.ownerScope || live.account.covered || at != now) return@launch
             val bell = answer.rows.firstOrNull() as? Bell
             if (!answer.good || bell == null) { at = 0; return@launch }

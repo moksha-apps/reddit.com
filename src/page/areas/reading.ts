@@ -57,10 +57,11 @@ async function thread(root: ParentNode, signal: AbortSignal, early: (rows: Row[]
       continue;
     }
     const cursors = node.querySelectorAll('input[name="cursor"]');
-    if (cursors.length !== 1 || !MORE.test(attr(node, "src"))) continue;
-    const form = { cursor: attr(cursors[0]!, "value") };
+    // Only the one kind of row that is known can be loaded here. Another keeps its place and leads to the post on Reddit.
+    const known = cursors.length === 1 && MORE.test(attr(node, "src"));
+    const form = known ? { cursor: attr(cursors[0]!, "value") } : {};
     const id = `more:${parent || "top"}:${rows.length}`;
-    rows.push({ k: "more", id, parent, depth, at: attr(node, "src"), form, count: number(attr(node.querySelector("faceplate-number"), "number") || new URL(attr(node, "src"), location.origin).searchParams.get("comments-remaining")) });
+    rows.push({ k: "more", id, parent, depth, at: known ? attr(node, "src") : "", form, count: number(attr(node.querySelector("faceplate-number"), "number") || /[?&]comments-remaining=(\d+)/.exec(attr(node, "src"))?.[1] || "0") });
   }
   // The website also draws a plain link beside most of these, for a browser without scripts.
   const open = new Set(rows.filter(row => row.k === "more").map(row => row.parent));

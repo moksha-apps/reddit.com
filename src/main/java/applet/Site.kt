@@ -45,7 +45,8 @@ class Answer(val status: String, val head: JSONObject, val rows: List<Row>, val 
 class Reader(private val session: Session, private val account: Account) {
     private val count = AtomicLong(System.nanoTime())
 
-    suspend fun read(kind: String, vararg fields: Pair<String, Any>, early: ((Answer) -> Unit)? = null): Answer {
+    /** Asks Reddit for one thing. Nothing more is asked, and no answer counts, once it is not [wanted] any more. */
+    suspend fun read(kind: String, vararg fields: Pair<String, Any>, wanted: () -> Boolean = { true }, early: ((Answer) -> Unit)? = null): Answer {
         val ask = JSONObject().put("kind", kind)
         for ((name, value) in fields) ask.put(name, value)
         val guest = account.phase == Phase.GUEST
@@ -56,14 +57,14 @@ class Reader(private val session: Session, private val account: Account) {
         return if (guest) withTimeoutOrNull(8_000) {
             if (account.connection.first { it != ReaderState.WAITING } == ReaderState.CONNECTED &&
                 account.guestReadable && (kind != "popular" || account.onPopular))
-                collect(ask, true, early) else UNAVAILABLE
-        } ?: UNAVAILABLE else collect(ask, false, early)
+                collect(ask, true, wanted, early) else UNAVAILABLE
+        } ?: UNAVAILABLE else collect(ask, false, wanted, early)
     }
 
-    private suspend fun collect(ask: JSONObject, guest: Boolean, early: ((Answer) -> Unit)?): Answer {
+    private suspend fun collect(ask: JSONObject, guest: Boolean, wanted: () -> Boolean, early: ((Answer) -> Unit)?): Answer {
         val person = account.self?.id
         val generation = account.guestGeneration
-        fun active() = if (guest) account.guestReadable && generation == account.guestGeneration
+        fun active() = wanted() && if (guest) account.guestReadable && generation == account.guestGeneration
             else account.phase == Phase.READY && account.self?.id == person && !account.covered
         var first: Answer? = null
         val rows = ArrayList<Row>()
