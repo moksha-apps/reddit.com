@@ -68,10 +68,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
     private var chrome by mutableStateOf(true)
     /** Which picture or video shows, counted from the one that was opened. */
     private var moved by mutableIntStateOf(0)
-    /** Whether the reader hears the videos here. It opens with sound. */
-    private var loud = video?.silent == false
-    /** Back silences it at once. The picture still flies back to its place. */
-    override fun close(app: App) { if (video != null) app.playback.mute() }
+    val plays get() = video != null
     val lifted get() = if (moved == 0 && !from.isEmpty) "$mark/$first" else ""
 
     /** How much of the viewer is here, from 0 in the page to 1 on the whole screen. */
@@ -277,18 +274,8 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         val pager = rememberPagerState { queue.size }
         val scope = rememberCoroutineScope()
         fun name(at: Int) = queue[at].first?.id ?: queue[at].second.poster
-        // It decides what plays and is heard only as the page in front. One that opens above it takes both, and Back returns them.
-        val top = LocalFront.current
-        DisposableEffect(top) {
-            if (top) {
-                playback.held = true
-                playback.want(name(pager.settledPage), rests = true)
-                if (playback.muted && loud) playback.sound()
-            }
-            onDispose { if (top) { loud = !playback.muted; playback.held = false; playback.mute() } }
-        }
-        // Leaving the applet or looking at Reddit itself lets go of the video.
-        val front = top && app.front && !app.away && live.account.covered != true
+        // It decides what plays only as the page in front. Leaving the applet or looking at Reddit itself lets go of the video.
+        val front = LocalFront.current && app.front && !app.away && live.account.covered != true
         LaunchedEffect(front, pager.settledPage) {
             moved = pager.settledPage
             if (front && playback.failed != name(pager.settledPage)) playback.want(name(pager.settledPage), rests = true)
@@ -315,7 +302,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Shade.copy(alpha = .8f), Shade.copy(alpha = 0f)))).statusBarsPadding().padding(start = 4.dp, end = 4.dp, bottom = 40.dp)) {
                     Tap(Icons.Close, "Close", tint = Paper, size = 22.dp) { app.leave() }
                     Spacer(Modifier.weight(1f))
-                    if (!film.silent && !playback.silent) Tap(if (playback.muted) Icons.SoundOff else Icons.SoundOn, if (playback.muted) "Turn sound on" else "Turn sound off", tint = Paper, size = 22.dp) { playback.sound() }
+                    if (!playback.muted || !film.silent && !playback.silent) Tap(if (playback.muted) Icons.SoundOff else Icons.SoundOn, if (playback.muted) "Turn sound on" else "Turn sound off", tint = Paper, size = 22.dp) { playback.sound() }
                     Tap(Icons.Settings, "Video settings", tint = Paper, size = 22.dp) { app.show { Choices(app, film) } }
                 }
             }

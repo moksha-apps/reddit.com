@@ -342,13 +342,18 @@ private fun VideoBox(app: App, post: Post, video: Video, wide: Int) {
     val playing = playback.current == post.id
     val reels = LocalReels.current
     Box(Modifier.fillMaxWidth().aspectRatio(video.shape).clip(Corner).reel(post.id)
-        .lifts(app, "${post.id}/0", "Open video", Role.Button) { app.open(ViewerScreen(video = video, post = post, from = it, films = reels?.films?.invoke().orEmpty())) }.background(Color.Black).semantics { contentDescription = "Video: ${post.title}" }, Alignment.Center) {
+        .lifts(app, "${post.id}/0", "Open video", Role.Button) {
+            app.open(ViewerScreen(video = video, post = post, from = it, films = reels?.films?.invoke().orEmpty()))
+            // Opening a page silences everything. This press is for the sound of this very video.
+            playback.want(post.id, rests = true)
+            if (!video.silent) playback.hear(post.id)
+        }.background(Color.Black).semantics { contentDescription = "Video: ${post.title}" }, Alignment.Center) {
         if (playing && LocalFront.current) Reel(playback, post.id, video, Modifier.fillMaxSize())
         // The still picture stays until the first frame is really there.
         if (!playing || !playback.drawn) Picture(video.poster, wide, Modifier.fillMaxSize(), back = Color.Black)
         if (!playing) PlayMark()
         if (video.seconds > 0) Note(clock(video.seconds), Modifier.align(Alignment.BottomStart).padding(8.dp))
-        if (playing && !video.silent && !playback.silent) Box(Modifier.align(Alignment.BottomEnd).size(48.dp).clip(CircleShape).clickable(role = Role.Button) { playback.sound() }.semantics { contentDescription = if (playback.muted) "Turn sound on" else "Turn sound off" }, Alignment.Center) {
+        if (playing && (!playback.muted || !video.silent && !playback.silent)) Box(Modifier.align(Alignment.BottomEnd).size(48.dp).clip(CircleShape).clickable(role = Role.Button) { playback.sound() }.semantics { contentDescription = if (playback.muted) "Turn sound on" else "Turn sound off" }, Alignment.Center) {
             Box(Modifier.size(30.dp).background(Color.Black.copy(alpha = .65f), CircleShape), Alignment.Center) { Icon(if (playback.muted) Icons.SoundOff else Icons.SoundOn, Color.White, size = 16.dp) }
         }
     }

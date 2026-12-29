@@ -55,7 +55,7 @@ class Live(private val app: App, val session: Session, val scope: CoroutineScope
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { false }
     }
-    val account: Account = Account(session, scope, { app.closeWebsite() }) { app.forget() }
+    val account: Account = Account(session, scope, { app.closeWebsite() }, { app.playback.silence() }) { app.forget() }
     val reader = Reader(session, account)
     val journal = Journal(session)
     val actions = Actions(session, account, journal, scope) { app.tell(it) }
@@ -106,9 +106,9 @@ class Desk(private val session: Session, private val account: Account, private v
 class App(val context: Activity, val appearance: Appearance, val scope: CoroutineScope) {
     val profiles = Profiles(context)
     val images = Images(context.applicationContext, scope)
-    val visits = Visits(scope) { it.close(this) }
+    val visits: Visits = Visits(scope, { playback.silence() }) { it.close(this) }
     val bars = Bars()
-    val playback = Playback(context.applicationContext, scope, images::bytes)
+    val playback: Playback = Playback(context.applicationContext, scope, images::bytes) { (visits.top as? ViewerScreen)?.plays == true }
     var live by mutableStateOf<Live?>(null)
     /** How often the reader came back to the applet. A list that failed while they were away tries again once. */
     var returns by mutableIntStateOf(0)
@@ -387,9 +387,12 @@ enum class Tab(val label: String, val line: Glyph, val fill: Glyph, val make: ((
     ME("You", Icons.Person, Icons.PersonFill, { MeScreen() })
 }
 
-/** Each tab's own pages. The page under the top one stays composed, so Back has nothing to build. A page that is taken away is told through [close]. */
+/**
+ * Each tab's own pages. The page under the top one stays composed, so Back has nothing to build. A page that is taken away
+ * is told through [close]. Before any other page comes to the front [turning] is called, while the old one is still there.
+ */
 @Stable
-class Visits(private val scope: CoroutineScope, private val close: (Screen) -> Unit) {
+class Visits(private val scope: CoroutineScope, private val turning: () -> Unit, private val close: (Screen) -> Unit) {
     var tab by mutableStateOf(Tab.HOME)
         private set
     private val stacks = Tab.entries.associateWith { tab -> mutableStateListOf<Screen>().apply { tab.make?.let { add(it()) } } }
@@ -486,6 +489,7 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
     suspend fun rest() { withTimeoutOrNull(600) { snapshotFlow { !moving }.first { it } } }
 
     fun push(screen: Screen) {
+        turning()
         motion?.cancel()
         peeking = false
         if (leaving != null || cover.value != 1f || held.isNotEmpty()) hold()
@@ -502,6 +506,7 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
 
     /** Puts [screen] in the place of the top page. When that one is moving, the new one goes on with its movement. */
     fun swap(screen: Screen) {
+        turning()
         settle()
         stack.add(screen)
         if (stack.size > 2) close(stack.removeAt(stack.lastIndex - 1))
@@ -509,6 +514,7 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
 
     fun pop(): Boolean {
         if (stack.size < 2) return false
+        turning()
         motion?.cancel()
         val led = peeking
         peeking = false
@@ -548,12 +554,14 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
     }
 
     fun reset() {
+        turning()
         while (stack.size > 2) close(stack.removeAt(1))
         pop()
     }
 
     /** Goes to another tab. During a change every page goes on from where it is, also back to the tab that still fades out. */
     fun select(next: Tab) {
+        turning()
         motion?.cancel()
         turn?.cancel()
         peeking = false
@@ -575,6 +583,7 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
     }
 
     fun clear() {
+        turning()
         motion?.cancel()
         turn?.cancel()
         peeking = false

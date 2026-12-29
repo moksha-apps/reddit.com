@@ -28,7 +28,7 @@ enum class Phase { STARTING, SIGN_IN, GUEST, READY, STUCK }
  * Every move of the page that stays on Reddit's front ends the proof. [proof] is 0 without one and a new number with
  * each fresh one, so whatever reads private data waits for a number above 0.
  */
-class Account(private val session: Session, private val scope: CoroutineScope, private val signedIn: suspend () -> Unit, private val changed: () -> Unit) {
+class Account(private val session: Session, private val scope: CoroutineScope, private val signedIn: suspend () -> Unit, private val covering: () -> Unit, private val changed: () -> Unit) {
     var phase by mutableStateOf(Phase.STARTING)
         private set
     private val reader = MutableStateFlow(ReaderState.WAITING)
@@ -211,6 +211,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     fun cover() {
+        covering()
         generation++
         covered = true
         current.value = 0
