@@ -246,7 +246,6 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
             listing.retry(onReturn = true)
         }
     }
-    if (listing.loaded || listing.failed) SideEffect { app.fresh = false }
     // A short message cannot be scrolled, so bars that slid away over the loading shapes would never come back.
     val short = (listing.loaded || listing.failed) && listing.rows.isEmpty()
     LaunchedEffect(short) { if (short) app.bars.show() }
@@ -263,10 +262,13 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val reels = remember(listing) { Reels() }
     val words = remember(live.data.read("hiddenWords")) { live.data.list("hiddenWords") }
-    val filtered = if (include == null && words.isEmpty()) listing.rows else listing.rows.filter { row ->
-        include?.invoke(row) != false && (row !is Post || words.none { row.title.contains(it, true) || row.text.contains(it, true) })
-    }
-    val shown = if (group == null) filtered else filtered.toList().let { all -> remember(all, group) { group(all) } }
+    // Worked out again only when the rows, the hidden words or the filter change, not each time the list is drawn.
+    val filtered by remember(listing, words, include) { derivedStateOf {
+        if (include == null && words.isEmpty()) listing.rows.toList() else listing.rows.filter { row ->
+            include?.invoke(row) != false && (row !is Post || words.none { row.title.contains(it, true) || row.text.contains(it, true) })
+        }
+    } }
+    val shown by remember(listing, words, include, group) { derivedStateOf { group?.invoke(filtered) ?: filtered } }
     // A group takes one place in the list, so counting places says nothing there about what a filter hid.
     val grouped = group != null && filtered.size == listing.rows.size
     LaunchedEffect(listing, state, grouped) {
@@ -306,7 +308,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                         listing.failed -> Recovery(app, live, listing, whole) { listing.retry() }
                         listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty(), whole, Art.STRATA)
                         slow -> Recovery(app, live, listing, whole, waiting = true) { pull.run() }
-                        !listing.loaded -> if (bones) Bones(now = app.fresh, posts = listing.posts) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
+                        !listing.loaded -> if (bones) Bones(posts = listing.posts) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
                         shown.isEmpty() && listing.rows.isNotEmpty() -> Blank(none.title, none.detail, whole, none.art,
                             action = if (listing.next.isNotEmpty()) "Look further back" else "") { listing.more() }
                         listing.next.isNotEmpty() && filtered.size < listing.rows.size && !listing.loading -> Pill("Load more", quiet = true) { listing.more() }

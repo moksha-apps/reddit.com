@@ -58,6 +58,8 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private var anyway by mutableStateOf(false)
     private val taken get() = !anyway && post?.let { it.gone && it.removed.isNotEmpty() && it.media == null } == true
     private var closed by mutableStateOf(false)
+    /** The post itself has been asked for, whatever came of it. Until then only what the list said of it shows. */
+    private var asked by mutableStateOf(false)
     private var job: Job? = null
     private val branches = mutableSetOf<Job>()
     private val state = LazyListState()
@@ -104,7 +106,10 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                         if (post?.body != null && !again) return@async true
                         val answer = live.reader.read("post", "id" to id)
                         val found = answer.rows.firstOrNull { it.id == id } as? Post
-                        if (found != null) { live.marks.take(listOf(found)); post = found; sub = found.sub } else if (post == null) { if (answer.good || answer.status == "gate") missing = true else failed = true }
+                        Snapshot.withMutableSnapshot {
+                            if (found != null) { live.marks.take(listOf(found)); hold(); post = found; sub = found.sub } else if (post == null) { if (answer.good || answer.status == "gate") missing = true else failed = true }
+                            asked = true
+                        }
                         found != null
                     }
                     if (sub.isEmpty()) whole.await()
@@ -116,6 +121,19 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                 }
             } finally { loading = false }
         }.also { job = it }
+    }
+
+    /**
+     * Keeps the first comment on the screen where it is while the post above it changes its height. A reader at the very top
+     * looks at the post, so there it grows downward.
+     */
+    private fun hold() {
+        if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) return
+        val seen = state.layoutInfo.visibleItemsInfo
+        val ids = rows.mapTo(HashSet<Any>()) { it.id }
+        val first = seen.firstOrNull { it.key in ids } ?: return
+        // A comment at the very top is kept there by the list itself.
+        if (first !== seen.first()) state.requestScrollToItem(first.index, -first.offset)
     }
 
     private fun put(live: Live, answer: Answer) = Snapshot.withMutableSnapshot {
@@ -330,12 +348,21 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             }
             else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = app::follow, show = app.lifting()) }
             else if (post.text.isNotEmpty()) Label(post.text, Modifier.padding(horizontal = 16.dp), 16, height = 23f)
+            // The rest of the post and its buttons come together, so what the reader is about to press does not move away.
+            if (post.body == null && !asked) { Coming(!covered && post.text.isNotEmpty()); return@Column }
             if (!covered && post.body != null && post.cut) Pill("Read the rest on Reddit", Modifier.padding(horizontal = 16.dp), quiet = true) { app.reveal(post.path, "Reddit") }
             if (!covered) post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
             if (!covered) post.cross?.let { CrossBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
             if (post.ratio > 0) Label("${(post.ratio * 100).toInt()}% upvoted", Modifier.padding(start = 16.dp, top = 8.dp), 13, colors.quiet)
             PostBar(app, live, post, reply = { if (!closed && !post.locked && !post.archived && post.comments == 0L) answer(app) else app.scope.launch { state.animateScrollToItem(if (comment.isEmpty()) 1 else 2) } })
         }
+    }
+
+    /** Holds the place of what is still being read: the row of buttons, and the rest of the text if there is [more]. */
+    @Composable
+    private fun Coming(more: Boolean) = Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clearAndSetSemantics { contentDescription = "Loading" }) {
+        if (more) for (wide in listOf(.94f, .6f)) Spacer(Modifier.padding(top = 10.dp).fillMaxWidth(wide).height(9.dp).background(colors.fog, RoundedCornerShape(2.dp)))
+        Box(Modifier.height(60.dp), Alignment.CenterStart) { Spacer(Modifier.fillMaxWidth(.5f).height(42.dp).background(colors.fog, colors.button)) }
     }
 
     @Composable
@@ -378,7 +405,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
 
     private fun answer(app: App) { post?.let { app.member("comment") { app.open(ReplyScreen(id, id, it.path, sub, it.title, it.author)) } } }
 
-    @OptIn(ExperimentalFoundationApi::class)
+    @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
     @Composable
     private fun Comment(app: App, live: Live, row: Remark, under: Int) {
         val held = live.marks.of(row.id)
@@ -408,14 +435,22 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                             val spot = rememberSpot()
                             Avatar(row.avatar, 24.dp, Modifier.padding(end = 7.dp).spot(spot).clip(CircleShape).clickable(onClickLabel = "Open profile") { app.open(ProfileScreen(row.author, from = spot.rect)) }, row.author)
                         }
-                        Label(if (gone) "[deleted]" else row.author, Modifier.weight(1f, false), 14, if (gone) colors.quiet else if (row.author == live.account.self?.name) colors.accent else colors.text, FontWeight.Bold, 1)
-                        if (row.op) Mini("OP", colors.down)
-                        if (row.mod) Mini("MOD", colors.accent)
-                        if (row.admin) Mini("Admin", colors.danger)
-                        if (row.flair.isNotEmpty() && !gone) Label(row.flair, Modifier.padding(start = 6.dp).weight(1f, false).background(colors.field, RoundedCornerShape(2.dp)).padding(horizontal = 6.dp, vertical = 2.dp), 12, weight = FontWeight.Medium, lines = 1)
-                        if (row.pinned) Icon(Icons.Pin, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Pinned")
-                        if (row.locked) Icon(Icons.Lock, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Locked")
-                        Label("· ${ago(row.at)}" + if (row.edited) " · edited" else "", Modifier.padding(start = 6.dp), 13, colors.quiet, lines = 1)
+                        val large = largeText
+                        val name: @Composable (Modifier) -> Unit = {
+                            Label(if (gone) "[deleted]" else row.author, it, 14, if (gone) colors.quiet else if (row.author == live.account.self?.name) colors.accent else colors.text, FontWeight.Bold, if (large) 3 else 1)
+                        }
+                        val tags: @Composable (Modifier) -> Unit = {
+                            if (row.op) Mini("OP", colors.down)
+                            if (row.mod) Mini("MOD", colors.accent)
+                            if (row.admin) Mini("Admin", colors.danger)
+                            if (row.flair.isNotEmpty() && !gone) Label(row.flair, it.padding(start = 6.dp).background(colors.field, RoundedCornerShape(2.dp)).padding(horizontal = 6.dp, vertical = 2.dp), 12, weight = FontWeight.Medium, lines = 1)
+                            if (row.pinned) Icon(Icons.Pin, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Pinned")
+                            if (row.locked) Icon(Icons.Lock, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Locked")
+                            Label("· ${ago(row.at)}" + if (row.edited) " · edited" else "", Modifier.padding(start = 6.dp), 13, colors.quiet, lines = 1)
+                        }
+                        // Large text gives the name its own line, and what stands beside it goes below.
+                        if (large) Column(Modifier.weight(1f)) { name(Modifier); FlowRow(verticalArrangement = Arrangement.Center) { tags(Modifier) } }
+                        else { name(Modifier.weight(1f, false)); tags(Modifier.weight(1f, false)) }
                     }
                     // A folded comment keeps its first words, so one that Reddit folds itself is not a mystery.
                     AnimatedVisibility(shut, enter = Motion.unfold(), exit = Motion.fold()) {

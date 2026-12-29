@@ -83,6 +83,9 @@ fun Label(text: String, modifier: Modifier = Modifier, size: Int = 16, color: Co
 /** Text large enough that a row has to give it more room. */
 val largeText @Composable get() = LocalDensity.current.fontScale > 1.3f
 
+/** A name such as r/trains that is not broken after its first letter when it takes more than one line. */
+fun joined(name: String) = name.replace("/", "/\u2060")
+
 /** One line that gets smaller before it loses its end, for a name or title with little room. */
 @Composable
 fun Fitted(text: String, modifier: Modifier, size: Int, least: Int, color: Color = colors.text) =
@@ -211,15 +214,13 @@ fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp) {
     })
 }
 
-/** The shapes of a few posts, or of rows with a round picture such as comments. They appear after a moment, so a fast answer never flashes them. */
+/** The shapes of a few posts, or of rows with a round picture such as comments. They stand still and are there at once, so a page is never empty. */
 @Composable
-fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = true, now: Boolean = false, posts: Boolean = true) {
-    val shown = remember { Animatable(if (now) 1f else 0f) }
-    LaunchedEffect(Unit) { delay(Motion.patience); shown.animateTo(1f, Motion.quick()) }
+fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = true, posts: Boolean = true) {
     val fill = colors.fog
     @Composable fun bar(width: Float, height: Dp, top: Dp) =
         Spacer(Modifier.padding(top = top).fillMaxWidth(width).height(height).background(fill, RoundedCornerShape(2.dp)))
-    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }.graphicsLayer { alpha = shown.value }) {
+    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }) {
         if (!posts) repeat(count * 2) {
             Row(Modifier.fillMaxWidth().background(colors.card).ruled().padding(16.dp, 13.dp)) {
                 Spacer(Modifier.padding(end = 11.dp).size(37.dp).background(fill, CircleShape))
@@ -386,7 +387,7 @@ fun Way(name: String, value: String = "", detail: String = "", glyph: Glyph? = n
             Label(name, size = 15, weight = FontWeight.Medium)
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 3)
         }
-        if (value.isNotEmpty()) Label(value, Modifier.padding(start = 12.dp).widthIn(max = 150.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
+        if (value.isNotEmpty()) Label(value, Modifier.padding(start = 12.dp).widthIn(max = if (largeText) 110.dp else 150.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
         Icon(Icons.Right, colors.quiet, Modifier.padding(start = 6.dp), 17.dp)
     }
 

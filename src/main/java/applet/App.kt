@@ -128,8 +128,6 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     var away by mutableStateOf(false)
     /** The applet itself is in front. */
     var front by mutableStateOf(true)
-    /** Until the first list has answered. Its loading shapes carry on from the opening screen. */
-    var fresh = true
     /** Reddit itself is being opened. */
     var opening by mutableStateOf(false)
         private set

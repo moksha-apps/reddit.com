@@ -41,8 +41,6 @@ object Motion {
     /** The one small bounce of a vote, a save or a follow. */
     fun <T> pop(): SpringSpec<T> = spring(.55f, 700f)
 
-    /** How long something waits before it shows that it is loading, so a fast answer never flashes. */
-    const val patience = 120L
     /** When a page has come far enough in for the keyboard to rise without a stutter. */
     const val arrive = 280L
     /** How long typing rests before a search goes out. */
