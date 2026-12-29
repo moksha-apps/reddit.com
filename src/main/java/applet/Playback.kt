@@ -118,8 +118,11 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         return true
     }
 
-    /** The button for the sound. While anything can be heard it turns that off. */
-    fun sound() { if (muted) hear(current) else silence() }
+    /**
+     * The button for the sound of [film]. While anything can be heard it always turns that off. It turns the sound on only
+     * where the reader sees the button as [there], and only for the film that is playing.
+     */
+    fun sound(film: String, there: Boolean) { if (!muted) silence() else if (there && film.isNotEmpty() && film == current) hear(film) }
 
     /** The reader just pressed for the sound of [film]. Only what handles that press may call this. */
     fun hear(film: String) { if (silence()) { press = Press(film); raise() } }

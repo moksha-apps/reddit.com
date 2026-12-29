@@ -274,6 +274,8 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         val pager = rememberPagerState { queue.size }
         val scope = rememberCoroutineScope()
         fun name(at: Int) = queue[at].first?.id ?: queue[at].second.poster
+        /** One film stands still in front of the reader, so a press is meant for that one. */
+        fun rests() = app.shows(this) && !app.visits.moving && drag.value == 0f && !pager.isScrollInProgress && pager.settledPage == pager.currentPage && abs(pager.currentPageOffsetFraction) < .01f
         // It decides what plays only as the page in front. Leaving the applet or looking at Reddit itself lets go of the video.
         val front = LocalFront.current.value && app.front && !app.away && live.account.covered != true
         LaunchedEffect(front, pager.settledPage) {
@@ -302,7 +304,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Shade.copy(alpha = .8f), Shade.copy(alpha = 0f)))).statusBarsPadding().padding(start = 4.dp, end = 4.dp, bottom = 40.dp)) {
                     Tap(Icons.Close, "Close", tint = Paper, size = 22.dp) { app.leave() }
                     Spacer(Modifier.weight(1f))
-                    if (!playback.muted || !film.silent && !playback.silent) Tap(if (playback.muted) Icons.SoundOff else Icons.SoundOn, if (playback.muted) "Turn sound on" else "Turn sound off", tint = Paper, size = 22.dp) { playback.sound() }
+                    if (!playback.muted || !film.silent && !playback.silent) Tap(if (playback.muted) Icons.SoundOff else Icons.SoundOn, if (playback.muted) "Turn sound on" else "Turn sound off", tint = Paper, size = 22.dp) { playback.sound(name(pager.currentPage), rests()) }
                     Tap(Icons.Settings, "Video settings", tint = Paper, size = 22.dp) { app.show { Choices(app, film) } }
                 }
             }

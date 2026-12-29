@@ -341,17 +341,18 @@ private fun VideoBox(app: App, post: Post, video: Video, wide: Int) {
     val playback = app.playback
     val playing = playback.current == post.id
     val reels = LocalReels.current
+    val front = LocalFront.current
     Box(Modifier.fillMaxWidth().aspectRatio(video.shape).clip(Corner).reel(post.id)
         .lifts(app, "${post.id}/0", "Open video", Role.Button) {
             app.open(ViewerScreen(video = video, post = post, from = it, films = reels?.films?.invoke().orEmpty()))
             playback.want(post.id, rests = true)
         }.background(Color.Black).semantics { contentDescription = "Video: ${post.title}" }, Alignment.Center) {
-        if (playing && LocalFront.current.value) Reel(playback, post.id, video, Modifier.fillMaxSize())
+        if (playing && front.value) Reel(playback, post.id, video, Modifier.fillMaxSize())
         // The still picture stays until the first frame is really there.
         if (!playing || !playback.drawn) Picture(video.poster, wide, Modifier.fillMaxSize(), back = Color.Black)
         if (!playing) PlayMark()
         if (video.seconds > 0) Note(clock(video.seconds), Modifier.align(Alignment.BottomStart).padding(8.dp))
-        if (playing && (!playback.muted || !video.silent && !playback.silent)) Box(Modifier.align(Alignment.BottomEnd).size(48.dp).clip(CircleShape).clickable(role = Role.Button) { playback.sound() }.semantics { contentDescription = if (playback.muted) "Turn sound on" else "Turn sound off" }, Alignment.Center) {
+        if (playing && (!playback.muted || !video.silent && !playback.silent)) Box(Modifier.align(Alignment.BottomEnd).size(48.dp).clip(CircleShape).clickable(role = Role.Button) { playback.sound(post.id, front.value && app.shows(app.visits.top) && !app.visits.moving) }.semantics { contentDescription = if (playback.muted) "Turn sound on" else "Turn sound off" }, Alignment.Center) {
             Box(Modifier.size(30.dp).background(Color.Black.copy(alpha = .65f), CircleShape), Alignment.Center) { Icon(if (playback.muted) Icons.SoundOff else Icons.SoundOn, Color.White, size = 16.dp) }
         }
     }
