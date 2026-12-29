@@ -107,7 +107,8 @@ class HomeScreen : Screen {
                         empty = when (one) {
                             Feed.FOLLOWING -> Bare("Join a community to fill this", "Posts from places you join show here.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }
                             else -> Bare("Nothing here yet", "Explore communities or try a different feed.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }
-                        }, header = if (one == Feed.FOR_YOU) null else ({ item("controls") { if (!listing.popular || listing.rows.isNotEmpty()) Column {
+                        }, // Latest has no controls. A view that was chosen for it in an earlier version can still be changed.
+                        header = if (one == Feed.FOR_YOU || one == Feed.LATEST && live.data.read("view.$viewKey") == null) null else ({ item("controls") { if (!listing.popular || listing.rows.isNotEmpty()) Column {
                             if (guest) Banner("You’re reading without an account.", glyph = Icons.Person, action = "Sign in") { app.signIn() }
                             Tools(app, live, one, guest, viewKey)
                         } } }), row = { (it.id == seam).also { first -> if (first) Column { Seam(); RowView(app, live, it) } } })
@@ -187,14 +188,16 @@ fun DensitySheet(app: App, live: Live? = null, key: String? = null) {
     SheetTitle("Show posts as")
     val now = if (live != null && key != null) density(app, live, key) else app.appearance.density
     var everywhere by remember { mutableStateOf(false) }
+    val before = remember { app.appearance.density to live?.data?.views().orEmpty() }
     for (one in Density.entries) SheetChoice(one.label, now == one, when (one) { Density.CARD -> Icons.Card; Density.CLASSIC -> Icons.Rows; Density.COMPACT -> Icons.Lines }, one.detail) {
-        if (key == null || everywhere) app.appearance.density = one
-        if (key != null) live?.data?.write("view.$key", if (everywhere) null else one.name)
-        app.hide()
+        if (key == null || everywhere) app.appearance.density = one else live?.data?.write("view.$key", one.name)
+        if (key == null) app.hide()
     }
-    if (key != null) Toggle("Use this everywhere", "Feeds you set one by one keep their own view", everywhere) {
-        everywhere = it
-        if (it) { app.appearance.density = now; live?.data?.write("view.$key", null) }
+    // Every feed and community loses the view of its own. As long as the sheet is open, turning this off brings them back.
+    if (live != null && key != null) Toggle("Use this everywhere", "Replaces the view of every feed and community", everywhere) { on ->
+        everywhere = on
+        app.appearance.density = if (on) now else before.first
+        live.data.write(*(if (on) live.data.views().mapValues { null } else before.second + ("view.$key" to now.name)).toList().toTypedArray())
     }
 }
 

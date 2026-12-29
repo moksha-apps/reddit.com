@@ -35,6 +35,7 @@ class CommunityScreen(val name: String) : Screen {
     private var checking by mutableStateOf(false)
     /** The word Reddit gives for a community that does not open. */
     private var gate by mutableStateOf("")
+    override val bare get() = gate.isNotEmpty()
     private var sort by mutableStateOf(Sort.BEST)
     private var span by mutableStateOf(Span.DAY)
     private val lists = HashMap<String, Listing>()
@@ -85,7 +86,7 @@ class CommunityScreen(val name: String) : Screen {
         val posts = section != Section.WIKI
         val flairs by remember(listing) { derivedStateOf { listing.rows.filterIsInstance<Post>().map { it.flair }.filter { it.isNotEmpty() }.distinct() } }
         val none = about.let { it != null && listing.loaded && listing.rows.isEmpty() || listing.closed != null }
-        if (gate.isNotEmpty() || about?.nsfw == true && posts && none) Column(Modifier.fillMaxSize().padding(bottom = BarHeight)) {
+        if (gate.isNotEmpty() || about?.nsfw == true && posts && none) Column(Modifier.fillMaxSize().padding(bottom = if (bare) 0.dp else BarHeight)) {
             TopBar(app, when (gate) { "quarantined" -> "Quarantined"; "banned" -> "Not available"; "", "gated" -> "Adult community"; else -> "r/$name" })
             Blank(gateway(app, live), Modifier.weight(1f))
         } else Box(Modifier.fillMaxSize()) {

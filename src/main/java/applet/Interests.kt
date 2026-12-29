@@ -10,10 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 private val INTERESTS = listOf(
-    "Making" to listOf("Pottery", "Bookbinding", "Woodwork", "Sewing", "Small engines", "Art", "Cooking"),
-    "Going places" to listOf("Trains", "Maps", "Bridges", "Walking", "Quiet places", "Nature", "Travel"),
-    "Computers" to listOf("Programming", "Android", "Kotlin", "Old machines", "Gaming", "Technology"),
-    "Good company" to listOf("Books", "Music", "Science", "Sports"),
+    "Making" to listOf("Pottery", "Bookbinding", "Woodwork", "Sewing", "Small engines"),
+    "Going places" to listOf("Trains", "Maps", "Bridges", "Walking", "Quiet places"),
+    "Computers" to listOf("Programming", "Android", "Kotlin", "Old machines"),
 )
 
 /** What the reader likes. It stays on this phone and only decides which communities are searched for. */
@@ -32,7 +31,9 @@ class InterestsScreen : Screen {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Label("Pick a few, then see communities to join. What you join shapes For you.", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp), 15, colors.quiet, height = 22f)
                 if (stored == null) Label("What you picked before couldn’t be read. It’s kept as it is, and what you pick now counts only here.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 14, colors.danger, height = 21f)
-                for ((group, topics) in INTERESTS) {
+                // Something picked in an earlier version stays here, so it can be taken back.
+                val others = remember { chosen - INTERESTS.flatMap { it.second }.toSet() }
+                for ((group, topics) in if (others.isEmpty()) INTERESTS else INTERESTS + ("Also picked" to others)) {
                     Eyebrow(group)
                     FlowRow(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                         for (topic in topics) Chip(topic, on = topic in chosen) {

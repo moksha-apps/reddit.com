@@ -21,6 +21,7 @@ private val wide = Modifier.widthIn(max = 720.dp).fillMaxWidth()
 /** Words that keep a post out of every feed on this phone. */
 class HiddenWordsScreen : Screen {
     override val key = "hiddenwords"
+    override val bare = true
     private var text by mutableStateOf("")
     private val state = LazyListState()
 
@@ -58,6 +59,7 @@ class HiddenWordsScreen : Screen {
 /** Everybody the reader blocked, and a field to find somebody to block on Reddit. */
 class BlockedScreen : Screen {
     override val key = "blocked"
+    override val bare = true
     override val address = "/settings/privacy"
     private val prefs = Prefs("privacy")
     private val state = LazyListState()
@@ -99,6 +101,7 @@ private val PERSON = Regex("[\\w-]{2,}")
 /** The communities that stay out of the reader's feeds, and a field to find one to mute on Reddit. */
 class MutedScreen : Screen {
     override val key = "muted"
+    override val bare = true
     override val address = "/settings/privacy"
     private val prefs = Prefs("privacy")
     private val state = LazyListState()
@@ -145,6 +148,7 @@ class MutedScreen : Screen {
 /** How much each joined community may tell. Reddit answers for one community at a time, so only rows in view are asked for. */
 class ByCommunityScreen : Screen {
     override val key = "bycommunity"
+    override val bare = true
     override val address = "/settings/notifications"
     private val state = LazyListState()
 

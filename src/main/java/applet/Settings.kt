@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 /** One page of settings under its bar. */
 open class SettingsPage(private val title: String, override val address: String = "", private val body: @Composable ColumnScope.(App, Live) -> Unit) : Screen {
     override val key = "settings:$title"
+    override val bare = true
     private val scroll = ScrollState(0)
 
     @Composable
@@ -101,7 +102,7 @@ private fun preferences(prefs: Prefs = Prefs("preferences")) = SettingsPage("Pre
     val data = live.data
     if (member) {
         Eyebrow("Language")
-        Way("Languages and translation", detail = "Reddit sets these on its own page") { app.reveal(prefs.address, "Preferences") }
+        for (name in listOf("App language", "Content languages", "Show posts translated")) Way(name, detail = "Opens on Reddit") { app.reveal(prefs.address, "Preferences") }
     }
     Eyebrow("Content")
     if (member) prefs.Known(live) { prefs.Flag(live, "isNsfwContentShown", "Show 18+ posts") }
@@ -114,8 +115,9 @@ private fun preferences(prefs: Prefs = Prefs("preferences")) = SettingsPage("Pre
     Way("Default comment sort", order?.label ?: "Reddit’s choice") {
         app.show {
             SheetTitle("Default comment sort")
-            SheetChoice("Reddit’s choice", order == null) { data.write("commentOrder", null); app.hide() }
-            for (one in Order.entries) SheetChoice(one.label, order == one) { data.write("commentOrder", one.name); app.hide() }
+            SheetChoice("Reddit’s choice", order == null, detail = "The order Reddit gives each post, unless you pick one here") { data.write("commentOrder", null); app.hide() }
+            // Live is for one post at a time. Whoever chose it for all in an earlier version still sees it.
+            for (one in Order.entries) if (one != Order.LIVE || order == one) SheetChoice(one.label, order == one, detail = one.detail) { data.write("commentOrder", one.name); app.hide() }
         }
     }
     Toggle("Fold AutoModerator comments", on = data.read("foldMods") != "false") { data.write("foldMods", it.toString()) }
@@ -169,17 +171,15 @@ private fun feedSettings() = SettingsPage("Feeds on this phone") { app, live ->
         app.show { SheetTitle("Open on"); for (one in feeds) SheetChoice(one.label, opening == one) { data.write("opening", one.name); app.hide() } }
     }
     Way("Default view", look.density.label) { app.show { DensitySheet(app) } }
-    Toggle("Play videos by themselves", "Without sound, while they are in view", look.autoplay) { look.autoplay = it }
+    Toggle("Play videos by themselves", if (!look.autoplay) "Off, so a tap plays them" else if (look.wifiFilms) "Without sound, on Wi-Fi only" else "Without sound, on any connection", look.autoplay) { look.autoplay = it }
     if (look.autoplay) Toggle("Only on Wi-Fi", "On mobile data, tap a video to play it", look.wifiFilms) { look.wifiFilms = it }
     Toggle("Load pictures by themselves", "When off, tap a post to load its picture", !look.tapMedia) { look.tapMedia = !it }
     if (!look.tapMedia) Toggle("Show pictures on mobile data", on = look.mobilePictures) { look.mobilePictures = it }
     Toggle("Keep history", "The last 100 posts you opened, only on this phone", data.read("historyOff") != "true") { data.write("historyOff", (!it).toString()) }
     Eyebrow("Swipes")
     Toggle("Swipe a post to vote or save", "Comments too. Swiping then no longer changes the feed.", look.swipes) { look.swipes = it }
-    if (look.swipes) {
-        Way("Swipe right", look.swipeRight.label) { app.show { SheetTitle("Swipe right"); for (one in Swipe.entries) SheetChoice(one.label, one == look.swipeRight, one.glyph) { look.swipeRight = one; app.hide() } } }
-        Way("Swipe left", look.swipeLeft.label) { app.show { SheetTitle("Swipe left"); for (one in Swipe.entries) SheetChoice(one.label, one == look.swipeLeft, one.glyph) { look.swipeLeft = one; app.hide() } } }
-    }
+    Way("Swipe right", look.swipeRight.label) { app.show { SheetTitle("Swipe right"); for (one in Swipe.entries) SheetChoice(one.label, one == look.swipeRight, one.glyph) { look.swipeRight = one; app.hide() } } }
+    Way("Swipe left", look.swipeLeft.label) { app.show { SheetTitle("Swipe left"); for (one in Swipe.entries) SheetChoice(one.label, one == look.swipeLeft, one.glyph) { look.swipeLeft = one; app.hide() } } }
     Eyebrow("Thread")
     Toggle("Jump button", "Goes to the next comment", data.read("jump") != "false") { data.write("jump", it.toString()) }
     Way("Text size", look.textSize.label) {

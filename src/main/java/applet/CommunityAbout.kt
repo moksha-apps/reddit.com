@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 /** What a community is about, and the way to its rules and to who looks after it. */
 class AboutScreen(private val name: String, private val about: About? = null) : Screen {
     override val key = "about:${name.lowercase()}"
+    override val bare = true
     override val address = "/r/$name/about/"
     private var listing: Listing? = null
     private val state = LazyListState()
@@ -64,6 +65,7 @@ fun Fact(value: String, name: String) = Column(Modifier.semantics(true) { }) {
 /** The rules of a community, in the order its moderators gave them. */
 class RulesScreen(private val name: String, private val rules: List<Rule>) : Screen {
     override val key = "rules:${name.lowercase()}"
+    override val bare = true
     override val address = "/r/$name/about/"
     private val scroll = androidx.compose.foundation.ScrollState(0)
 
@@ -86,6 +88,7 @@ class RulesScreen(private val name: String, private val rules: List<Rule>) : Scr
 /** Who looks after a community, and for what. */
 class TeamScreen(private val name: String, private val team: List<Person>) : Screen {
     override val key = "team:${name.lowercase()}"
+    override val bare = true
     override val address = "/r/$name/about/"
     private val scroll = androidx.compose.foundation.ScrollState(0)
 
@@ -112,6 +115,7 @@ fun Page(app: App, title: String, scroll: androidx.compose.foundation.ScrollStat
 class WikiScreen(private val name: String, private val page: String = "index") : Screen {
     override val address = "/r/$name/wiki/$page/"
     override val key = "wiki:${address.lowercase()}"
+    override val bare = true
     private var listing: Listing? = null
     private val state = LazyListState()
 

@@ -132,8 +132,8 @@ fun AskHost(app: App) {
                 question.form?.invoke()
             }
             FlowRow(Modifier.align(Alignment.End).padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
-                Pill(question.no, quiet = true, height = 44.dp) { app.answered(); question.not() }
-                if (question.danger) Pill(question.yes, fill = colors.danger, ink = colors.onDanger, height = 44.dp) { app.answered(); question.run() }
+                TextButton(question.no) { app.answered(); question.not() }
+                if (question.danger) Pill(question.yes, quiet = true, ink = colors.danger, height = 44.dp) { app.answered(); question.run() }
                 else Pill(question.yes, enabled = question.can(), height = 44.dp) { app.answered(); question.run() }
             }
         }

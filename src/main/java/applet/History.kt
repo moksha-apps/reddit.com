@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -70,12 +71,27 @@ fun LazyListScope.phoneHistory(app: App, live: Live, order: Past = Past.RECENT) 
         else Blank("Nothing opened yet", "Posts you open show here.", art = Art.STILL)
     }
     items(entries, key = { it.id }) { entry ->
-        ListRow({ app.open(ThreadScreen(entry.id, entry.community)) }, Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp), label = "Open post") {
+        ListRow({ app.open(ThreadScreen(entry.id, entry.community)) }, Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp), label = "Open post", trail = { Tap(Icons.Dots, "Post options", tint = colors.quiet, size = 20.dp) { app.show { EntrySheet(app, live, entry) } } }) {
             Label(listOfNotNull("r/" + entry.community, entry.at?.takeIf { it > 0 }?.let(::ago)).joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
             Label(live.marks.of(entry.id).named(entry.title), Modifier.padding(top = 2.dp), 15, weight = FontWeight.Bold, lines = 2, height = 20f)
             val counts = listOfNotNull(entry.score?.let { counted(it, "vote") }, entry.comments?.let { counted(it, "comment") })
             if (counts.isNotEmpty()) Label(counts.joinToString(" · ") + " when opened", Modifier.padding(top = 2.dp), 13, colors.quiet)
         }
+    }
+}
+
+/** What this phone can do with one entry. Its votes and comments are old, so there is no arrow to press. */
+@Composable
+private fun EntrySheet(app: App, live: Live, entry: Opened) {
+    val path = "/comments/${entry.id.removePrefix("t3_")}/"
+    SheetTitle(live.marks.of(entry.id).named(entry.title))
+    if (entry.community.isNotEmpty()) SheetRow("Open r/${entry.community}", Icons.Person) { app.hide(); app.open(CommunityScreen(entry.community)) }
+    SheetRow("Copy link", Icons.Link) { app.hide(); app.copy(Site.ORIGIN + path, "Link") }
+    SheetRow("Share with another app", Icons.Share) { app.hide(); app.share(path) }
+    SheetRow("Open on Reddit", Icons.Globe) { app.hide(); app.reveal(path, "Reddit") }
+    SheetRow("Remove from history", Icons.Trash, detail = "Only from this phone") {
+        app.hide()
+        live.scope.launch { app.tell(if (live.data.forget(entry.id)) "Removed from your history" else "Couldn’t remove that. Try again") }
     }
 }
 

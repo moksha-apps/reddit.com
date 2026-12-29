@@ -143,17 +143,17 @@ fun Tap(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint: Color 
  * and [gold] is for the one main step of a screen.
  */
 @Composable
-fun Pill(text: String, modifier: Modifier = Modifier, quiet: Boolean = false, fill: Color = colors.strong, ink: Color = colors.onStrong,
+fun Pill(text: String, modifier: Modifier = Modifier, quiet: Boolean = false, fill: Color = colors.strong, ink: Color = if (quiet) colors.text else colors.onStrong,
          enabled: Boolean = true, height: Dp = 36.dp, wide: Boolean = false, wrap: Boolean = false, gold: Boolean = false, glyph: Glyph? = null, action: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val shape = colors.button
-    val tint = when { !enabled && !quiet -> colors.quiet; gold -> colors.onChip; quiet -> colors.text; else -> ink }
+    val tint = when { !enabled && !quiet -> colors.quiet; gold -> colors.onChip; else -> ink }
     Box(modifier.heightIn(min = 48.dp).clickable(source, null, enabled, role = Role.Button, onClick = action), Alignment.Center) {
         Row((if (wide) Modifier.fillMaxWidth() else Modifier).alpha(if (enabled || !quiet) 1f else .5f).heightIn(min = height).clip(shape).indication(source, LocalIndication.current)
             .then(when {
                 !enabled && !quiet -> Modifier.background(colors.fog)
                 gold -> Modifier.background(Brush.verticalGradient(0f to colors.gold[0], .48f to colors.gold[1], 1f to colors.gold[2])).border(1.dp, colors.goldEdge, shape)
-                quiet -> Modifier.border(1.dp, colors.edge, shape)
+                quiet -> Modifier.border(1.dp, if (ink == colors.text) colors.edge else ink, shape)
                 else -> Modifier.background(fill)
             }).padding(horizontal = if (height > 40.dp) 20.dp else 14.dp, vertical = 6.dp), Arrangement.Center, Alignment.CenterVertically) {
             glyph?.let { Icon(it, tint, Modifier.padding(end = 8.dp), 18.dp) }

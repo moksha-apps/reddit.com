@@ -122,11 +122,11 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     }
 
     /** How many rows of the list come before the first comment. */
-    private fun above() = if (search) 1 else (if (post == null) 0 else 2) + if (comment.isEmpty()) 0 else 1
+    private fun above() = if (search || comment.isNotEmpty()) 1 else if (post == null) 0 else 2
 
     /** The place in the list of the comment, the sort bar or the foot with this [key], or -1. */
     private fun place(key: Any): Int = when (key) {
-        "sort" -> if (search || post == null) -1 else above() - 1
+        "sort" -> if (search || post == null || comment.isNotEmpty()) -1 else above() - 1
         "foot" -> above() + talk.shown.size
         else -> talk.shown.indexOfFirst { it.row.id == key }.let { if (it < 0) -1 else it + above() }
     }
@@ -250,14 +250,17 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                     LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         val post = post
                         if (missing) item { Blank("This post isn’t here", "It may have been deleted, or it is in a community you can’t see.", art = Art.STRATA, action = "Go back") { app.back() } }
-                        else if (taken) item { Blank(Bare("This post isn’t shown anymore", "Reddit no longer shows what was here. The comments may still open.", Art.STRATA, other = "See comments", also = { anyway = true })) }
-                        else if (post == null && !failed) item { Bones(count = 1) }
+                        else if (taken) item { Blank(Bare("This post isn’t shown anymore", post?.removed.orEmpty().trim().trimEnd('.').ifEmpty { "Reddit no longer shows what was here" } + ". The comments may still open.", Art.STRATA, other = "See comments", also = { anyway = true })) }
+                        else if (post == null && !failed && comment.isEmpty()) item { Bones(count = 1) }
                         if (search) item("found") {
                             Wide { if (query.isNotBlank()) Eyebrow(counted(talk.shown.size.toLong(), "comment")) else Label("Type a word to find it in the comments that are loaded.", Modifier.padding(16.dp), 15, colors.quiet) }
                         } else if (!taken) {
-                            if (comment.isNotEmpty()) item("single") { Wide { Banner("You’re looking at one thread.", glyph = Icons.Comment, action = "All comments") { app.open(ThreadScreen(id, sub, start = this@ThreadScreen.post)) } } }
-                            post?.let { item("post", "post") { Wide { Head(app, live, it) } } }
-                            if (post != null) item("sort", "sort") { Wide { Order(app, live, post) } }
+                            // One thread stands without its post, which is a tap away under All comments.
+                            if (comment.isNotEmpty()) { if (!missing) item("single") { Wide { Banner("You’re looking at one thread.", glyph = Icons.Comment, action = "All comments") { app.open(ThreadScreen(id, sub, start = this@ThreadScreen.post)) } } } }
+                            else if (post != null) {
+                                item("post", "post") { Wide { Head(app, live, post) } }
+                                item("sort", "sort") { Wide { Order(app, live, post) } }
+                            }
                         }
                         if (!taken && (!search || talk.term.isNotEmpty())) items(talk.shown, { it.row.id }, { it.row.javaClass }) { one ->
                             Box(Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.press()).widthIn(max = 720.dp).fillMaxWidth()) {
@@ -269,7 +272,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                                 }
                             }
                         }
-                        if (!taken && (post != null || failed) && !(search && query.isBlank())) item("foot", "foot") {
+                        if (!taken && (post != null || failed || comment.isNotEmpty() && !missing) && !(search && query.isBlank())) item("foot", "foot") {
                             when {
                                 failed -> Failure("The comments didn’t load", "Check your connection, then try again.", open = if (address.isEmpty()) null else ({ app.reveal(address, "Reddit") })) { load(live) }
                                 !loaded -> Bones(count = 2, posts = false)
@@ -306,12 +309,12 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             } else Row(Modifier.fillMaxWidth().background(colors.bar).ruled().statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Back, "Back") { app.back() }
                 val post = post
-                if (comment.isNotEmpty() || post == null) Label(if (comment.isNotEmpty()) "Single thread" else "Post", Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, colors.text, FontWeight.Bold, 1)
+                if (comment.isNotEmpty() || post == null || taken) Label(if (comment.isNotEmpty()) "Single thread" else "Post", Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, colors.text, FontWeight.Bold, 1)
                 else Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = if (post.personal) "Open profile" else "Open community") { app.open(if (post.personal) ProfileScreen(post.author) else CommunityScreen(post.sub)) }, verticalAlignment = Alignment.CenterVertically) {
                     Avatar(post.icon, 26.dp, Modifier.padding(end = 9.dp), if (post.personal) post.author else post.sub, square = !post.personal)
                     Label(post.subName, size = 16, weight = FontWeight.Bold, lines = 1)
                 }
-                if (post != null && !post.personal) Tap(Icons.Search, "Search in community") { app.open(SearchScreen("", post.sub)) }
+                if (post != null && !post.personal && comment.isEmpty() && !taken) Tap(Icons.Search, "Search in community") { app.open(SearchScreen("", post.sub)) }
             }
         }
     }
@@ -374,7 +377,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             if (!covered) post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
             if (!covered) post.cross?.let { CrossBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
             if (post.ratio > 0) Label("${(post.ratio * 100).toInt()}% upvoted", Modifier.padding(start = 16.dp, top = 8.dp), 13, colors.quiet)
-            PostBar(app, live, post, reply = { if (!closed && !post.locked && !post.archived && post.comments == 0L) answer(app) else app.scope.launch { state.animateScrollToItem(if (comment.isEmpty()) 1 else 2) } })
+            PostBar(app, live, post, reply = { if (!closed && !post.locked && !post.archived && post.comments == 0L) answer(app) else app.scope.launch { state.animateScrollToItem(1) } })
         }
     }
 
@@ -389,9 +392,9 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private fun Order(app: App, live: Live, post: Post) = Column {
         Row(Modifier.fillMaxWidth().background(colors.unread).ruled().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val now = order ?: applet.Order.CONFIDENCE
-            if (comment.isEmpty()) Chip(now.label, glyph = Icons.Sort, more = true) {
+            Chip(now.label, glyph = Icons.Sort, more = true) {
                 app.show { SheetTitle("Sort comments"); for (one in applet.Order.entries) SheetChoice(one.label, one == now, detail = one.detail) { app.hide(); if (order != one) { order = one; loaded = false; live.scope.launch { change { with(rows = emptyList()) }; load(live) } } } }
-            } else Label(remarks(post.comments), size = 15, weight = FontWeight.Bold)
+            }
             Spacer(Modifier.weight(1f))
             Tap(Icons.Search, "Search comments", tint = colors.quiet) { authorOnly = false; search = true }
             Tap(Icons.Dots, "Thread options", tint = colors.quiet) { options(app, live) }

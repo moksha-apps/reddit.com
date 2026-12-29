@@ -70,23 +70,34 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     private var clears = 0
     fun forgetOpened() { clears++; write("opened", null) }
 
-    /** Puts [post] at the head of the history. A clear or a change of owner that comes first wins. */
+    /** Puts [post] at the head of the history. */
     suspend fun opened(post: Post, held: Held) {
-        val owner = prefix ?: return
         if (post.gone || post.removed.isNotEmpty()) return
-        val clear = clears
         val entry = applet.opened(post, held)
-        fun still() = prefix == owner && clears == clear && read("historyOff") != "true"
-        log.withLock {
-            if (!still()) return
+        log({ read("historyOff") != "true" }) { posts -> (listOf(entry) + posts.filterNot { it.id == entry.id }).take(100) }
+    }
+
+    /** Takes one post out of the history. False when it may still be there. */
+    suspend fun forget(id: String) = log({ true }) { posts -> posts.filterNot { it.id == id } }
+
+    /** Changes the history away from the main thread. A clear or a change of owner that comes first wins, and then this is false. */
+    private suspend fun log(allowed: () -> Boolean, change: (List<Opened>) -> List<Opened>): Boolean {
+        val owner = prefix ?: return false
+        val clear = clears
+        fun still() = prefix == owner && clears == clear && allowed()
+        return log.withLock {
+            if (!still()) return false
             val text = read("opened")
             val known = past
             val next = withContext(Dispatchers.Default) {
                 val posts = (if (known.owner == owner && known.text == text) known else past(owner, text)).posts ?: return@withContext null
-                val rows = (listOf(entry) + posts.filterNot { it.id == entry.id }).take(100)
+                val rows = change(posts)
                 Past(owner, JSONArray(rows.map { it.stored }).toString(), rows)
-            } ?: return
-            if (still() && read("opened") == text) { write("opened", next.text); past = next }
+            } ?: return false
+            if (!still() || read("opened") != text) return false
+            write("opened", next.text)
+            past = next
+            true
         }
     }
 
@@ -107,6 +118,12 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     fun remember(key: String, value: String, limit: Int = 20) {
         val next = listOf(value) + list(key).filterNot { it.equals(value, true) }
         save(key, next.take(limit))
+    }
+
+    /** The feeds and communities with a view of their own, by the keys they are stored under. */
+    fun views(): Map<String, String?> {
+        val owner = prefix ?: return emptyMap()
+        return prefs.all.filterKeys { it.startsWith(owner + "view.") }.entries.associate { it.key.removePrefix(owner) to it.value as? String }
     }
 
     fun drafts(): Map<String, String> {
