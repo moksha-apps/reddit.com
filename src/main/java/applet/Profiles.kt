@@ -55,15 +55,16 @@ class Profiles(private val context: Context) {
         files("shared_prefs").orEmpty().map { it.name.removePrefix("local.").removeSuffix(".xml") }
             .filter { shape.matches(it) && (context.getSharedPreferences("local.$it", Context.MODE_PRIVATE).all.isNotEmpty() || context.unreadable("local.$it")) }).distinct()
     /**
-     * Nothing was ever stored here: no account, no setting, nothing of the browser, and no file that can't be read. Only
-     * then does the first account open by itself. Anything else without a choice that can be trusted waits for the reader,
-     * also with one account.
+     * Nothing was ever stored here: no account, no setting, nothing of either browser, and no file that can't be read or
+     * was put aside for that. Only then does the first account open by itself. Anything else without a choice that can be
+     * trusted waits for the reader, also with one account.
      */
     private val fresh = prefs.all.isEmpty() && files("app_webview")?.isEmpty() == true &&
-        files("shared_prefs")?.filter { file -> listOf("profiles.", "local.", "appearance.").any(file.name::startsWith) }
-            ?.all(::blank) == true
+        files("shared_prefs")?.filter { file -> STORES.any(file.name::startsWith) }?.all(::blank) == true &&
+        files(context.noBackupFilesDir)?.none { file -> OPENED.any(file.name::startsWith) } == true
     /** What a folder of this applet holds, or null when it can't be read. */
-    private fun files(folder: String) = File(context.dataDir, folder).let { if (it.exists()) it.listFiles()?.toList() else emptyList() }
+    private fun files(folder: String) = files(File(context.dataDir, folder))
+    private fun files(folder: File) = if (folder.exists()) folder.listFiles()?.toList() else emptyList()
     /** The accounts that can be opened. Only a list that reads as one names any besides the first, and never one that is [gone] or [doubtful]. */
     val order = mutableStateListOf<String>().apply { addAll(listed.orEmpty().filterNot { it in gone || doubtful(it) }.ifEmpty { listOf("default") }) }
     /**
@@ -79,11 +80,28 @@ class Profiles(private val context: Context) {
         JSONObject(text("removal.$id")!!).let { Rest(id, it.getString("person"), it.getString("scope"), Rest.Step.valueOf(it.getString("step"))) }
     }.getOrNull()
     /** The account in use. It is empty when the stored choice can't be trusted. Then nothing opens until the reader chooses. */
-    val current = if (fresh) "default" else text("active")?.takeIf { listed != null && it in order }.orEmpty()
+    var current by mutableStateOf(if (fresh) "default" else text("active")?.takeIf { listed != null && it in order }.orEmpty())
+        private set
     val choosing get() = current.isEmpty()
-    /** Stores the choice of a new start before anything else is stored, so a choice that is missing later is known to be lost. */
+    /** Stores the choice of a new start before anything else is stored, so a choice that is missing later is known to be lost. When that fails, the reader has to choose. */
     suspend fun settle() {
-        if (fresh && text("active") == null) withContext(Dispatchers.IO) { prefs.edit().putString("order", "default").putString("active", "default").commit() }
+        if (fresh && text("active") == null && !withContext(Dispatchers.IO) { store(prefs.edit().putString("order", "default").putString("active", "default")) }) current = ""
+    }
+    /** Android goes on with values it could not put on the disk. Here they are taken back, so nothing that a restart would forget counts as stored. */
+    private fun store(edit: SharedPreferences.Editor): Boolean {
+        val before = prefs.all.toMap()
+        if (edit.commit()) return true
+        prefs.edit().clear().apply {
+            for ((key, value) in before) when (value) {
+                is String -> putString(key, value)
+                is Boolean -> putBoolean(key, value)
+                is Int -> putInt(key, value)
+                is Long -> putLong(key, value)
+                is Float -> putFloat(key, value)
+                is Set<*> -> putStringSet(key, value.mapTo(HashSet()) { it.toString() })
+            }
+        }.apply()
+        return false
     }
 
     /** A sign-in that never ended, unless it is the one in use and still under way. Earlier versions made such records of removed accounts too. */
@@ -352,7 +370,7 @@ class Profiles(private val context: Context) {
                     if (damaged && !context.keepAside("profiles")) return@withContext false
                     if (listed == null && !fresh) prefs.all["order"]?.let { edit.putString("order.unread.${System.currentTimeMillis()}", it.toString()) }
                     if (destination.isEmpty()) edit.remove("active") else edit.putString("active", destination)
-                    edit.putString("order", next.joinToString(",")).commit()
+                    store(edit.putString("order", next.joinToString(",")))
                 }
                 if (!saved) { app.tell("Couldn’t save the account choice."); return@launch }
                 if (erase != null) agreed[erase.id] = erase
@@ -381,6 +399,10 @@ class Profiles(private val context: Context) {
     private companion object {
         /** What the reader agreed to erase since this process started, by slot. The stored records say only what is left. */
         val agreed = mutableMapOf<String, Rest>()
+        /** The preferences that say something about an account: what the applet keeps, and what the SDK notes about its browsers. */
+        val STORES = listOf("profiles.", "local.", "appearance.", "moksha.gecko.", "moksha-site-grants.")
+        /** What is left outside of them once a page was open, and the copies of files that could not be read. */
+        val OPENED = listOf("launch-", "renderer-receipts", "moksha-documents", "profiles.", "local.")
         /** The keys that [LocalData.save] stores lists under, besides the searches inside one community. */
         val LISTS = setOf("opened", "recents", "hiddenWords", "interests", "rulesread", HIDDEN)
     }
