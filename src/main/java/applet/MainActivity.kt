@@ -9,7 +9,9 @@ import android.net.NetworkCapabilities
 import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.BackEventCompat
@@ -21,6 +23,7 @@ import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.Lifecycle
 import computer.nirvana.moksha.client.SessionSignal
 import computer.nirvana.moksha.runtime.DebugControls
 import computer.nirvana.moksha.sdk.Session
@@ -31,11 +34,13 @@ class MainActivity : ComponentActivity() {
     private val pace = Pace()
     // Compose's own dispatcher and the phone's animation setting, because the pages animate from here.
     private val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.Main + pace)
-    private lateinit var app: App
+    /** Null until what the phone stored has been read. Until then nothing is drawn, opened or answered. */
+    private var app: App? = null
     private var requestingFor: String? = null
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val owner = requestingFor
         requestingFor = null
+        val app = app ?: return@registerForActivityResult
         val live = app.live ?: return@registerForActivityResult
         if (owner != null && live.account.ownerScope == owner && !live.account.covered) {
             live.alerts.enable(granted)
@@ -44,7 +49,7 @@ class MainActivity : ComponentActivity() {
     }
 
     fun requestAlerts(live: Live) {
-        if (live.account.covered || live !== app.live) return
+        if (live.account.covered || live !== app?.live) return
         if (Build.VERSION.SDK_INT >= 33 && !live.alerts.permitted()) {
             requestingFor = live.account.ownerScope ?: return
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -53,7 +58,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == Intent.ACTION_VIEW) setIntent(intent)
+        val app = app
+        // Before the start is over, the latest intent is the one it goes by.
+        if (app == null || intent.action == Intent.ACTION_VIEW) setIntent(intent)
+        if (app == null) return
         app.incoming = incomingLink(intent)
         app.alert = intent.getStringExtra(Alerts.OPEN)
     }
@@ -81,14 +89,47 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DebugControls.install(this)
-        val appearance = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
-        app = App(this, appearance, scope)
-        watchNetwork(appearance)
         pace.follow(applicationContext, scope.coroutineContext.job)
+        val held = hold()
+        scope.launch {
+            // Files, folders and the check for damage are read here. The main thread only gets the results.
+            val (appearance, profiles) = withContext(Dispatchers.IO) {
+                Appearance(getSharedPreferences("appearance", MODE_PRIVATE)) to Profiles(applicationContext).also { it.inspect() }
+            }
+            begin(App(this@MainActivity, appearance, scope, profiles))
+            held.close()
+        }
+    }
+
+    /**
+     * Keeps the first frame back until this is closed, so the phone goes on showing its start picture and not an empty
+     * page in the wrong colour. After half a second the frame comes anyway: a slow disk must not look like a frozen app.
+     */
+    private fun hold(): java.io.Closeable {
+        val view = window.decorView
+        val until = SystemClock.uptimeMillis() + 500
+        val wait = object : ViewTreeObserver.OnPreDrawListener {
+            var over = false
+            override fun onPreDraw(): Boolean {
+                if (!over && SystemClock.uptimeMillis() < until) return false
+                view.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        }
+        view.viewTreeObserver.addOnPreDrawListener(wait)
+        return java.io.Closeable { wait.over = true }
+    }
+
+    /** Draws the applet and opens the session of the account in use. */
+    private fun begin(app: App) {
+        this.app = app
+        val appearance = app.appearance
+        app.front = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        watchNetwork(appearance)
         app.incoming = incomingLink(intent)
         app.alert = intent.getStringExtra(Alerts.OPEN)
         intent.removeExtra(Alerts.OPEN)
-        paint(appearance.palette())
+        app.paint(appearance.palette())
         // Two pages live side by side. The one behind, for a comment or for Reddit itself, comes to the front only when it is shown.
         val all = FrameLayout(this)
         val behind = FrameLayout(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
@@ -104,7 +145,7 @@ class MainActivity : ComponentActivity() {
                 val tall = app.visits.top.tall && app.live?.account?.phase in setOf(Phase.READY, Phase.GUEST)
                 // Its own opaque background is the only one the graphics chip has to paint.
                 SideEffect { setBackgroundColor(palette.ground.argb()) }
-                LaunchedEffect(palette, tall) { paint(palette, tall) }
+                LaunchedEffect(palette, tall) { app.paint(palette, tall) }
                 val system = LocalDensity.current
                 val size = androidx.compose.ui.unit.Density(system.density, system.fontScale * appearance.textSize.scale)
                 Themed(palette) {
@@ -143,7 +184,6 @@ class MainActivity : ComponentActivity() {
                 if (app.profiles.choosing) return@launch
                 app.profiles.settle()
                 if (app.profiles.choosing) { app.tell("This phone couldn’t store which account is in use. Choose one to try again."); return@launch }
-                app.profiles.inspect()
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.profiles.handle)
                 session = opened
                 root.removeAllViews()
@@ -160,7 +200,7 @@ class MainActivity : ComponentActivity() {
                             root.importantForAccessibility = if (signal.visible) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                             (if (signal.visible) behind else root).bringToFront()
                         }
-                        react(live, signal)
+                        app.react(live, signal)
                     }
                 }
                 opened.mount(MAIN, root, screen, app.palette.ground.argb()) { error ->
@@ -175,33 +215,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun react(live: Live, signal: SessionSignal) {
+    private fun App.react(live: Live, signal: SessionSignal) {
         when (signal) {
-            is SessionSignal.Account -> if (!signal.verified && signal.context == MAIN) { app.playback.stop(); live.account.lost() }
+            is SessionSignal.Account -> if (!signal.verified && signal.context == MAIN) { playback.stop(); live.account.lost() }
             is SessionSignal.Website -> {
-                app.away = signal.visible
-                if (signal.visible) app.playback.stop()
+                away = signal.visible
+                if (signal.visible) playback.stop()
                 live.account.visiting = signal.visible
                 if (signal.visible) {
                     if (live.account.phase == Phase.READY) live.account.doubt()
                     else live.account.visitingGuest(signal.context == MAIN)
-                } else app.returned(signal.context)
+                } else returned(signal.context)
             }
             else -> Unit
         }
     }
 
-    private fun paint(palette: Palette, tall: Boolean = false) {
-        app.palette = palette
+    private fun App.paint(palette: Palette, tall: Boolean = false) {
+        this.palette = palette
         val bars = if (palette.dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
         (if (tall) SystemBarStyle.dark(0) else bars).let { enableEdgeToEdge(it, it) }
         back()
     }
 
-    private fun back() = window.setBackgroundDrawable(if (filled) null else ColorDrawable(app.palette.ground.argb()))
+    private fun back() { app?.let { window.setBackgroundDrawable(if (filled) null else ColorDrawable(it.palette.ground.argb())) } }
 
     override fun onStart() {
         super.onStart()
+        val app = app ?: return
         app.front = true
         val account = app.live?.account ?: return
         if (account.phase != Phase.READY || account.visiting) return
@@ -212,9 +253,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        app.front = false
-        app.playback.stop()
-        app.live?.account?.let { if (it.phase == Phase.READY) it.cover() }
+        app?.run {
+            front = false
+            playback.stop()
+            live?.account?.let { if (it.phase == Phase.READY) it.cover() }
+        }
         super.onStop()
     }
 

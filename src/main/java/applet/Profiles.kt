@@ -223,8 +223,8 @@ class Profiles(private val context: Context) {
     /** What is saved for the account in use is there but can't be read. Nothing is written over it until the reader wants to start with an empty store. */
     var shut by mutableStateOf(false)
         private set
-    /** Looks at that before a session opens, so before anything can be stored there. */
-    suspend fun inspect() { shut = withContext(Dispatchers.IO) { context.unreadable("local.$current") } }
+    /** Looks at that on a thread that may wait for the disk, before a session opens and so before anything can be stored there. */
+    fun inspect() { shut = !choosing && context.unreadable("local.$current") }
     /** Keeps the bytes that can't be read and puts an empty store in their place. False when either did not work, and then it stays shut. */
     suspend fun reopen(): Boolean = withContext(NonCancellable) {
         shut = !withContext(Dispatchers.IO) {

@@ -103,8 +103,8 @@ class Desk(private val session: Session, private val account: Account, private v
 }
 
 @Stable
-class App(val context: Activity, val appearance: Appearance, val scope: CoroutineScope) {
-    val profiles = Profiles(context)
+class App(val context: Activity, val appearance: Appearance, val scope: CoroutineScope,
+          val profiles: Profiles = Profiles(context)) {
     val images = Images(context.applicationContext, scope)
     val visits: Visits = Visits(scope, { playback.silence() }) { it.close(this) }
     val bars = Bars()

@@ -36,7 +36,7 @@ class Images(context: Context, private val scope: CoroutineScope) {
     private val decoding = Semaphore(2)
 
     // Avoid a process-wide cache shared between profiles. Old downloads are cleared only on request.
-    private val legacy = File(context.cacheDir, "pictures")
+    private val legacy by lazy { File(context.cacheDir, "pictures") }
     suspend fun diskBytes() = withContext(Dispatchers.IO) {
         legacy.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
