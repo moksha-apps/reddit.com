@@ -140,6 +140,17 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     var away by mutableStateOf(false)
     /** The applet itself is in front. */
     var front by mutableStateOf(true)
+    /** How often the applet left the screen. What was asked for before that doesn't go on after it. */
+    @Volatile var stops = 0
+        private set
+    /** The applet leaves the screen. */
+    fun stopped() {
+        front = false
+        stops++
+        exports.stop()
+        playback.stop()
+        live?.account?.let { if (it.phase == Phase.READY) it.cover() }
+    }
     /** The applet's window takes the touches. It doesn't while the notifications are open or another window is over it. */
     var focused by mutableStateOf(true)
     /** Reddit itself is being opened. */

@@ -11,7 +11,8 @@ import kotlinx.coroutines.*
 
 /**
  * Keeps pictures and videos in the phone's own photos. Each is for the person who asked for it, under the proof of that
- * moment. When either is gone the work ends, and what it wrote is deleted. No other app sees a file before it is whole.
+ * moment, and only while the applet stays on the screen. When any of that is gone the work ends, and what it wrote is
+ * deleted. No other app sees a file before it is whole.
  *
  * The last step tells Android's photo store to show the file. Once that has been sent it can't be taken back.
  */
@@ -24,14 +25,16 @@ class Exports(private val app: App) {
     /** Files that could not be deleted yet. */
     private val left = HashSet<Uri>()
 
-    /** Ends all of it, because nobody is proven to be here any more. */
+    /** Ends all of it, because nobody is proven to be here any more or the applet left the screen. */
     fun stop() = running.toList().forEach { it.cancel() }
 
     /** Starts one [work] and says how it ended. [word] is what is kept, "photo" or "video". */
     fun start(live: Live, word: String, ended: (Boolean) -> Unit = {}, work: suspend (Work) -> Unit) {
         val account = live.account
         val (stand, owner) = account.stand to account.ownerScope
-        fun same() = stand != null && app.live === live && account.stand == stand
+        val stops = app.stops
+        fun here() = app.live === live && app.front && app.stops == stops
+        fun same() = here() && stand != null && account.stand == stand
         val mine = Work(::same)
         lateinit var job: Job
         job = app.scope.launch(start = CoroutineStart.LAZY) {
@@ -42,9 +45,9 @@ class Exports(private val app: App) {
             ended(mine.kept && now)
             when {
                 now -> app.tell(if (mine.kept) "Saved to your ${word}s" else "The $word couldn’t be saved")
-                // Only the person who asked hears that nothing was kept.
-                !mine.kept && app.live === live && account.ownerScope == owner ->
-                    app.tell((if (owner == null) "Reddit’s page changed" else "Your account had to be checked again") + ", so the $word was not saved. Try again.")
+                // Only the person who asked hears that nothing was kept. One guest can't be told from the next, so guests don't.
+                !mine.kept && here() && owner != null && account.ownerScope == owner ->
+                    app.tell("Your account had to be checked again, so the $word was not saved. Try again.")
             }
         }
         running += job

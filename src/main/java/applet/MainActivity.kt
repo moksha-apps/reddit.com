@@ -312,11 +312,7 @@ class MainActivity : ComponentActivity() {
     override fun onLowMemory() { super.onLowMemory(); app?.images?.scarce() }
 
     override fun onStop() {
-        app?.run {
-            front = false
-            playback.stop()
-            live?.account?.let { if (it.phase == Phase.READY) it.cover() }
-        }
+        app?.stopped()
         super.onStop()
     }
 
