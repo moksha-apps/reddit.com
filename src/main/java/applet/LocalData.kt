@@ -26,10 +26,13 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
         return prefs.getString(owner + key, null)
     }
 
-    fun write(key: String, value: String?) {
+    fun write(key: String, value: String?) = write(key to value)
+
+    /** Stores several values in one step, so none of them is ever on the disk without the others. */
+    fun write(vararg values: Pair<String, String?>) {
         val owner = prefix ?: return
-        if (read(key) == value) return
-        prefs.edit().putString(owner + key, value).apply()
+        if (values.all { (key, value) -> read(key) == value }) return
+        prefs.edit().apply { for ((key, value) in values) putString(owner + key, value) }.apply()
         changes++
     }
 
@@ -58,8 +61,8 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     operator fun get(key: String) = read("draft.$key")
     operator fun set(key: String, text: String) {
         if (this[key] == text) return
-        write("draft.$key", text.takeUnless { it.isEmpty() })
-        write("drafted.$key", text.takeUnless { it.isEmpty() }?.let { System.currentTimeMillis().toString() })
+        val now = text.takeUnless { it.isEmpty() }
+        write("draft.$key" to now, "drafted.$key" to now?.let { System.currentTimeMillis().toString() })
     }
 
     /** Stores a draft and says whether it reached the disk. A page that is covered stores nothing. */
@@ -81,5 +84,8 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     fun place(key: String, place: JSONObject) = write("place.$key", place.toString())
     fun place(key: String) = read("place.$key")?.let { runCatching { JSONObject(it) }.getOrNull() }
 
-    fun remove(key: String) { for (part in listOf("draft", "drafted", "parent", "place")) write("$part.$key", null) }
+    fun remove(key: String) = write(*Array(DRAFT.size) { "${DRAFT[it]}.$key" to null })
 }
+
+/** The parts one draft is stored in. */
+private val DRAFT = listOf("draft", "drafted", "parent", "place")
