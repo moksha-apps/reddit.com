@@ -34,8 +34,10 @@ export const profiles: Area = {
         followers: place.subscribers ?? 0, followed: place.user_is_subscriber ?? null, blocked: about.is_blocked ?? null, follows: about.accept_followers !== false, admin: !!about.is_employee, nsfw: !!place.over_18,
       }];
       const won = await json(`${base}/trophies.json`, signal).catch(() => null);
-      (won?.data?.trophies ?? []).slice(0, 60).forEach((one: any, index: number) => rows.push({ k: "trophy", id: `trophy:${index}`, name: plain(one.data?.name), icon: link(plain(one.data?.icon_70)), text: plain(one.data?.description) }));
-      return { rows };
+      const earned: any[] | null = Array.isArray(won?.data?.trophies) ? won.data.trophies : null;
+      earned?.slice(0, 60).forEach((one: any, index: number) => rows.push({ k: "trophy", id: `trophy:${index}`, name: plain(one.data?.name), icon: link(plain(one.data?.icon_70)), text: plain(one.data?.description) }));
+      // Without this mark, a list that did not load would look like a person who earned nothing.
+      return earned ? { rows } : { rows, extra: { trophies: false } };
     },
     /** The communities somebody looks after. Reddit does not say it for everybody, and then there is nothing to show. */
     async moderates({ name }, signal): Promise<Result> {

@@ -31,9 +31,11 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     override val address = "/user/$name/"
     private var part by mutableStateOf(part)
     private var person by mutableStateOf<Profile?>(null)
-    private var trophies by mutableStateOf<List<Trophy>>(emptyList())
+    /** Null when Reddit's list of them did not load. */
+    private var trophies by mutableStateOf<List<Trophy>?>(emptyList())
     private var moderates by mutableStateOf<List<Community>>(emptyList())
     private var gate by mutableStateOf<String?>(null)
+    override val bare get() = gate != null && !home
     private var failed by mutableStateOf(false)
     private var sort by mutableStateOf(Sort.NEW)
     private var span by mutableStateOf(Span.entries.last())
@@ -61,8 +63,11 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
         gate = null
         live.marks.take(listOf(found))
         person = found
-        trophies = answer.rows.filterIsInstance<Trophy>()
+        trophies = answer.rows.filterIsInstance<Trophy>().takeIf { answer.head.optBoolean("trophies", true) }
     }
+
+    /** Reads the person again for what they earned. */
+    private suspend fun earned(live: Live): List<Trophy>? { read(live); return trophies.takeIf { !failed } }
 
     @Composable
     override fun Draw(app: App, live: Live) {
@@ -89,14 +94,14 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
         }
         Framed(app, {
             Crown(app, "u/${person?.name ?: name}", lead = if (home) ({ Tap(Icons.Menu, "Your communities") { app.drawer = true } }) else null) {
-                Tap(Icons.Share, "Share profile") { app.share(address) }
+                if (gate == null) Tap(Icons.Share, "Share profile") { app.share(address) }
                 if (own) Tap(Icons.Settings, "Settings") { app.open(SettingsScreen()) }
                 else person?.let { found -> Tap(Icons.Dots, "More options") { app.show { Menu(app, live, found) } } }
             }
         }) {
             val why = gate
             when {
-                why != null -> Blank(gone(app, why), Modifier.padding(top = topInset()))
+                why != null -> Blank(gone(app, why), Modifier.fillMaxSize().padding(top = topInset()))
                 blocked -> Plain(state) {
                     top()
                     item("blocked") { Blank("You blocked u/$name", "Unblock to see their posts.", art = null) }
@@ -108,7 +113,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                     }
                     Plain(state) {
                         top()
-                        item("facts") { Wide { PersonFacts(app, live, name, person, trophies, moderates, active(live)) } }
+                        item("facts") { Wide { PersonFacts(app, live, name, person, trophies, moderates, active(live), ::earned) } }
                     }
                 }
                 shown == Part.HISTORY && !onReddit -> Plain(state) { top(); phoneHistory(app, live, past) }
@@ -186,10 +191,10 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
             if (person == null) return@Column
             if (person.text.isNotEmpty()) Label(person.text, Modifier.padding(top = 10.dp), 15, height = 23f)
             when {
-                own -> Row(Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 48.dp).background(colors.page, colors.box).border(1.dp, colors.edge, colors.box).clickable(role = Role.Button) { app.open(AchievementsScreen(name, trophies)) }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                own -> Row(Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 48.dp).background(colors.page, colors.box).border(1.dp, colors.edge, colors.box).clickable(role = Role.Button) { app.open(AchievementsScreen(name, trophies, ::earned)) }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Crown, colors.accent, Modifier.padding(end = 10.dp), 18.dp)
                     val large = largeText
-                    val won = if (trophies.isEmpty()) "" else "${trophies.size} unlocked"
+                    val won = trophies.let { if (it == null) "Didn’t load" else if (it.isEmpty()) "" else "${it.size} unlocked" }
                     Column(Modifier.weight(1f)) {
                         Label("Achievements", size = 15, weight = FontWeight.Bold)
                         if (large && won.isNotEmpty()) Label(won, size = 13, color = colors.quiet)
