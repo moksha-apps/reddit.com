@@ -145,7 +145,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                     Trouble(app, trouble, target, heading = refusal)
                     Attached(app, live, idle)
                     if (cross == null || body.text.isNotEmpty()) ScriptField(body, if (needsBody) "Body text" else "Body text (optional)", Modifier.heightIn(min = 160.dp), 16, idle)
-                    if (kind != Kind.POLL) HandNote(Modifier.padding(top = 10.dp))
+                    if (kind != Kind.POLL) HandNote(Modifier.padding(top = 10.dp), again())
                 }
             }
             if (cross == null || body.text.isNotEmpty()) Tools(app, body, idle, post = true) else Spacer(Modifier.navigationBarsPadding())
@@ -280,6 +280,10 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
             }
         }
     }
+
+    /** What was chosen here that Reddit's form does not get from its address or from the copied words. */
+    private fun again() = listOfNotNull("the video".takeIf { kind == Kind.VIDEO && shots.isNotEmpty() }, "the pictures".takeIf { kind == Kind.PHOTO && shots.isNotEmpty() },
+        "your flair and tags".takeIf { flair != null || adult || spoiler || affiliate || !replies }).joinToString(" and ")
 
     private fun notes() = shots.mapIndexedNotNull { i, shot -> shot.note().takeIf { it.isNotEmpty() }?.let { "Picture ${i + 1} · $it" } }.joinToString("\n\n")
     private fun keepNotes() { unassigned = listOf(unassigned, notes()).filter { it.isNotBlank() }.joinToString("\n\n") }

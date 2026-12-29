@@ -148,9 +148,9 @@ fun App.handOver(draft: String, text: String, words: String, path: String, title
     }
 }
 
-/** Says over a page for writing what its button does. */
+/** Says on a page for writing what its button does, and what the reader has to choose [again] on Reddit. */
 @Composable
-fun HandNote(modifier: Modifier = Modifier) = Label("This is sent on Reddit’s own page. Your words are copied for you to paste there, and stay in your drafts until you discard them.", modifier, 13, colors.quiet, height = 20f)
+fun HandNote(modifier: Modifier = Modifier, again: String = "") = Label("This is sent on Reddit’s own page. Your words are copied for you to paste there, and stay in your drafts until you discard them." + if (again.isEmpty()) "" else " Reddit’s page doesn’t take over $again, so choose that there again.", modifier, 13, colors.quiet, height = 20f)
 
 /**
  * What went wrong. While Reddit neither took nor refused the last one sent to [target], this says so instead, until the
