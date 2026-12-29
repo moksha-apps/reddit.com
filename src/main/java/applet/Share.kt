@@ -74,7 +74,7 @@ private fun Recorded(app: App, live: Live, post: Post) {
     val sheet = remember { app.sheet }
     Pill("Save to your photos", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), wide = true, enabled = !busy) {
         busy = true
-        app.exports.start(live, "photo", { kept -> busy = false; if (kept && app.sheet === sheet) app.hide() }) { work ->
+        app.exports.start(live, "photo", ended = { kept -> busy = false; if (kept && app.sheet === sheet) app.hide() }) { work ->
             val map = layer.toImageBitmap().asAndroidBitmap()
             val bytes = withContext(Dispatchers.Default) {
                 ByteArrayOutputStream().also { out -> map.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, out) }.toByteArray()

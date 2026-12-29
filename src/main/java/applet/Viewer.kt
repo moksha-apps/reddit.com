@@ -390,10 +390,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         if (file != null) SheetRow("Save to phone", Icons.Download) {
             app.hide()
             if (!there()) app.tell("Another video is in front now, so nothing was saved.")
-            else app.live?.let { live ->
-                app.tell("Saving the video…")
-                app.exports.start(live, "video") { app.exports.video(it, file) }
-            }
+            else app.live?.let { live -> app.exports.start(live, "video", "Saving the video…") { app.exports.video(it, file) } }
         }
     }
 

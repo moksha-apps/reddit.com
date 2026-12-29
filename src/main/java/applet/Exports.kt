@@ -19,17 +19,22 @@ import kotlinx.coroutines.*
 class Exports(private val app: App) {
     /** One file on its way. It is [kept] from when the photo store shows it. */
     class Work(val wanted: () -> Boolean) { @Volatile var kept = false }
-    private val running = HashSet<Job>()
+    /** What is under way, with the notice that each put up. */
+    private val running = HashMap<Job, Toast?>()
     /** The files that are being written now, by their number in the photo store. */
     private val open = HashSet<Long>()
     /** Files that could not be deleted yet. */
     private val left = HashSet<Uri>()
 
     /** Ends all of it, because nobody is proven to be here any more or the applet left the screen. */
-    fun stop() = running.toList().forEach { it.cancel() }
+    fun stop() = running.toList().forEach { (job, notice) ->
+        job.cancel()
+        // The notice goes now, since the work itself may end only after the applet left the screen.
+        notice?.let(app::quiet)
+    }
 
-    /** Starts one [work] and says how it ended. [word] is what is kept, "photo" or "video". */
-    fun start(live: Live, word: String, ended: (Boolean) -> Unit = {}, work: suspend (Work) -> Unit) {
+    /** Starts one [work] and says how it ended. [word] is what is kept, "photo" or "video". A [notice] stands until then. */
+    fun start(live: Live, word: String, notice: String = "", ended: (Boolean) -> Unit = {}, work: suspend (Work) -> Unit) {
         val account = live.account
         val (stand, owner) = account.stand to account.ownerScope
         val stops = app.stops
@@ -40,7 +45,7 @@ class Exports(private val app: App) {
         job = app.scope.launch(start = CoroutineStart.LAZY) {
             try { if (same()) work(mine) } catch (_: CancellationException) { } catch (_: Exception) { }
             // This also runs for work that was ended, so nothing below may wait.
-            running -= job
+            running.remove(job)?.let(app::quiet)
             val now = same()
             ended(mine.kept && now)
             when {
@@ -50,7 +55,8 @@ class Exports(private val app: App) {
                     app.tell("Your account had to be checked again, so the $word was not saved. Try again.")
             }
         }
-        running += job
+        if (notice.isNotEmpty()) app.tell(notice)
+        running[job] = app.toast.takeIf { notice.isNotEmpty() }
         job.start()
     }
 
