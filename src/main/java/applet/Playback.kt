@@ -83,6 +83,8 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     private var voice: MediaPlayer? = null
     private var spoken = false
     private var sounds = ""
+    /** How often a player was sent to another place. */
+    private var jumps = 0
     /** Players that wait for more of their file. They can say that they play while nothing comes out. */
     private val starved = HashSet<MediaPlayer>()
     /** This video turned out to have no sound. */
@@ -153,32 +155,58 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
 
     /**
      * Waits until the player that has the sound runs, and gives it its volume then. A player that was started, or says it
-     * plays, may still have nothing to give: its place has to move at the pace of the clock, over several looks. Until then
-     * it runs without a volume, so nothing can sound late, even while this thread is held up.
+     * plays, may still have nothing to give, so its [Course] has to show that it runs. Until then it has no volume, so
+     * nothing can sound late, even while this thread is held up. When the press ends is up to [counts] alone.
      */
     private suspend fun listen(press: Press) {
-        var from: MediaPlayer? = null
-        var place = 0
-        var time = 0L
-        var steps = 0
-        while (true) {
-            delay(minOf(LOOK, press.end - SystemClock.elapsedRealtime()).coerceAtLeast(1))
-            if (!counts(press)) return
+        val course = Course()
+        while (counts(press)) {
             val source = source()?.takeIf(::runs)
+            if (course.runs(source, source?.let { runCatching { it.currentPosition }.getOrNull() }, jumps, speed)) return open(press, source!!)
+            delay(minOf(LOOK, press.end - SystemClock.elapsedRealtime()).coerceAtLeast(1))
+        }
+    }
+
+    /**
+     * How far a player came since the press, added up over many looks. Some phones report the place only every second or so,
+     * and a short film starts over between two looks. So one look proves nothing either way, and what counts is the sum.
+     */
+    private class Course {
+        private var from: MediaPlayer? = null
+        private var place = -1
+        private var time = 0L
+        private var jump = 0
+        /** The report was seen to change, so from here on its time is known. */
+        private var going = false
+        private var went = 0
+        private var took = 0f
+
+        /** Whether [source], now at [at], runs at the pace of the clock. [jumps] counts the times a player was sent elsewhere. */
+        fun runs(source: MediaPlayer?, at: Int?, jumps: Int, speed: Float): Boolean {
+            // Nothing runs now. What was seen before still counts, but not the time or the way in between.
+            if (source == null || at == null) { place = -1; return false }
+            if (source !== from) { again(); from = source; place = -1 }
             val now = SystemClock.elapsedRealtime()
-            val at = source?.let { runCatching { it.currentPosition }.getOrNull() } ?: -1
-            val due = (now - time) * speed
+            val since = now - time
             val by = at - place
-            when {
-                source == null || at < 0 || source !== from || by < 0 || by > due * 1.5f + 60 -> steps = 0
-                by >= due / 4 && by > 0 -> if (++steps == STEPS) return open(press, source)
-                now - time > STALL -> steps = 0
-                else -> continue
-            }
-            from = source.takeIf { at >= 0 }
+            if (by == 0 && place >= 0 && jump == jumps) { if (since > STALL / minOf(speed, 1f)) again(); return false }
+            val sent = place < 0 || jump != jumps
             place = at
             time = now
+            jump = jumps
+            // A jump, or a film that starts over, is no way that it came.
+            if (sent) going = false
+            else if (by < 0 || !going) going = true
+            else {
+                went += by
+                took += since * speed
+                if (went > took * 1.5f + AHEAD) again()
+                return went >= ENOUGH && went >= took / 2
+            }
+            return false
         }
+
+        private fun again() { going = false; went = 0; took = 0f }
     }
 
     /** The player that has the sound: the film's own, or the one for its separate sound. */
@@ -274,7 +302,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     /** Brings the sound to where the picture is. */
     private fun match() {
         val (film, voice) = (player?.takeIf { prepared } ?: return) to (voice?.takeIf { spoken } ?: return)
-        runCatching { if (voice.isPlaying) voice.pause(); voice.seekTo(film.currentPosition.toLong(), MediaPlayer.SEEK_CLOSEST) }
+        runCatching { if (voice.isPlaying) voice.pause(); send(voice, film.currentPosition) }
     }
 
     fun toggle() {
@@ -324,7 +352,9 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     /** Where the video is and how long it is, in milliseconds. */
     fun at(): Pair<Int, Int> = player?.takeIf { prepared }?.let { runCatching { it.currentPosition to it.duration }.getOrNull() }?.also { if (it.first > 0) positions[current] = it.first } ?: (0 to 0)
 
-    fun seek(to: Int) { player?.takeIf { prepared }?.let { positions[current] = to; runCatching { it.seekTo(to.toLong(), MediaPlayer.SEEK_CLOSEST) } } }
+    fun seek(to: Int) { player?.takeIf { prepared }?.let { positions[current] = to; runCatching { send(it, to) } } }
+
+    private fun send(player: MediaPlayer, to: Int) { jumps++; player.seekTo(to.toLong(), MediaPlayer.SEEK_CLOSEST) }
 
     /** The file for the picture and the file for the sound that a playlist names. */
     private suspend fun files(url: String): Pair<String, String>? {
@@ -399,7 +429,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             next.isLooping = loops && !apart
             next.setOnCompletionListener {
                 if (player === next) runCatching {
-                    next.seekTo(0L, MediaPlayer.SEEK_CLOSEST)
+                    send(next, 0)
                     if (!loops) paused = true
                     if (paused) rest() else { press?.let(::counts); next.start(); pace(next) }
                 }
@@ -414,7 +444,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
                     prepared = true
                     // A seek also draws the picture of a video that stays paused.
                     val from = positions[id] ?: 0.takeIf { paused }
-                    from?.let { next.seekTo(it.toLong(), MediaPlayer.SEEK_CLOSEST) }
+                    from?.let { send(next, it) }
                     if (!paused) { next.start(); runCatching { pace(next) } }
                     // A file that can't be played from a later place fails at that jump, so its sound waits for the end of it.
                     if (from == null) raise()
@@ -456,10 +486,12 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     companion object {
         /** How long a press for the sound counts, in milliseconds. */
         private const val PATIENCE = 8_000L
-        /** How often a player is looked at until its sound is proven, how many looks must show progress, and when one without any is no longer in a row. */
+        /** How often a player is looked at until it is seen to run, in milliseconds. */
         private const val LOOK = 100L
-        private const val STEPS = 3
-        private const val STALL = 500L
+        /** How far it has to come for that, how far the reports can be ahead of the clock, and how long one may stay the same. */
+        private const val ENOUGH = 150
+        private const val AHEAD = 250
+        private const val STALL = 1_500
         fun playable(url: String) = runCatching { java.net.URL(url) }.getOrNull()?.let { it.protocol == "https" && (it.host == "redd.it" || it.host.endsWith(".redd.it")) } == true
     }
 }
