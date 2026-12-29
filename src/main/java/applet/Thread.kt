@@ -193,10 +193,11 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                 }
             }
         }
-        LaunchedEffect(post?.waits == true) {
+        LaunchedEffect(post?.waits == true, visible) {
             var left = 20
-            while (post?.waits == true && left-- > 0) {
+            while (visible && post?.waits == true && left-- > 0) {
                 delay(6_000)
+                if (app.visits.top !== this@ThreadScreen || !app.front || app.away || live.account.covered) break
                 val found = live.reader.read("post", "id" to id).rows.firstOrNull() as? Post ?: continue
                 if (!found.waits) { live.marks.take(listOf(found)); post = found }
             }

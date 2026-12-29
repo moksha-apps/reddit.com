@@ -24,7 +24,7 @@ class Appearance(private val store: SharedPreferences) {
     var textSize by choice("textSize", TextSize.NORMAL, TextSize.entries)
     var tapMedia by switch("tapMedia", false)
     var mobilePictures by switch("mobilePictures", true)
-    var autoplay by switch("autoplay", true)
+    var autoplay by switch("autoplay", false)
     var wifiFilms by switch("wifiFilms", true)
     /** The phone pays for what it loads now, as on mobile data. */
     var metered by mutableStateOf(false)

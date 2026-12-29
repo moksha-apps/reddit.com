@@ -63,7 +63,7 @@ class Mine(private val live: Live) {
     fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); loaded = false; customLoaded = false; failed = false; picture = ""; karma = -1 }
 }
 
-/** How much came in since the inbox was last open. Reddit is asked at most once a minute, and only when the reader comes by. */
+/** How much came in since the inbox was last open. Reddit is asked at most once a minute, and only when the reader wants to be told. */
 @Stable
 class Unread(private val live: Live) {
     var count by mutableIntStateOf(0)
@@ -74,10 +74,11 @@ class Unread(private val live: Live) {
 
     fun look() {
         val now = System.currentTimeMillis()
-        if (live.account.phase != Phase.READY || now - at < 60_000) return
+        if (!live.alerts.on || now - at < 60_000) return
         at = now
         live.scope.launch {
-            val owner = live.account.ownerScope ?: return@launch
+            val owner = live.account.owner
+            if (owner == null || !live.alerts.on) { at = 0; return@launch }
             val answer = live.reader.read("bell")
             if (owner != live.account.ownerScope || live.account.covered || at != now) return@launch
             val bell = answer.rows.firstOrNull() as? Bell
@@ -93,7 +94,7 @@ class Unread(private val live: Live) {
     /** The reader has the inbox open. */
     fun opened() { seen = total; count = 0; live.alerts.dismiss() }
 
-    fun clear() { at = 0; count = 0; total = 0; seen = 0 }
+    fun clear() { at = 0; count = 0; total = 0; seen = 0; live.alerts.dismiss() }
 }
 
 /** Brings the last searches that an older version kept with the session to this phone's own store. */

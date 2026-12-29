@@ -22,6 +22,8 @@ class Alerts(private val app: App, private val live: Live) {
     private val data get() = live.data
     private val active get() = app.front && !app.away && live.account.phase == Phase.READY && !live.account.covered
     private val enabled get() = data.read("alerts") == "true"
+    /** The reader asked for this check, and it may run now. */
+    val on get() = active && enabled
     private var last = 0
 
     fun permitted() = manager.areNotificationsEnabled() &&
@@ -30,7 +32,7 @@ class Alerts(private val app: App, private val live: Live) {
     fun enable(on: Boolean) {
         if (!active) return
         data.write("alerts", on.toString())
-        if (on) update(live.inbox.count) else dismiss()
+        if (on) update(live.inbox.count) else live.inbox.clear()
     }
 
     fun dismiss() {
