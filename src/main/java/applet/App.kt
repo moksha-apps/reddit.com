@@ -110,7 +110,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     val images = Images(context.applicationContext, scope)
     val visits: Visits = Visits(scope, { playback.silence() }) { it.close(this) }
     val bars = Bars()
-    val playback: Playback = Playback(context.applicationContext, scope, images::bytes) { (visits.top as? ViewerScreen)?.plays == true }
+    val playback: Playback = Playback(context.applicationContext, scope, images::bytes, { front && focused && !away && !busy && !connecting }) { (visits.top as? ViewerScreen)?.plays == true }
     var live by mutableStateOf<Live?>(null)
     /** How often the reader came back to the applet. A list that failed while they were away tries again once. */
     var returns by mutableIntStateOf(0)
@@ -126,7 +126,10 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     var sheet by mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null)
         private set
     /** The communities at the side of Home are open. */
-    var drawer by mutableStateOf(false)
+    var drawer
+        get() = aside
+        set(on) { if (on) playback.silence(); aside = on }
+    private var aside by mutableStateOf(false)
     var question by mutableStateOf<Question?>(null)
         private set
     var incoming by mutableStateOf<String?>(null)
@@ -137,6 +140,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     var away by mutableStateOf(false)
     /** The applet itself is in front. */
     var front by mutableStateOf(true)
+    /** The applet's window takes the touches. It doesn't while the notifications are open or another window is over it. */
+    var focused by mutableStateOf(true)
     /** Reddit itself is being opened. */
     var opening by mutableStateOf(false)
         private set
@@ -301,11 +306,12 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         return moved
     }
 
-    fun show(content: @Composable ColumnScope.() -> Unit) { sheet = content }
+    /** A sheet, a question or the drawer covers the button for the sound, so each ends the sound before it opens. */
+    fun show(content: @Composable ColumnScope.() -> Unit) { playback.silence(); sheet = content }
     fun hide() { sheet = null }
-    fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = false, not: () -> Unit = {}, run: () -> Unit) { sheet = null; question = Question(title, text, yes, no, danger, not, run = run) }
+    fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = false, not: () -> Unit = {}, run: () -> Unit) { playback.silence(); sheet = null; question = Question(title, text, yes, no, danger, not, run = run) }
     /** Asks for a few words in [form] before [run]. */
-    fun fill(title: String, yes: String, can: () -> Boolean, form: @Composable () -> Unit, run: () -> Unit) { sheet = null; question = Question(title, "", yes, can = can, form = form, run = run) }
+    fun fill(title: String, yes: String, can: () -> Boolean, form: @Composable () -> Unit, run: () -> Unit) { playback.silence(); sheet = null; question = Question(title, "", yes, can = can, form = form, run = run) }
     fun answered() { question = null }
 
     fun tell(text: String, action: String? = null, glyph: Glyph? = null, run: () -> Unit = {}) { toast = Toast(text, action, glyph, run) }

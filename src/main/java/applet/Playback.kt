@@ -33,7 +33,9 @@ import kotlinx.coroutines.launch
  * it is pressed again.
  */
 @Stable
-class Playback(private val context: Context, private val scope: CoroutineScope, private val fetch: suspend (String) -> ByteArray?, private val viewed: () -> Boolean) {
+class Playback(private val context: Context, private val scope: CoroutineScope, private val fetch: suspend (String) -> ByteArray?,
+               /** The applet is in front and nothing stands over its page. Only then may a video be heard. */
+               private val allowed: () -> Boolean = { true }, private val viewed: () -> Boolean) {
     /** The post whose video has the screen. */
     var current by mutableStateOf("")
         private set
@@ -143,7 +145,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
 
     /** The reader just pressed for the sound of [film]. Only what handles that press may call this. */
     fun hear(film: String) {
-        if (!silence()) return
+        if (!silence() || !allowed()) return
         val mine = Press(film)
         press = mine
         scope.launch { listen(mine) }
@@ -184,10 +186,10 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         source.isPlaying && (source === voice || Build.VERSION.SDK_INT >= 28 && source.routedDevice != null)
     }.getOrDefault(false)
 
-    /** Whether [press] may still bring sound. If it is too late for that, the press ends here. */
+    /** Whether [press] may still bring sound. If it is too late for that, or the video isn't in front, the press ends here. */
     private fun counts(press: Press): Boolean {
         if (this.press !== press) return false
-        if (!press.late) return true
+        if (!press.late && allowed()) return true
         silence()
         return false
     }

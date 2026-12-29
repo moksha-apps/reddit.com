@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
         this.app = app
         val appearance = app.appearance
         app.front = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        app.focused = hasWindowFocus()
         watchNetwork(appearance)
         scope.launch { delay(3_000); app.exports.sweep() }
         app.incoming = incomingLink(intent)
@@ -286,6 +287,18 @@ class MainActivity : ComponentActivity() {
         scope.launch { account.prove(); app.returns++ }
         // Pictures the reader just picked are held back until the page with the form is proven again too.
         app.live?.desk?.again()
+    }
+
+    /** The notifications, another window or the way out of the applet takes the touches, long before [onStop]. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        app?.focused = hasFocus
+        if (!hasFocus) app?.playback?.silence()
+    }
+
+    override fun onPause() {
+        app?.playback?.silence()
+        super.onPause()
     }
 
     /** The levels for a phone short of memory. The one between them only says that the applet left the screen. */
