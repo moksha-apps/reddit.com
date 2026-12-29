@@ -180,11 +180,9 @@ class Profiles(private val context: Context) {
         fun reached(step: Rest.Step) = prefs.edit().putString("removal.$id", rest.at(step).text).commit()
         if (rest.step == Rest.Step.BROWSER && !erased(id)) return rest
         return withContext(Dispatchers.IO) {
-            if (rest.step != Rest.Step.RECORD) {
-                reached(Rest.Step.DRAFTS)
-                if (!local.edit().apply { local.all.keys.filter { it.startsWith("${rest.scope}.") }.forEach(::remove) }.commit()) return@withContext rest.at(Rest.Step.DRAFTS)
-                reached(Rest.Step.RECORD)
-            }
+            if (rest.step == Rest.Step.BROWSER) reached(Rest.Step.DRAFTS)
+            if (!local.edit().apply { local.all.keys.filter { it.startsWith("${rest.scope}.") }.forEach(::remove) }.commit()) return@withContext rest.at(Rest.Step.DRAFTS)
+            reached(Rest.Step.RECORD)
             // What somebody else saved here stays, so this slot goes on being closed.
             val empty = local.all.isEmpty()
             val done = prefs.edit().apply { if (empty) putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() - id) }
