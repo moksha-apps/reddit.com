@@ -133,7 +133,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         if (taking[more.id] == true) return
         taking[more.id] = true
         val branch = live.scope.launch {
-            val answer = live.reader.read("more", "at" to more.at, "form" to JSONObject(more.form))
+            val answer = live.reader.read("more", "at" to more.at, "post" to id, "form" to JSONObject(more.form))
             taking.remove(more.id)
             if (!answer.good) { app.tell("Couldn’t load more replies"); return@launch }
             Snapshot.withMutableSnapshot {
@@ -227,6 +227,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                                 when (val row = one.row) {
                                     is Remark -> Comment(app, live, row, one.under)
                                     is More -> if (row.at.isEmpty()) Link(row, "More replies on Reddit") { app.reveal(address.ifEmpty { "/comments/${id.removePrefix("t3_")}/" }, "Reddit") } else Link(row, if (taking[row.id] == true) "Loading…" else if (row.count > 0) "${row.count} more ${if (row.count == 1) "reply" else "replies"}" else "More replies") { take(app, live, row) }
+                                    is Stray -> Link(row, if (row.path.isEmpty()) "Comment without a link" else "Comment with an unclear link. Open it") { if (row.path.isEmpty()) app.reveal(address.ifEmpty { "/comments/${id.removePrefix("t3_")}/" }, "Reddit") else app.follow(row.path) }
                                     is Deeper -> Link(row, "Continue this thread") { app.follow(row.path) }
                                 }
                             }
@@ -333,7 +334,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             if (!covered) post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
             if (!covered) post.cross?.let { CrossBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
             if (post.ratio > 0) Label("${(post.ratio * 100).toInt()}% upvoted", Modifier.padding(start = 16.dp, top = 8.dp), 13, colors.quiet)
-            PostBar(app, live, post) { if (!closed && !post.locked && !post.archived && post.comments == 0L) answer(app) else app.scope.launch { state.animateScrollToItem(if (comment.isEmpty()) 1 else 2) } }
+            PostBar(app, live, post, reply = { if (!closed && !post.locked && !post.archived && post.comments == 0L) answer(app) else app.scope.launch { state.animateScrollToItem(if (comment.isEmpty()) 1 else 2) } })
         }
     }
 

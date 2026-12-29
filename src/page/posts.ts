@@ -104,22 +104,36 @@ const complete = (node: Element): boolean => node.localName === "shreddit-post" 
  */
 const warning = (node: Element, name: "nsfw" | "spoiler"): boolean | null => has(node, name) ? true : complete(node) ? false : null;
 
+/**
+ * The path of an address on Reddit, or "" for any other. Its other hosts, such as old.reddit.com, show the same posts
+ * under the same paths, so one of theirs counts like the website's own.
+ */
+export function route(address: string): string {
+  if (!address) return "";
+  try {
+    const url = new URL(address, "https://www.reddit.com");
+    return /^https?:$/.test(url.protocol) && /^([a-z0-9-]+\.)*reddit\.com$/.test(url.hostname) && !url.port && !url.username ? url.pathname : "";
+  } catch { return ""; }
+}
+
 /** The post and the comment that an address of Reddit names, each without its kind, or nothing for any other address. */
 export function named(address: string): { thread?: string; comment?: string } {
-  const [, thread, comment] = /^(?:https:\/\/www\.reddit\.com)?(?:\/(?:r|u|user)\/[^/?#]+)?\/comments\/([a-z0-9]+)(?:\/[^/?#]*\/([a-z0-9]+))?(?=[/?#]|$)/.exec(address) ?? [];
+  const [, thread, comment] = /^(?:\/(?:r|u|user)\/[^/]+)?\/comments\/([a-z0-9]+)(?:\/[^/]*\/([a-z0-9]+))?(?=\/|$)/.exec(route(address)) ?? [];
   return { thread, comment };
 }
 /** Whether an address leads to this very post or comment. A row whose link and ID name different things can't be acted on. */
 export const leads = (address: string, id: string): boolean => named(address)[id.startsWith("t1_") ? "comment" : "thread"] === id.slice(3);
 /**
- * The address of a comment: its own link, or one made from the IDs when it has none that names it. Null when that link
- * names another post or another comment, because then nothing says which one the row really is.
+ * The path of the comment [id] in the thread [post], or null when nothing says it. Its own link has to name both. Only
+ * a comment without any link gets one made from the IDs.
  */
 export function place(address: string, post: string, id: string): string | null {
-  const { thread = post.slice(3), comment } = named(address);
-  if (!thread || post && post.slice(3) !== thread || comment && comment !== id.slice(3)) return null;
-  return comment ? address : `/comments/${thread}/comment/${id.slice(3)}/`;
+  if (!address) return post ? `/comments/${post.slice(3)}/comment/${id.slice(3)}/` : null;
+  return leads(address, id) && (!post || leads(address, post)) ? route(address) : null;
 }
+/** What stands for a post or comment whose link does not name it. Nothing can be done with it here but open that link. */
+export const stray = (what: "post" | "comment", id: string, address: string, parent = "", depth = 0): Row =>
+  ({ k: "stray", id: `stray:${id}`, what, path: link(address), parent, depth });
 
 /** A post from its `shreddit-post` element. A whole one also has its body, which a list leaves out. */
 export function post(node: Element, whole = false): Row | null {
@@ -139,7 +153,7 @@ export function post(node: Element, whole = false): Row | null {
     story: type === "link" ? story(link(attr(node, "content-href"))) : "",
     affiliate: has(node, "is-brand-affiliate") || !!node.querySelector('[slot="brand-affiliate"], [data-testid="brand-affiliate"]'),
     promoted: has(node, "promoted") || has(node, "is-promoted"),
-    title: attr(node, "post-title"), path: permalink, url: link(attr(node, "content-href")),
+    title: attr(node, "post-title"), path: route(permalink) || `/comments/${id.slice(3)}/`, url: link(attr(node, "content-href")),
     author: attr(node, "author"), authorId: attr(node, "author-id"), gone: has(node, "is-author-deleted"),
     sub: attr(node, "subreddit-name"), subName: attr(node, "subreddit-prefixed-name").replace(/^u_/, "u/"), subId: attr(node, "subreddit-id"),
     icon: link(attr(node.querySelector('[data-testid="subreddit-name"] img, [slot="credit-bar"] img'), "src")) || link(attr(node, "icon").replace(/^.*\/avatars\/defaults\/.*$/, "")),
@@ -184,8 +198,11 @@ export function posts(root: ParentNode): Row[] {
   for (const node of root.querySelectorAll("shreddit-post, shreddit-profile-comment")) {
     // A crosspost holds the first post inside itself.
     if (node.parentElement?.closest("shreddit-post, shreddit-ad-post")) continue;
-    const row = node.localName === "shreddit-post" ? post(node) : profileComment(node);
-    if (row && !seen.has(row.id)) { seen.add(row.id); rows.push(row); }
+    const whole = node.localName === "shreddit-post";
+    const id = attr(node, whole ? "id" : "comment-id");
+    if (!(whole ? /^t3_[a-z0-9]+$/ : /^t1_[a-z0-9]+$/).test(id)) continue;
+    const row = whole ? post(node) ?? stray("post", id, attr(node, "permalink")) : profileComment(node) ?? stray("comment", id, attr(node, "href"));
+    if (!seen.has(row.id)) { seen.add(row.id); rows.push(row); }
   }
   return rows;
 }
@@ -202,7 +219,7 @@ function profileComment(node: Element): Row | null {
   if (!path) return null;
   return {
     k: "said", id, path, title: words(title), post,
-    sub: words(sub) || (attr(node, "href").startsWith("/user/") ? `u/${attr(node, "href").split("/")[2]}` : ""), icon: link(attr(node.querySelector('[data-testid="location-anchor"] img'), "src")),
+    sub: words(sub) || (path.startsWith("/user/") ? `u/${path.split("/")[2]}` : ""), icon: link(attr(node.querySelector('[data-testid="location-anchor"] img'), "src")),
     author: words(node.querySelector('[id^="poster-info-"] a')), at: time(attr(node.querySelector("faceplate-timeago"), "ts")),
     score: number(attr(actions, "score")), vote: commentVote(actions), text: excerpt(node.querySelector('[id$="-post-rtjson-content"]'), 900),
   };

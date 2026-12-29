@@ -40,6 +40,7 @@ fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
         is Notice -> NoticeRow(app, live, row)
         is Message -> MessageRow(app, live, row)
         is Body -> Box(Modifier.fillMaxWidth().background(colors.card).padding(16.dp)) { Prose(row.body, open = app::follow, show = app.lifting()) }
+        is Stray -> Line(row.title, row.detail, glyph = Icons.Link, open = if (row.path.isEmpty()) null else ({ app.follow(row.path) }))
         is Trophy -> Line(row.name, row.text, row.icon, Icons.Star, null)
         else -> Unit
     }
@@ -100,7 +101,8 @@ fun FoundCard(app: App, live: Live, row: Found) {
             if (row.image.isNotEmpty()) Shot(app, live, row, held, Modifier.padding(start = 12.dp).size(84.dp, 64.dp).clip(Corner))
         }
         Flags(post, held, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
-        PostBar(app, live, post, reply = open)
+        // A search row says too little about the post to vote from it.
+        PostBar(app, live, post, reply = open) { live.marks.item(row.id, "vote", "Vote on Reddit") }
     }
 }
 

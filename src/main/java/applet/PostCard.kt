@@ -208,10 +208,10 @@ private fun VoteTap(way: Int, held: Held, shut: Boolean, act: () -> Unit) {
 
 /** What a reader does with a post most: vote, read the comments, save and share. */
 @Composable
-fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, reply: (() -> Unit)? = null) {
+fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, reply: (() -> Unit)? = null, vote: (Int) -> Unit = { app.vote(live, post.id, it, post.archived) }) {
     val held = live.marks.of(post.id)
     Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Votes(held, post.hidden, { app.vote(live, post.id, it, post.archived) }, shut = post.archived)
+        Votes(held, post.hidden, vote, shut = post.archived)
         val source = remember { MutableInteractionSource() }
         Box(Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Open comments") { reply?.invoke() ?: app.open(ThreadScreen(post.id, post.sub, start = post)) }
             .semantics(true) { contentDescription = counted(post.comments, "comment") }, Alignment.Center) {

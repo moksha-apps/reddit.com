@@ -24,7 +24,7 @@ export function readable(address: string): string {
 }
 
 /** The only address a read may post to: the replies behind a "more" row, which the page asks for with a cursor. */
-export const MORE = /^\/svc\/shreddit\/more-comments\/(?:r\/)?[a-z0-9_-]+\/t3_[a-z0-9]+\/?(?:\?|$)/i;
+export const MORE = /^\/svc\/shreddit\/more-comments\/(?:r\/)?[a-z0-9_-]+\/(t3_[a-z0-9]+)\/?(?:\?|$)/i;
 
 /** The asks of somebody without an account. Whoever may have signed in meanwhile, their session is not sent along. */
 const strangers = new WeakSet<AbortSignal>();

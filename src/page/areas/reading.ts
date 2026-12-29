@@ -1,7 +1,7 @@
 import type { Area, Effect, Read, Result, Row } from "../area.ts";
 import { bring, need, Unready } from "../controls.ts";
 import { attr, has, link, number, pause, time, unwrap, words } from "../dom.ts";
-import { commentVote, following, leads, place, post, posts, POST_VOTES } from "../posts.ts";
+import { commentVote, following, leads, place, post, posts, POST_VOTES, stray } from "../posts.ts";
 import { rich } from "../rich.ts";
 import { html, MORE, publicHtml } from "../transport.ts";
 
@@ -12,7 +12,8 @@ export function gate(root: Document): string {
   return "";
 }
 
-function comment(node: Element): Row | null {
+/** A comment of the thread [post], as far as its ID, its link and its thread say the same. */
+function comment(node: Element, post: string): Row | null {
   const id = attr(node, "thingid");
   if (!/^t1_[a-z0-9]+$/.test(id)) return null;
   // The children are inside this element too, so only its own parts are read.
@@ -23,26 +24,28 @@ function comment(node: Element): Row | null {
   const { body, cut } = rich(text);
   const known = attr(badges, "distinguished-as");
   const menu = own("shreddit-overflow-menu");
-  const path = place(attr(node, "permalink"), attr(node, "postid"), id);
-  if (!path) return null;
+  const depth = number(attr(node, "depth"));
+  const thread = attr(node, "postid") || post;
+  const path = !post || thread === post ? place(attr(node, "permalink"), thread, id) : null;
+  if (!path) return stray("comment", id, attr(node, "permalink"), attr(node, "parentid"), depth);
   return {
-    k: "comment", id, parent: attr(node, "parentid"), post: attr(node, "postid"), author: attr(node, "author"), avatar: link(attr(node, "avatar")),
+    k: "comment", id, parent: attr(node, "parentid"), post: thread, author: attr(node, "author"), avatar: link(attr(node, "avatar")),
     at: time(attr(node, "created")), edited: !!own('[data-testid*="edited"], time[edited]'), score: number(attr(actions, "score") || attr(node, "score")), hidden: has(actions, "is-score-hidden"),
-    depth: number(attr(node, "depth")), vote: commentVote(actions), op: has(node, "is-op"),
+    depth, vote: commentVote(actions), op: has(node, "is-op"),
     mod: known === "MODERATOR" || has(node, "is-mod-distinguished"), admin: known === "ADMIN", pinned: has(badges, "stickied"), locked: has(node, "locked"),
     flair: words(own("author-flair-event-handler")), path, saved: has(menu, "is-saved"), followed: has(menu, "is-followed"), replies: has(menu, "is-send-replies"), folded: has(node, "collapsed"),
     gone: attr(node, "author") === "[deleted]" || attr(node, "author") === "", body, cut,
   };
 }
 
-/** Comments and the places where more of them wait, in the order the website draws them. */
-async function thread(root: ParentNode, signal: AbortSignal, early: (rows: Row[]) => void): Promise<Row[]> {
+/** Comments of the thread [post] and the places where more of them wait, in the order the website draws them. */
+async function thread(root: ParentNode, post: string, signal: AbortSignal, early: (rows: Row[]) => void): Promise<Row[]> {
   const rows: Row[] = [];
   const seen = new Set<string>();
   let count = 0;
   for (const node of root.querySelectorAll('shreddit-comment, faceplate-partial[src*="/more-comments/"], [slot="more-comments-permalink"] a, a[slot="more-comments-permalink"]')) {
     if (node.localName === "shreddit-comment") {
-      const row = comment(node);
+      const row = comment(node, post);
       if (row && !seen.has(row.id)) { seen.add(row.id); rows.push(row); }
       if (++count % 8 === 0) { if (count === 8) early([...rows]); await pause(); if (signal.aborted) return rows; }
       continue;
@@ -57,8 +60,8 @@ async function thread(root: ParentNode, signal: AbortSignal, early: (rows: Row[]
       continue;
     }
     const cursors = node.querySelectorAll('input[name="cursor"]');
-    // Only the one kind of row that is known can be loaded here. Another keeps its place and leads to the post on Reddit.
-    const known = cursors.length === 1 && MORE.test(attr(node, "src"));
+    // Only the one kind of row that is known, and only for this thread, can be loaded here. Another leads to the post on Reddit.
+    const known = cursors.length === 1 && waits(attr(node, "src"), post);
     const form = known ? { cursor: attr(cursors[0]!, "value") } : {};
     const id = `more:${parent || "top"}:${rows.length}`;
     rows.push({ k: "more", id, parent, depth, at: known ? attr(node, "src") : "", form, count: number(attr(node.querySelector("faceplate-number"), "number") || /[?&]comments-remaining=(\d+)/.exec(attr(node, "src"))?.[1] || "0") });
@@ -67,6 +70,9 @@ async function thread(root: ParentNode, signal: AbortSignal, early: (rows: Row[]
   const open = new Set(rows.filter(row => row.k === "more").map(row => row.parent));
   return rows.filter(row => row.k !== "deeper" || !open.has(row.parent));
 }
+
+/** Whether the address of a "more" row is for the replies of the thread [post]. */
+const waits = (address: string, post: string) => !!post && MORE.exec(address)?.[1]?.toLowerCase() === post;
 
 const body = (root: Document): ParentNode => {
   // Replies past the first screen arrive inside a template.
@@ -146,7 +152,7 @@ function pages(page: typeof publicHtml): Record<string, Read> {
         sort: attr(root.querySelector("shreddit-comment-tree-stats"), "sort"),
         closed: !root.querySelector("comment-composer-host, shreddit-composer, faceplate-textarea-input"),
       };
-      return { rows: await thread(body(root), signal, rows => early({ rows, extra })), extra };
+      return { rows: await thread(body(root), /\/(t3_[a-z0-9]+)(?=[/?]|$)/.exec(String(at))?.[1] ?? "", signal, rows => early({ rows, extra })), extra };
     },
   };
 }
@@ -160,9 +166,10 @@ export const reading: Area = {
     ...pages(html),
 
     /** The replies behind a "more" row. The website takes them with a form it gave with that row. */
-    async more({ at, form }, signal): Promise<Result> {
+    async more({ at, form, post }, signal): Promise<Result> {
+      if (!waits(String(at), String(post))) return { rows: [], status: "unavailable" };
       const root = await html(String(at), signal, form as Record<string, string>);
-      return { rows: await thread(body(root), signal, () => {}) };
+      return { rows: await thread(body(root), String(post), signal, () => {}) };
     },
   },
 };

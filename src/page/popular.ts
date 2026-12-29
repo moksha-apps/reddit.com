@@ -1,7 +1,7 @@
 import type { Result, Row } from "./area.ts";
 import { attr, words } from "./dom.ts";
 import { viewer, publicShell } from "./identity.ts";
-import { post } from "./posts.ts";
+import { route, post } from "./posts.ts";
 
 export const POPULAR = "/r/popular/";
 
@@ -24,7 +24,7 @@ export function popularRows(doc: Document): Row[] {
     const state = node.getAttribute("user-logged-in");
     if (state != null ? state !== "false" : !guest) continue;
     const id = attr(node, "id");
-    const path = attr(node, "permalink").replace(/^https:\/\/www\.reddit\.com\//, "/");
+    const path = route(attr(node, "permalink"));
     const match = /^\/r\/([a-z0-9_]+)\/comments\/([a-z0-9]+)(?:\/|$)/i.exec(path);
     if (!match || id !== "t3_" + match[2] || seen.has(id)) continue;
     const title = attr(node, "post-title").trim() || words(node.querySelector('[slot="title"], h2'));
