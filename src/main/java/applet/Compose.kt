@@ -48,6 +48,8 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private var affiliate by mutableStateOf(false)
     private var replies by mutableStateOf(true)
     private var paper by mutableStateOf<LocalData.Paper?>(null)
+    /** The draft is in place. What is written or chosen before that would be lost to it, so nothing can be. */
+    private var ready by mutableStateOf(false)
     /** What the stored draft looks like in here. It stays as it was stored, readable or not, until the reader changes something. */
     private var untouched: String? = null
     /** How many pictures the draft had. The reader has to pick them again. */
@@ -94,13 +96,15 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
             live.mine.start()
             live.drafts.ready()
             if (paper == null) paper = live.drafts.paper(key)?.also { it.text?.let { saved -> restore(saved); untouched = kept() } }
+            ready = true
             snapshotFlow { if (busy.isEmpty() && !live.account.covered) kept() else null }.collect { value ->
                 if (value == null || value == untouched) return@collect
                 untouched = null
                 if (app.visits.top === this@ComposeScreen && !live.account.covered && busy.isEmpty()) live.store(paper) { if (changed) kept() else "" }
             }
         }
-        LaunchedEffect(sub, rulesAttempt) {
+        LaunchedEffect(sub, rulesAttempt, ready) {
+            if (!ready) return@LaunchedEffect
             rules = null
             rulesFailed = false
             barred = false
@@ -117,9 +121,9 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 if (same) untouched = kept()
             } else if (found.status == "gate") barred = true else rulesFailed = true
         }
-        val idle = busy.isEmpty()
+        val idle = ready && busy.isEmpty()
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-            if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", changed, { DraftsLink(app, true) }) { app.keepDraft(paper, ::kept) }
+            if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", ready && changed, { DraftsLink(app, idle) }) { app.keepDraft(paper, ::kept) }
             else WriteBar(app, if (cross == null) "New post" else "Crosspost", "Open Reddit", idle && sub.isNotEmpty() && title.isNotBlank(), { if (cross == null) DraftsLink(app, idle) }) { check(app, live) }
             Unsaved(app, live, paper, ::kept)
             Row(Modifier.fillMaxWidth().background(colors.page).ruled().heightIn(min = 52.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -131,9 +135,9 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 }
                 if (sub.isNotEmpty() && !person) TextButton("Rules", size = 14) { openRules(app, live) }
             }
-            AnimatedVisibility(!idle, enter = Motion.unfold(), exit = Motion.fold()) {
+            AnimatedVisibility(busy.isNotEmpty(), enter = Motion.unfold(), exit = Motion.fold()) {
                 var last by remember { mutableStateOf("") }
-                if (!idle) last = busy
+                if (busy.isNotEmpty()) last = busy
                 Row(Modifier.fillMaxWidth().background(colors.unread).ruled().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label(last, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, 14, weight = FontWeight.Medium)
                 }
@@ -217,22 +221,22 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 if (video != null) VideoShot(video, idle) { drop(live, video) }
                 else Pill("Choose a video", quiet = true, enabled = idle, glyph = Icons.Film, wide = true) { pick(app, live) }
             }
-            Kind.POLL -> Choices(app)
+            Kind.POLL -> Choices(app, idle)
             Kind.TEXT -> Unit
         }
     }
 
     @Composable
-    private fun Choices(app: App) = Column(Modifier.padding(bottom = 14.dp)) {
+    private fun Choices(app: App, idle: Boolean) = Column(Modifier.padding(bottom = 14.dp)) {
         options.forEachIndexed { index, option ->
             Entry("Option ${index + 1}", modifier = Modifier.padding(bottom = 12.dp)) {
-                Field(option, { options[index] = it }, "Add an option", one = true) { if (options.size > 2) Tap(Icons.Close, "Remove option ${index + 1}", tint = colors.quiet, size = 18.dp) { options.removeAt(index) } }
+                Field(option, { options[index] = it }, "Add an option", one = true, enabled = idle) { if (options.size > 2) Tap(Icons.Close, "Remove option ${index + 1}", tint = colors.quiet, size = 18.dp) { if (idle) options.removeAt(index) } }
             }
         }
-        if (options.size < 6) Pill("Add an option", quiet = true, glyph = Icons.Plus, height = 44.dp) { options.add("") }
+        if (options.size < 6) Pill("Add an option", quiet = true, enabled = idle, glyph = Icons.Plus, height = 44.dp) { options.add("") }
         Box(Modifier.padding(vertical = 8.dp)) {
             Way("Ends after", counted(days.toLong(), "day"), glyph = Icons.Clock) {
-                app.show {
+                if (idle) app.show {
                     SheetTitle("Poll ends after")
                     for (value in 1..7) SheetChoice(counted(value.toLong(), "day"), days == value) { days = value; app.hide() }
                 }
@@ -259,7 +263,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
 
     /** Says what is missing, and shows the rules before the first post in a community. */
     private fun check(app: App, live: Live) {
-        if (busy.isNotEmpty()) return
+        if (!ready || busy.isNotEmpty()) return
         if (barred) return app.barred(sub)
         if (rules == null) {
             if (rulesFailed) rulesAttempt++

@@ -20,6 +20,8 @@ class MessageScreen(private val to: String = "", title: String = "", private val
     private val first = title
     private var text by mutableStateOf("")
     private var paper by mutableStateOf<LocalData.Paper?>(null)
+    /** The draft is in place. Letters from before that would be lost to it. */
+    private var ready by mutableStateOf(false)
     /** What the stored draft looks like in here. It stays as it was stored, readable or not, until the reader changes something. */
     private var untouched: String? = null
     private var trouble by mutableStateOf("")
@@ -41,6 +43,7 @@ class MessageScreen(private val to: String = "", title: String = "", private val
                 }
                 untouched = savedMessage()
             } }
+            ready = true
             snapshotFlow { savedMessage() }.collect {
                 if (it == untouched) return@collect
                 untouched = null
@@ -48,7 +51,7 @@ class MessageScreen(private val to: String = "", title: String = "", private val
             }
         }
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-            WriteBar(app, if (joining) "Ask to join" else if (to.startsWith("r/")) "Message mods" else "New message", "Open Reddit", known.matches(whom()) && title.isNotBlank() && text.isNotBlank() && text.length <= 10_000) { send(app, live) }
+            WriteBar(app, if (joining) "Ask to join" else if (to.startsWith("r/")) "Message mods" else "New message", "Open Reddit", ready && known.matches(whom()) && title.isNotBlank() && text.isNotBlank() && text.length <= 10_000) { send(app, live) }
             Unsaved(app, live, paper, ::savedMessage)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
                 Trouble(app, trouble, Actions.target("message", whom()))
@@ -56,18 +59,18 @@ class MessageScreen(private val to: String = "", title: String = "", private val
                 if (joining) {
                     Label("To $to", size = 15, weight = FontWeight.Bold)
                     Label("Subject: $title", Modifier.padding(top = 4.dp), 15, colors.quiet)
-                    Entry("Why would you like to join?", "${text.length}/500", Modifier.padding(top = 16.dp)) { Field(text, { text = it.take(500) }, "", Modifier.heightIn(min = 120.dp)) }
+                    Entry("Why would you like to join?", "${text.length}/500", Modifier.padding(top = 16.dp)) { Field(text, { text = it.take(500) }, "", Modifier.heightIn(min = 120.dp), enabled = ready) }
                     Label("All moderators can read this.", Modifier.padding(top = 8.dp), 13, colors.quiet)
                     return@Column
                 }
                 if (to.isEmpty()) Entry("To") {
                     Column {
-                        Field(name, { name = it.trim(); trouble = "" }, "u/name", one = true, capitals = false)
+                        Field(name, { name = it.trim(); trouble = "" }, "u/name", one = true, capitals = false, enabled = ready)
                         Label("A username, or r/ and a community for its mods", Modifier.padding(top = 6.dp), 13, colors.quiet)
                     }
                 } else Label("To $to", size = 15, weight = FontWeight.Bold)
-                Entry("Subject", modifier = Modifier.padding(top = 16.dp)) { Field(title, { title = it.replace('\n', ' ').take(100) }, "", one = true) }
-                Entry("Message", modifier = Modifier.padding(top = 16.dp)) { Field(text, { text = it }, "", Modifier.heightIn(min = 140.dp)) }
+                Entry("Subject", modifier = Modifier.padding(top = 16.dp)) { Field(title, { title = it.replace('\n', ' ').take(100) }, "", one = true, enabled = ready) }
+                Entry("Message", modifier = Modifier.padding(top = 16.dp)) { Field(text, { text = it }, "", Modifier.heightIn(min = 140.dp), enabled = ready) }
             }
         }
     }
