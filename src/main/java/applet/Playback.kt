@@ -207,13 +207,13 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         val id = current
         val place = places.lastOrNull { it.id == id } ?: return
         val rests = paused
-        val heard = !muted
+        // The new size is another player, so it is silent, unless the press for this video's sound is still unanswered.
+        val waiting = press?.takeIf { it.player == null && it.film == id }
         if (!stop()) return
         current = id
         paused = rests
+        press = waiting
         open(place)
-        // This choice was a press too, made while the same video was heard.
-        if (heard) hear(id)
     }
 
     /** The wanted height, or the largest one the phone's screen can use. */

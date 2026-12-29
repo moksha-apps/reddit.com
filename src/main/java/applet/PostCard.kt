@@ -344,9 +344,7 @@ private fun VideoBox(app: App, post: Post, video: Video, wide: Int) {
     Box(Modifier.fillMaxWidth().aspectRatio(video.shape).clip(Corner).reel(post.id)
         .lifts(app, "${post.id}/0", "Open video", Role.Button) {
             app.open(ViewerScreen(video = video, post = post, from = it, films = reels?.films?.invoke().orEmpty()))
-            // Opening a page silences everything. This press is for the sound of this very video.
             playback.want(post.id, rests = true)
-            if (!video.silent) playback.hear(post.id)
         }.background(Color.Black).semantics { contentDescription = "Video: ${post.title}" }, Alignment.Center) {
         if (playing && LocalFront.current.value) Reel(playback, post.id, video, Modifier.fillMaxSize())
         // The still picture stays until the first frame is really there.
