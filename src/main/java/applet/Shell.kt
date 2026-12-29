@@ -1,7 +1,7 @@
 package applet
 
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -9,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -61,7 +61,7 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
         val below = if (visits.leaving != null) visits.top else visits.stack.getOrNull(visits.stack.size - 2)
         Beneath(app) {
             if (wide && !visits.top.bare) BottomBar(app, live, Modifier, rail = true)
-            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().onSizeChanged { app.pageWidth = it.width.toFloat() }.nestedScroll(app.bars)) {
+            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().onSizeChanged { app.pageWidth = it.width.toFloat() }.nestedScroll(app.bars).steady()) {
                 // Pages at rest are in the same row as the others, so one that comes back or goes is moved and never built again.
                 (resting + pages).forEachIndexed { index, page ->
                     key(page) {
@@ -118,6 +118,29 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
         LaunchedEffect(app.unproven) { if (app.unproven) app.settle() }
         if (app.opening) Box(Modifier.fillMaxSize().background(colors.ground.copy(alpha = .7f)).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
         if (app.unproven) Veil(app, wide)
+    }
+}
+
+/**
+ * Lets nothing below take a finger that comes up away from where it went down as a press. A list takes such a finger for itself
+ * only once it is told of a move, and a busy phone may tell only where the finger went down and where it came up. A finger that
+ * something already moves with, or one of several, is left alone.
+ */
+private fun Modifier.steady() = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(false, PointerEventPass.Initial)
+        var taken = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val finger = event.changes.find { it.id == down.id }
+            if (event.changes.size > 1) taken = true
+            if (finger == null || !finger.pressed) {
+                if (!taken && finger != null && (finger.position - down.position).getDistance() > viewConfiguration.touchSlop) finger.consume()
+                break
+            }
+            // What moves with the finger says so on the way back up.
+            if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) taken = true
+        }
     }
 }
 
