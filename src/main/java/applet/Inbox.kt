@@ -23,9 +23,9 @@ class InboxScreen : Screen {
     }
 
     private val byDay = { rows: List<applet.Row> ->
-        val midnight = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val (today, earlier) = rows.partition { it is Notice && it.at >= midnight }
-        (if (today.isEmpty()) today else listOf(Heading("heading:today", "Today")) + today) + if (earlier.isEmpty()) earlier else listOf(Heading("heading:earlier", "Earlier")) + earlier
+        val start = midnight()
+        val (today, earlier) = rows.partition { it is Notice && it.at >= start }
+        (if (today.isEmpty()) today else listOf(Heading(TODAY, "Today")) + today) + if (earlier.isEmpty()) earlier else listOf(Heading(EARLIER, "Earlier")) + earlier
     }
 
     private fun readAll(live: Live, listing: Listing) = live.marks.there("mark notifications as read", "/notifications", "Mark all as read") {
@@ -41,7 +41,8 @@ class InboxScreen : Screen {
         }
         val (listing, state) = held(live)
         val notices = side == Side.NOTICES
-        LaunchedEffect(live.inbox.count) { live.inbox.opened() }
+        // Neither the number of new things nor anything else that is stored may draw the whole page again.
+        LaunchedEffect(live) { snapshotFlow { live.inbox.count }.collect { live.inbox.opened() } }
         Framed(app, {
             Crown(app, "Inbox", lead = { Tap(Icons.Menu, "Your communities") { app.drawer = true } }) {
                 Tap(Icons.Edit, "New message") { app.open(MessageScreen()) }
@@ -49,22 +50,26 @@ class InboxScreen : Screen {
             }
             Tabs(Side.entries, side, { it.label }, fit = true) { if (it == Side.CHAT) app.reveal("/chat/", "Chat") else { side = it; app.bars.show() } }
         }) {
-            val hidden = live.data.list(HIDDEN)
-            val fresh = notices && listing.rows.any { it is Notice && it.fresh }
-            val first = if (fresh) byDay(listing.rows.filter { it.id !in hidden }).firstOrNull()?.id else null
+            val hidden by remember(live) { derivedStateOf { live.data.lists(HIDDEN)?.toSet() } }
+            val include = remember(notices, hidden) { hidden?.takeIf { notices && it.isNotEmpty() }?.let { ids -> { row: applet.Row -> row.id !in ids } } }
+            // Only the first heading offers to read everything, and only while something is new.
+            val first by remember(listing, include) { derivedStateOf {
+                val rows = listing.rows.filterIsInstance<Notice>()
+                if (rows.none { it.fresh }) null else midnight().let { start -> if (rows.any { it.at >= start && include?.invoke(it) != false }) TODAY else EARLIER }
+            } }
+            val row: @Composable (applet.Row) -> Boolean = remember(listing, include) { { one ->
+                if (one is Heading && one.id == first) { Eyebrow(one.title, link = "Mark all read on Reddit") { readAll(live, listing) }; true } else false
+            } }
             Rows(app, live, listing, state, topInset(BarHeight + TabsHeight),
                 empty = if (notices) Bare("You don’t have any activity yet", "Replies, votes and mentions show here.", Art.BLOOM, "Find a community") { app.choose(Tab.DISCOVER) }
                     else Bare(if (folder == Folder.UNREAD) "No unread messages" else "No messages yet", "Messages from people and moderators show here.", Art.STILL, "New message") { app.open(MessageScreen()) },
                 none = Bare("Everything here is hidden", "You hid these notifications on this phone.", Art.STILL, "Show them again") { app.keep(live, HIDDEN, { emptyList() }) },
                 refresh = { live.inbox.clear(); live.inbox.look() },
-                include = if (notices && hidden.isNotEmpty()) ({ it.id !in hidden }) else null,
-                header = if (notices && live.data.lists(HIDDEN) == null) ({ item("unread list") { Banner("The notifications you hid couldn’t be read, so all of them show.", glyph = Icons.Warn) } })
+                include = include,
+                header = if (notices && hidden == null) ({ item("unread list") { Banner("The notifications you hid couldn’t be read, so all of them show.", glyph = Icons.Warn) } })
                     else if (!notices && folder != Folder.ALL) ({ item("folder") { Chip(folder.label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), on = true, close = true) { folder = Folder.ALL } } }) else null,
                 group = if (notices) byDay else null,
-                // Only the first heading offers to read everything, and only while something is new.
-                row = { row ->
-                    if (row is Heading && row.id == first) { Eyebrow(row.title, link = "Mark all read on Reddit") { readAll(live, listing) }; true } else false
-                })
+                row = row)
         }
     }
 
@@ -87,6 +92,10 @@ class InboxScreen : Screen {
         if (state.firstVisibleItemIndex == 0) listing.refresh() else state.toTop()
     }
 }
+
+private const val TODAY = "heading:today"
+private const val EARLIER = "heading:earlier"
+private fun midnight() = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
 /** Where this phone keeps the notifications the reader hid. */
 const val HIDDEN = "hiddenNotices"

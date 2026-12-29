@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
@@ -247,22 +248,21 @@ fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp) {
 @Composable
 fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = true, posts: Boolean = true) {
     val fill = colors.fog
-    @Composable fun bar(width: Float, height: Dp, top: Dp) =
-        Spacer(Modifier.padding(top = top).fillMaxWidth(width).height(height).background(fill, RoundedCornerShape(2.dp)))
+    // Each shape is drawn, not built from parts, since they are what a page shows in its very first frame.
+    fun DrawScope.bars(top: Float, vararg bars: Triple<Float, Dp, Dp>) {
+        drawCircle(fill, 18.5.dp.toPx(), Offset(34.5.dp.toPx(), top + 31.5.dp.toPx()))
+        for ((width, height, at) in bars)
+            drawRoundRect(fill, Offset(64.dp.toPx(), top + 13.dp.toPx() + at.toPx()), Size((size.width - 80.dp.toPx()) * width, height.toPx()), CornerRadius(2.dp.toPx()))
+    }
     Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }) {
         if (!posts) repeat(count * 2) {
-            Row(Modifier.fillMaxWidth().background(colors.card).ruled().padding(16.dp, 13.dp)) {
-                Spacer(Modifier.padding(end = 11.dp).size(37.dp).background(fill, CircleShape))
-                Column(Modifier.weight(1f)) { bar(.55f, 11.dp, 0.dp); bar(.97f, 9.dp, 9.dp); bar(.68f, 9.dp, 9.dp) }
-            }
+            Spacer(Modifier.fillMaxWidth().height(73.dp).background(colors.card).ruled().drawBehind { bars(0f, Triple(.55f, 11.dp, 0.dp), Triple(.97f, 9.dp, 20.dp), Triple(.68f, 9.dp, 38.dp)) })
         } else repeat(count) {
-            Column(Modifier.fillMaxWidth().background(colors.card)) {
-                if (pictures) Spacer(Modifier.fillMaxWidth().height(212.dp).background(fill))
-                Row(Modifier.fillMaxWidth().padding(16.dp, 13.dp)) {
-                    Spacer(Modifier.padding(end = 11.dp).size(37.dp).background(fill, CircleShape))
-                    Column(Modifier.weight(1f)) { bar(.86f, 11.dp, 0.dp); bar(.54f, 9.dp, 10.dp) }
-                }
-            }
+            val picture = if (pictures) 212.dp else 0.dp
+            Spacer(Modifier.fillMaxWidth().height(picture + 63.dp).background(colors.card).drawBehind {
+                drawRect(fill, size = Size(size.width, picture.toPx()))
+                bars(picture.toPx(), Triple(.86f, 11.dp, 0.dp), Triple(.54f, 9.dp, 21.dp))
+            })
         }
     }
 }

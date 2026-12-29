@@ -272,7 +272,8 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     }
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val reels = remember(listing) { Reels() }
-    val stored = remember(live.data.read("hiddenWords")) { live.data.lists("hiddenWords") }
+    // Something else that is stored must not draw the list again.
+    val stored by remember(live) { derivedStateOf { live.data.lists("hiddenWords") } }
     val words = stored.orEmpty()
     // Worked out again only when the rows, the hidden words or the filter change, not each time the list is drawn.
     val filtered by remember(listing, words, include) { derivedStateOf {
@@ -281,6 +282,15 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
         }
     } }
     val shown by remember(listing, words, include, group) { derivedStateOf { group?.invoke(filtered) ?: filtered } }
+    // Rows that arrive while the reader looks at the first shapes are built a few in each frame, and the shapes stay below
+    // them until then. All of them in one frame would hold up what is moving.
+    var built by remember(listing) { mutableIntStateOf(if (listing.loaded) Int.MAX_VALUE else STEP) }
+    LaunchedEffect(listing, listing.loaded) {
+        if (!listing.loaded) return@LaunchedEffect
+        while (built < SCREEN) { withFrameNanos { }; built += STEP }
+        built = Int.MAX_VALUE
+    }
+    val whole by remember(listing, words, include, group) { derivedStateOf { listing.loaded && shown.size <= built } }
     // A group takes one place in the list, so counting places says nothing there about what a filter hid.
     val grouped = group != null && filtered.size == listing.rows.size
     LaunchedEffect(listing, state, grouped) {
@@ -292,7 +302,8 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     val density = LocalDensity.current
     val room by remember(state, density) { derivedStateOf { with(density) { state.layoutInfo.run { viewportSize.height - beforeContentPadding - afterContentPadding }.coerceAtLeast(0).toDp() } } }
     Box(Modifier.fillMaxSize().nestedScroll(pull)) {
-        val seen = view ?: viewKey?.let { key -> Density.entries.find { it.name == live.data.read("view.$key") } }
+        val chosen by remember(live, viewKey) { derivedStateOf { viewKey?.let { key -> live.data.read("view.$key") } } }
+        val seen = view ?: chosen?.let { name -> Density.entries.find { it.name == name } }
         CompositionLocalProvider(LocalReels provides reels, LocalView provides seen) {
             LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = bottom + inset + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 header?.invoke(this)
@@ -306,29 +317,30 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                 if (stored == null && listing.posts) item("unread words") {
                     Banner("Your hidden words couldn’t be read, so no post is hidden by them.", glyph = Icons.Warn, action = "Details") { app.open(HiddenWordsScreen()) }
                 }
-                itemsIndexed(shown, { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
+                itemsIndexed(if (whole) shown else shown.take(built), { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
                     // Rows glide to a new place and fade when they go. New ones just appear, so scrolling stays calm.
                     Box(Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp).fillMaxWidth()) {
                         if (row?.invoke(one) != true) RowView(app, live, one, inside)
                     }
                 }
                 // The list stays with the row it shows, so the foot of a full list must not be the one that was waiting.
-                item(if (listing.loaded) "foot" else "wait", "foot") {
+                // For the same reason the shapes get a new name with every few rows that are built above them.
+                item(if (whole) "foot" else if (listing.loaded) "wait $built" else "wait", "foot") {
                     // Words that stand alone sit in the middle of the page.
-                    val whole = if (header == null && shown.isEmpty()) Modifier.heightIn(min = room) else Modifier
+                    val tall = if (header == null && shown.isEmpty()) Modifier.heightIn(min = room) else Modifier
                     when {
                         listing.popular && listing.rows.isEmpty() -> GuestStart(app, live, listing)
                         listing.old -> Unit
                         listing.failed && listing.rows.isNotEmpty() -> Banner("The next part didn’t load.", glyph = Icons.Warn, action = "Try again") { listing.retry() }
-                        listing.failed -> Recovery(app, live, listing, whole) { listing.retry() }
-                        listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty(), whole, Art.STRATA)
-                        slow -> Recovery(app, live, listing, whole, waiting = true) { pull.run() }
-                        !listing.loaded -> if (bones) Bones(posts = listing.posts && !app.profiles.moved) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
-                        shown.isEmpty() && listing.rows.isNotEmpty() -> Blank(none.title, none.detail, whole, none.art,
+                        listing.failed -> Recovery(app, live, listing, tall) { listing.retry() }
+                        listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty(), tall, Art.STRATA)
+                        slow -> Recovery(app, live, listing, tall, waiting = true) { pull.run() }
+                        !whole -> if (bones) Bones(posts = listing.posts && !app.profiles.moved) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
+                        shown.isEmpty() && listing.rows.isNotEmpty() -> Blank(none.title, none.detail, tall, none.art,
                             action = if (listing.next.isNotEmpty()) "Look further back" else "") { listing.more() }
                         listing.next.isNotEmpty() && filtered.size < listing.rows.size && !listing.loading -> Pill("Load more", quiet = true) { listing.more() }
                         listing.next.isNotEmpty() -> Box(Modifier.fillMaxWidth().height(88.dp), Alignment.Center) { Ring() }
-                        listing.rows.isEmpty() -> Blank(empty, whole)
+                        listing.rows.isEmpty() -> Blank(empty, tall)
                         listing.popular -> Pill("Continue on Reddit", Modifier.padding(16.dp), quiet = true) {
                             app.reveal(Site.POPULAR, "Popular on Reddit")
                         }
@@ -347,6 +359,10 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
         PullRing(pull, top)
     }
 }
+
+/** How many rows of a list that just arrived are built in one frame, and how many fill any screen. */
+private const val STEP = 3
+private const val SCREEN = 24
 
 /** A list that didn’t come, or takes long. */
 @Composable
