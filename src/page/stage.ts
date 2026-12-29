@@ -11,13 +11,13 @@ import { Refused } from "./transport.ts";
 interface Wanted { kind: string; id: string; from: number; to: number }
 /** Its control, found in the part of the page that carries the thing's own ID. */
 interface Prepared extends Wanted { key: string; effect: Effect; node: HTMLElement; target: HTMLElement; feed: FeedHandle }
-interface Attempt { target: string; submissionId: string; attemptId: string; startedAt: number; prepared: Prepared; heard?: boolean }
+interface Attempt { target: string; submissionId: string; attemptId: string; startedAt: number; prepared: Prepared; said?: { accepted: boolean; message: string } }
 
 const RECENT_MAX = 60;
-/** How long after a press a request can still be its own, how long a reply is waited for, and how long after both another one is listened for. */
+/** How long after a press a request can still be its own, when what was heard is judged, and when the host stops waiting for that. */
 const SEND_MS = 2_000;
-const REPLY_MS = 14_000;
-const SECOND_MS = 400;
+const JUDGE_MS = 8_000;
+const DEADLINE_MS = 10_000;
 const MARK = "data-mk-control";
 let current: Prepared | null = null;
 let active: Attempt | null = null;
@@ -105,11 +105,11 @@ export const press: Command<Press> = (_, args) => {
       }
       active = { target: args.target, submissionId: args.submissionId, attemptId: args.attemptId, startedAt: Date.now(), prepared };
       const attempt = active;
-      setTimeout(() => { if (active === attempt) active = null; }, REPLY_MS);
+      setTimeout(() => judge(attempt), JUDGE_MS);
       return true;
     },
     until: () => settled(args.submissionId),
-    deadlineMs: REPLY_MS,
+    deadlineMs: DEADLINE_MS,
   };
 };
 
@@ -133,31 +133,39 @@ function verdict({ status, body }: NetResponse, field: string, state: Record<str
 }
 
 /**
- * Reads a reply that fits the press: its request left right after it and carries the same operation, the same thing and
- * the same direction, each in its own field. Nothing in it names the press itself, so another such request in that time
- * could be the one it caused. The reply counts only once that time is over and no second one came, else the press stays
- * without an answer. A request that never got a reply can't be seen here.
+ * Hears the replies that fit the press: the request left right after it and carries the same operation, the same thing
+ * and the same direction, each in its own field. Nothing in it names the press itself, so a reply can never be proven to
+ * be its own. With a second such request, one whose time or words are not known, or a reply that says neither yes nor no, the press
+ * stays without an answer. A request that never got a reply can't be seen here.
  */
 export function settle(response: NetResponse) {
   const attempt = active;
-  if (!attempt || response.method !== "POST" || response.sentAt === undefined || response.sentAt < attempt.startedAt || response.sentAt > attempt.startedAt + SEND_MS) return;
+  if (!attempt || response.method !== "POST") return;
+  const { sentAt } = response;
+  if (sentAt !== undefined && (sentAt < attempt.startedAt || sentAt > attempt.startedAt + SEND_MS)) return;
   const { origin, pathname } = new URL(response.url, location.origin);
   if (origin !== location.origin || !/^\/svc\/shreddit\/graphql\/?$/.test(pathname)) return;
   const { prepared } = attempt;
   const sent = parse(response.requestBody);
   const { operation, input, reply, state } = prepared.effect.request(prepared.id, prepared.to);
-  if (sent?.operation !== operation || !says(sent.variables?.input, input)) return;
+  // What a request asked for that can't be read may be the same thing too.
+  if (sent === null) { active = null; return; }
+  if (sent.operation !== operation || !says(sent.variables?.input, input)) return;
   const said = verdict(response, reply, state);
-  if (!said || attempt.heard) { active = null; return; }
-  attempt.heard = true;
-  setTimeout(() => {
-    if (active !== attempt) return;
-    active = null;
-    if (said.accepted) {
-      if (recent.size > RECENT_MAX) recent.clear();
-      recent.set(`${prepared.kind} ${prepared.id}`, { to: prepared.to, at: Date.now() });
-    }
-    note(attempt, said.accepted);
-    prepared.feed.set({ phase: "answered", ...said });
-  }, Math.max(0, attempt.startedAt + SEND_MS - Date.now()) + SECOND_MS);
+  if (!said || attempt.said || sentAt === undefined) active = null;
+  else attempt.said = said;
+}
+
+/** Takes the one reply that was heard, once the replies to other requests of that time had theirs to arrive. */
+function judge(attempt: Attempt) {
+  if (active !== attempt) return;
+  active = null;
+  const { said, prepared } = attempt;
+  if (!said) return;
+  if (said.accepted) {
+    if (recent.size > RECENT_MAX) recent.clear();
+    recent.set(`${prepared.kind} ${prepared.id}`, { to: prepared.to, at: Date.now() });
+  }
+  note(attempt, said.accepted);
+  prepared.feed.set({ phase: "answered", ...said });
 }

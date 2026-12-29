@@ -157,8 +157,10 @@ class Marks(private val app: App, private val live: Live) {
         if (one.waiting > 0) return@member
         if (!POST.matches(id)) return@member item(id, "vote", "Vote on Reddit")
         if (!live.actions.ready) {
+            val why = if (live.actions.blind) "Couldn’t read your earlier votes on this phone, so nothing was sent. You can vote on Reddit."
+                else "Still checking your last votes, so nothing was sent. Try again in a moment."
             live.actions.recover()
-            return@member app.tell("Still checking your last votes, so nothing was sent. Try again in a moment.", "Open Reddit") { item(id, "vote", "Vote on Reddit") }
+            return@member app.tell(why, "Open Reddit") { item(id, "vote", "Vote on Reddit") }
         }
         one.waiting++
         live.actions.go {

@@ -26,7 +26,7 @@ object Json : Codec<JSONObject> {
 }
 
 /**
- * [DONE] is a change that Reddit's only fitting reply after the press confirmed. [SAME] means that nothing was pressed,
+ * [DONE] is a change that one fitting reply of Reddit confirmed, with no second one heard. Nothing proves that it was this press's own. [SAME] means that nothing was pressed,
  * because it already stood so. [CHANGED] means that nothing was pressed, because it did not stand as the reader saw it. [HELD] means
  * that nothing was pressed, because an earlier attempt for it is not settled. [FAILED] means that Reddit has nothing of it.
  */
@@ -90,7 +90,7 @@ class Actions(private val session: Session, private val account: Account, privat
                                 val sent = submit(owner, target, JSONObject().put("key", key)) ?: return@prepared Ended(Outcome.FAILED)
                                 ended = Ended(sent.outcome)
                                 // Reddit's own reply counts, even when its page moved before the host could confirm.
-                                val said = withTimeoutOrNull(when (sent.outcome) { Outcome.FAILED -> 300; Outcome.DONE -> 1_500; else -> 6_000 }) { answer.await() }
+                                val said = withTimeoutOrNull(when (sent.outcome) { Outcome.FAILED -> 300; Outcome.DONE -> 1_500; else -> 9_000 }) { answer.await() }
                                 val result = when (said?.optString("phase")) {
                                     "handed" -> Ended(Outcome.FAILED)
                                     "answered" -> Ended(if (said.optBoolean("accepted")) Outcome.DONE else Outcome.FAILED, said.optString("message"))
@@ -233,6 +233,9 @@ class Actions(private val session: Session, private val account: Account, privat
     private var read by mutableStateOf<String?>(null)
     private var reading: Job? = null
     val ready get() = read != null && read == account.self?.id
+    /** The stored attempts could not be read the last time. */
+    var blind = false
+        private set
 
     /** After a restart: writes that never got an answer here are looked up, and an unknown one is mentioned once. */
     fun recover() {
@@ -240,7 +243,9 @@ class Actions(private val session: Session, private val account: Account, privat
         if (reading?.isActive == true) return
         reading = scope.launch {
             var unknown = 0
-            val left = journal.left(owner) ?: return@launch
+            val left = journal.left(owner)
+            blind = left == null
+            if (left == null) return@launch
             val settled = mutableListOf<Submission>()
             for ((identity, told, known, put) in left) {
                 if (put) { aside[identity.target] = Unit; continue }
@@ -268,6 +273,7 @@ class Actions(private val session: Session, private val account: Account, privat
         writes.toList().forEach { it.cancel() }
         reading?.cancel()
         read = null
+        blind = false
         unsure.clear()
         aside.clear()
         flying.clear()

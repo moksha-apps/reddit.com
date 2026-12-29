@@ -272,7 +272,7 @@ class Profiles(private val context: Context) {
             try {
                 val live = app.live
                 if (live != null) {
-                    val idle = withTimeoutOrNull(4_000) { while (live.actions.busy) delay(100); true }
+                    val idle = withTimeoutOrNull(12_000) { while (live.actions.busy) delay(100); true }
                     if (idle != true) {
                         app.tell("A change is still pending. Check it on Reddit before switching.")
                         return@launch
