@@ -310,7 +310,10 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     var built by remember(listing) { mutableIntStateOf(if (listing.loaded) Int.MAX_VALUE else STEP) }
     LaunchedEffect(listing, listing.loaded) {
         if (!listing.loaded) return@LaunchedEffect
-        while (built < SCREEN) { withFrameNanos { }; built += STEP }
+        // Out of sight, or under the cover, it waits where it is.
+        fun shows() = seen.value && !app.unproven
+        while (built < SCREEN) { snapshotFlow { shows() }.first { it }; withFrameNanos { }; if (shows()) built += STEP }
+        snapshotFlow { shows() }.first { it }
         built = Int.MAX_VALUE
     }
     val whole by remember(listing, words, include, group) { derivedStateOf { listing.loaded && shown.size <= built } }

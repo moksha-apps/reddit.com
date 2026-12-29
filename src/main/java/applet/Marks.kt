@@ -5,6 +5,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 
 /** What can change about a post or a comment while it is on screen. Every place that shows it reads the same one. */
@@ -136,12 +138,14 @@ class Marks(private val app: App, private val live: Live) {
         for (one in all) community(one.name, one.id).take(true, one.favorite)
     }
 
-    /** Asks for the warnings of a post on screen that came without them. It stays covered until Reddit tells, or the reader shows it. */
-    suspend fun look(id: String) {
+    /** Asks for the warnings of a post on screen that came without them. It stays covered until Reddit tells, or the reader shows it. Nothing is asked while it can't be [seen]. */
+    suspend fun look(id: String, seen: () -> Boolean) {
         if (!POST.matches(id)) return
-        while (!of(id).known) {
-            asks.ask("post", id) { answer -> take(answer.rows.filter { it.id == id }) }
-            if (!of(id).known) delay(asks.rest("post", id))
+        snapshotFlow { seen() && app.front && !app.away && !app.unproven }.takeWhile { !of(id).known }.collectLatest { shown ->
+            while (shown && !of(id).known) {
+                asks.ask("post", id) { answer -> take(answer.rows.filter { it.id == id }) }
+                if (!of(id).known) delay(asks.rest("post", id))
+            }
         }
     }
 

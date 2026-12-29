@@ -33,7 +33,11 @@ fun App.covers(held: Held) =
 
 /** Asks for the warnings of a post on screen that came without them, when it has [something] to cover. */
 @Composable
-fun Looks(live: Live, held: Held, something: Boolean) { if (something && !held.known) LaunchedEffect(held.id) { live.marks.look(held.id) } }
+fun Looks(live: Live, held: Held, something: Boolean) {
+    if (!something || held.known) return
+    val seen = LocalSeen.current
+    LaunchedEffect(held.id, seen) { live.marks.look(held.id) { seen.value } }
+}
 
 /** It has a title and nothing else, so there is nothing to cover. */
 val Post.bare get() = media == null && poll == null && cross == null && text.isEmpty() && body.isNullOrEmpty()

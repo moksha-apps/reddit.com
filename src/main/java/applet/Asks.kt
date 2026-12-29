@@ -12,12 +12,14 @@ import kotlinx.coroutines.sync.withPermit
 class Asks(private val live: Live) {
     private val workers = Semaphore(WORKERS)
     private val flying = HashMap<String, Job>()
+    /** How many rows still want each answer. */
+    private val waiting = HashMap<String, Int>()
     /** When each thing may be asked about again. */
     private val next = HashMap<String, Long>()
     private var failures = 0
     private var calm = 0L
 
-    /** Asks about [value], unless that is answered or on its way. The question goes on when the row leaves the screen. */
+    /** Asks about [value], unless that is answered or on its way. A question that Reddit already has goes on when the row leaves the screen. One that nobody waits for any more is not sent. */
     suspend fun ask(read: String, value: String, take: (Answer) -> Unit) {
         val key = "$read $value"
         if (rest(read, value) > 0) return
@@ -26,6 +28,7 @@ class Asks(private val live: Live) {
                 val owner = live.account.ownerScope
                 workers.withPermit {
                     delay(calm - System.currentTimeMillis())
+                    if (key !in waiting) return@withPermit
                     val answer = live.reader.read(read, (if (read == "post") "id" else "name") to value)
                     if (live.account.ownerScope != owner) return@withPermit
                     val now = System.currentTimeMillis()
@@ -34,7 +37,8 @@ class Asks(private val live: Live) {
                 }
             }.also { job -> job.invokeOnCompletion { if (flying[key] === job) flying.remove(key) } }
         }
-        job.join()
+        waiting[key] = (waiting[key] ?: 0) + 1
+        try { job.join() } finally { waiting.computeIfPresent(key) { _, count -> (count - 1).takeIf { it > 0 } } }
     }
 
     /** How long until this may be asked again. */
