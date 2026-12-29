@@ -293,8 +293,9 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     val whole by remember(listing, words, include, group) { derivedStateOf { listing.loaded && shown.size <= built } }
     // A group takes one place in the list, so counting places says nothing there about what a filter hid.
     val grouped = group != null && filtered.size == listing.rows.size
-    LaunchedEffect(listing, state, grouped) {
-        snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 && (grouped || state.layoutInfo.totalItemsCount >= listing.rows.size) && listing.next.isNotEmpty() && !listing.loading }
+    LaunchedEffect(listing, state, grouped, words, include, group) {
+        // While only the first rows are built, the end of the list says nothing about how far the reader has come.
+        snapshotFlow { whole && state.layoutInfo.totalItemsCount >= shown.size && (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 && (grouped || state.layoutInfo.totalItemsCount >= listing.rows.size) && listing.next.isNotEmpty() && !listing.loading }
             .distinctUntilChanged().collect { if (it) listing.more() }
     }
     SideEffect { reels.films = { shown.filterIsInstance<Post>().map { it.filled }.filter { it.media is Video && !app.covers(live, it) } } }
