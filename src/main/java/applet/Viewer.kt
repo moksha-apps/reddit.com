@@ -285,8 +285,12 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         LaunchedEffect(chrome, playback.paused, pager.settledPage, app.sheet != null) { if (chrome && !playback.paused && app.sheet == null) { delay(3_500); chrome = false } }
         // A finger going up brings the next video. One going down closes the first, and brings back the one before from the others.
         val pull = rememberDraggableState { by ->
-            if (pager.currentPage == 0 && pager.currentPageOffsetFraction <= 0f && (drag.value > 0f || by > 0f || queue.size == 1)) scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(if (queue.size == 1) drag.value + by else (drag.value + by).coerceAtLeast(0f)) }
-            // The sound belongs to the video that stood still. Once a page moves it takes another press, also when the finger goes back.
+            // The sound belongs to the video that stood still. Once it moves it takes another press, also when the finger goes back.
+            if (pager.currentPage == 0 && pager.currentPageOffsetFraction <= 0f && (drag.value > 0f || by > 0f || queue.size == 1)) {
+                val to = if (queue.size == 1) drag.value + by else (drag.value + by).coerceAtLeast(0f)
+                if (to != drag.value) playback.silence()
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(to) }
+            }
             else if (pager.dispatchRawDelta(-by) != 0f) playback.silence()
         }
         Box(Modifier.fillMaxSize().draggable(pull, Orientation.Vertical, enabled = !app.unproven, onDragStopped = { speed ->

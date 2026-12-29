@@ -612,6 +612,7 @@ class Visits(private val scope: CoroutineScope, private val turning: () -> Unit,
         if (stack.size < 2 || passing) return
         // A page that is still coming in is not pulled ahead by the finger.
         if (!peeking && cover.value != 1f) return
+        if (progress > 0f) turning()
         peeking = true
         motion?.cancel()
         cover.value = 1f - progress * .35f
