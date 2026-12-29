@@ -160,17 +160,25 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
 
     /**
      * Waits until the player that has the sound runs, and gives it its volume then. A player that was started, or says it
-     * plays, may still have nothing to give, so its [Course] has to show that it runs. Until then it has no volume, so
-     * nothing can sound late, even while this thread is held up. When the press ends is up to [counts] alone.
+     * plays, may still have nothing to give, so its [Course] has to show that it runs. Sound from a file of its own also waits
+     * for the picture, which must be drawn and run too. Until then it has no volume, so nothing can sound late, even while
+     * this thread is held up. When the press ends is up to [counts] alone.
      */
     private suspend fun listen(press: Press) {
-        val course = Course()
+        val heard = Course()
+        val seen = Course()
         while (counts(press)) {
             val source = source()?.takeIf(::runs)
-            if (course.runs(source, source?.let { runCatching { it.currentPosition }.getOrNull() }, jumps, speed)) return open(press, source!!)
+            val film = player?.takeIf { sounds.isNotEmpty() && prepared && drawn && runs(it) }
+            // Both are looked at every time, since each adds up its own way.
+            val sounding = heard.runs(source, place(source), jumps, speed)
+            val showing = seen.runs(film, place(film), jumps, speed)
+            if (sounding && (showing || sounds.isEmpty())) return open(press, source!!)
             delay(minOf(LOOK, press.end - SystemClock.elapsedRealtime()).coerceAtLeast(1))
         }
     }
+
+    private fun place(of: MediaPlayer?) = of?.let { runCatching { it.currentPosition }.getOrNull() }
 
     /**
      * How far a player came since the press, added up over many looks. Some phones report the place only every second or so,
@@ -185,6 +193,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         private var going = false
         private var went = 0
         private var took = 0f
+        private val enough get() = went >= ENOUGH && went >= took / 2
 
         /** Whether [source], now at [at], runs at the pace of the clock. [jumps] counts the times a player was sent elsewhere. */
         fun runs(source: MediaPlayer?, at: Int?, jumps: Int, speed: Float): Boolean {
@@ -194,7 +203,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             val now = SystemClock.elapsedRealtime()
             val since = now - time
             val by = at - place
-            if (by == 0 && place >= 0 && jump == jumps) { if (since > STALL / minOf(speed, 1f)) again(); return false }
+            if (by == 0 && place >= 0 && jump == jumps) { if (since > STALL / minOf(speed, 1f)) again(); return enough }
             val sent = place < 0 || jump != jumps
             place = at
             time = now
@@ -206,9 +215,8 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
                 went += by
                 took += since * speed
                 if (went > took * 1.5f + AHEAD) again()
-                return went >= ENOUGH && went >= took / 2
             }
-            return false
+            return enough
         }
 
         private fun again() { going = false; went = 0; took = 0f }
