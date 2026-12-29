@@ -188,23 +188,28 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
     LaunchedEffect(url) {
         if (url.isEmpty()) return@LaunchedEffect
         var dropped = false
+        var hid by mutableStateOf(false)
         while (true) {
             if (picture.value == null) {
+                if (dropped) snapshotFlow { seen.value }.first { it }
+                // From here on a return counts, also one that comes while it still loads.
+                val at = images.returns
+                hid = false
                 for (one in listOf(url) + also.filter { it != url }) if (picture.value == null && one.isNotEmpty()) {
                     snapshotFlow { seen.value }.first { it }
                     picture.value = images.load(one, width)
                 }
                 loaded(picture.value != null)
+                if (picture.value == null) {
+                    if (!dropped) return@LaunchedEffect
+                    // It was here until the phone ran short of memory. It is asked for once more each time the reader comes back to it.
+                    snapshotFlow { hid || images.returns != at }.first { it }
+                    continue
+                }
                 if (seen.value) shown.animateTo(1f, Motion.quick()) else shown.snapTo(1f)
             }
-            if (picture.value == null) {
-                if (!dropped) return@LaunchedEffect
-                // It was here until the phone ran short of memory. It is asked for once more each time the reader comes back to it.
-                val at = images.returns
-                snapshotFlow { !seen.value || images.returns != at }.first { it }
-                continue
-            }
             images.short { !seen.value }
+            if (!dropped) launch { snapshotFlow { seen.value }.collect { if (!it) hid = true } }
             dropped = true
             shown.snapTo(0f)
             small.value = null
