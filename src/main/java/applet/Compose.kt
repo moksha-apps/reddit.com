@@ -122,9 +122,12 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
             } else if (found.status == "gate") barred = true else rulesFailed = true
         }
         val idle = ready && busy.isEmpty()
+        // They follow the title, and the page around it is only drawn again when they turn.
+        val filled by remember { derivedStateOf { sub.isNotEmpty() && title.isNotBlank() } }
+        val worth by remember { derivedStateOf { changed } }
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-            if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", ready && changed, { DraftsLink(app, idle) }) { app.keepDraft(paper, ::kept) }
-            else WriteBar(app, if (cross == null) "New post" else "Crosspost", "Open Reddit", idle && sub.isNotEmpty() && title.isNotBlank(), { if (cross == null) DraftsLink(app, idle) }) { check(app, live) }
+            if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", ready && worth, { DraftsLink(app, idle) }) { app.keepDraft(paper, ::kept) }
+            else WriteBar(app, if (cross == null) "New post" else "Crosspost", "Open Reddit", idle && filled, { if (cross == null) DraftsLink(app, idle) }) { check(app, live) }
             Unsaved(app, live, paper, ::kept)
             Row(Modifier.fillMaxWidth().background(colors.page).ruled().heightIn(min = 52.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clickable(idle, role = Role.Button, onClickLabel = "Choose where to post") { app.open(PickScreen(if (cross == null) "Post to" else "Crosspost to") { go(it) }) }.heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {

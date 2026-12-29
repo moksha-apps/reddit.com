@@ -23,11 +23,13 @@ class LocalData(private val profiles: Profiles, private val account: Account) {
             else -> null
         }
     private var changes by mutableIntStateOf(0)
+    /** Drafts count apart, since each letter stores one. What shows a setting or the history would be looked up again for every letter. */
+    private var writings by mutableIntStateOf(0)
     /** Waits until this can be read. A covered page would take a draft for missing, and then store that. */
     suspend fun ready() { snapshotFlow { prefix != null }.first { it } }
 
     fun read(key: String): String? {
-        changes
+        if (key.substringBefore('.') in DRAFT) writings else changes
         val owner = prefix ?: return null
         if (shut) return DAMAGED
         // A value of another kind counts as unreadable, not as missing, since a missing one may be replaced.
@@ -42,6 +44,7 @@ class LocalData(private val profiles: Profiles, private val account: Account) {
         if (shut || values.all { (key, value) -> read(key) == value }) return
         prefs.edit().apply { for ((key, value) in values) putString(owner + key, value) }.apply()
         changes++
+        writings++
     }
 
     /** The list [key], or null when something is stored that is not a list of words. Nothing here replaces such a list. */
@@ -130,7 +133,7 @@ class LocalData(private val profiles: Profiles, private val account: Account) {
     }
 
     fun drafts(): Map<String, String> {
-        changes
+        writings
         val owner = prefix ?: return emptyMap()
         val start = owner + "draft."
         return prefs.all.filterKeys { it.startsWith(start) }.mapKeys { it.key.removePrefix(start) }
@@ -142,11 +145,11 @@ class LocalData(private val profiles: Profiles, private val account: Account) {
     /** One draft is stored or deleted at a time, so nothing changes between looking at what is there and replacing it. */
     private val lane = Mutex()
 
-    /** On the disk in one step, or false. It is never stopped halfway, so what is known of it here stays right. */
+    /** Parts of drafts, on the disk in one step, or false. It is never stopped halfway, so what is known of it here stays right. */
     private suspend fun commit(values: Map<String, Any?>): Boolean = withContext(NonCancellable) {
         if (shut) return@withContext false
         val done = withContext(Dispatchers.IO) { prefs.edit().apply { for ((key, value) in values) if (value == null) remove(key) else store(key, value) }.commit() }
-        changes++
+        writings++
         done
     }
 
