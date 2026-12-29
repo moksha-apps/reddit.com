@@ -230,7 +230,7 @@ class Marks(private val app: App, private val live: Live) {
         take(live.reader.read("community", "name" to name).rows)
         live.mine.stale()
     }
-    fun join(name: String) = place(name, "join r/$name", if (community(name).joined == true) "Leave r/$name" else "Join r/$name")
+    fun join(name: String) = place(name, "join r/$name", when (community(name).joined) { true -> "Leave r/$name"; false -> "Join r/$name"; null -> "r/$name" })
     fun newFeed() = there("make a custom feed", "/best/communities/1/", "New custom feed") { live.mine.stale() }
     fun human(name: String, word: String, title: String) = there(word, "/user/$name/", title) {
         person(name).forget()

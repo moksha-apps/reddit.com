@@ -193,13 +193,13 @@ class CommunityScreen(val name: String) : Screen {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(about?.icon.orEmpty(), 48.dp, Modifier.padding(end = 12.dp), name, square = true)
                 Column(Modifier.weight(1f)) {
-                    val title = "r/${about?.name ?: name}"
+                    val title = joined("r/${about?.name ?: name}")
                     val measure = rememberTextMeasurer()
                     val style = style(19, colors.text, FontWeight.Bold, height = 24f)
                     // A name that nearly fits gets a little smaller, because a line would end right after its "r/".
                     BoxWithConstraints(Modifier.semantics(mergeDescendants = true) { heading() }) {
                         val size = (19 downTo 14).firstOrNull { measure.measure(title, style.copy(fontSize = it.sp), maxLines = 1, softWrap = false).size.width <= constraints.maxWidth } ?: 19
-                        Label(title, Modifier, size, colors.text, FontWeight.Bold, 2, height = 24f)
+                        Label(title, Modifier, size, colors.text, FontWeight.Bold, if (large) 3 else 2, height = 24f)
                     }
                     if (about != null) Label(listOfNotNull(counted(about.members, "member"), "${short(about.here)} here now".takeIf { about.here > 0 }, "NSFW".takeIf { about.nsfw }, about.type.takeIf { it != "public" }).joinToString(" · "), size = 13, color = colors.quiet, lines = 2)
                 }

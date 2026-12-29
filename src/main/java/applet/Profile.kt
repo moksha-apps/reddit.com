@@ -165,6 +165,8 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                 Avatar(person?.icon.orEmpty().ifEmpty { if (own) live.mine.picture else "" }, if (own) 64.dp else 68.dp, Modifier.padding(end = 14.dp).grows(app, this@ProfileScreen, from), name)
                 Column(Modifier.weight(1f)) {
                     Label(person?.title?.ifEmpty { null } ?: person?.name ?: name, Modifier.semantics { heading() }, 20, colors.text, FontWeight.Bold, 2, height = 26f)
+                    // The bar has no room for a long name in large text.
+                    if (largeText) Label(joined("u/$name"), size = 13, color = colors.quiet, lines = 3)
                     if (person != null) {
                         Label("${short(person.karma)} karma · ${tenure(person.at)}", size = 13, color = colors.quiet)
                         Label(counted(person.followers, "follower") + if (person.admin) " · Reddit staff" else "", size = 13, color = colors.quiet)
@@ -182,9 +184,9 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                     Icon(Icons.Right, colors.quiet, Modifier.padding(start = 8.dp), 17.dp)
                 }
                 tie.blocked == true -> Pill("Unblock on Reddit", Modifier.padding(top = 6.dp).fillMaxWidth(), quiet = true, height = 46.dp, wide = true) { live.marks.human(name, "unblock people", "Unblock u/$name") }
-                else -> Row(Modifier.padding(top = 6.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                    if (person.follows || tie.joined == true) Pill(if (tie.joined == true) "Following" else "Follow", Modifier.weight(1f), quiet = tie.joined == true, height = 46.dp, wide = true, glyph = Icons.Link) { live.marks.human(name, "follow people", if (tie.joined == true) "Stop following u/$name" else "Follow u/$name") }
-                    Pill("Chat", Modifier.weight(1f), quiet = true, height = 46.dp, wide = true, glyph = Icons.Chat) { app.chat(person) }
+                else -> Beside {
+                    if (person.follows || tie.joined == true) Pill(if (tie.joined == true) "Following" else "Follow", it, quiet = tie.joined == true, height = 46.dp, wide = true, glyph = Icons.Link) { live.marks.human(name, "follow people", if (tie.joined == true) "Stop following u/$name" else "Follow u/$name") }
+                    if (person.chats) Pill("Chat on Reddit", it, quiet = true, height = 46.dp, wide = true) { app.chat(person) }
                 }
             }
         }
@@ -194,7 +196,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     private fun Menu(app: App, live: Live, person: Profile) {
         fun act(run: () -> Unit) { app.hide(); run() }
         val blocked = live.marks.person(name).blocked == true
-        if (!blocked) SheetRow("Start a chat", Icons.Chat, detail = "Opens on Reddit") { act { app.chat(person) } }
+        if (!blocked && person.chats) SheetRow("Chat on Reddit", Icons.Chat) { act { app.chat(person) } }
         if (!blocked) SheetRow("Send a message", Icons.Mail) { act { app.member("send messages") { app.open(MessageScreen("u/$name")) } } }
         if (person.place.isNotEmpty()) SheetRow("Add to a custom feed", Icons.Folder) { app.member("use custom feeds") { app.show { FolderSheet(app, live, person.place, "u/$name") } } }
         SheetRow("Search their posts", Icons.Search) { act { app.open(SearchScreen("author:$name ")) } }
@@ -236,6 +238,14 @@ private fun tenure(at: Long): String {
     return when { months < 1 -> "New here"; months < 12 -> counted(months, "month") + " here"; else -> counted(months / 12, "year") + " here" }
 }
 
+/** Buttons that share a line, or stand below each other when the text is large. Each takes the modifier it is given. */
+@Composable
+private fun Beside(buttons: @Composable (Modifier) -> Unit) =
+    if (largeText) Column(Modifier.padding(top = 6.dp).fillMaxWidth()) { buttons(Modifier.fillMaxWidth()) }
+    else Row(Modifier.padding(top = 6.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) { buttons(Modifier.weight(1f)) }
+
+/** Reddit's chat page is found by the ID of the person, so without one there is nothing to open. */
+private val Profile.chats get() = Regex("t2_[a-z0-9]+").matches(id)
 private fun App.chat(person: Profile) = member("chat") { reveal("/chat/user/${person.id}", "Chat") }
 
 /** A post the reader hid, in one line, with the way to bring it back. */

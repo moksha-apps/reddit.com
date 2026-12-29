@@ -76,10 +76,10 @@ fun SaidCard(app: App, live: Live, row: Said, by: Boolean = true) {
     Column(Modifier.fillMaxWidth().background(colors.card).ruled().clickable(role = Role.Button, onClickLabel = "Open comment") { app.follow(row.path) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Comment, colors.quiet, Modifier.padding(end = 7.dp), 15.dp)
-            Label(listOf(place, row.title).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f), 13, colors.quiet, lines = 1)
+            Label(listOf(place, row.title).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f), 13, colors.quiet, lines = if (largeText) 3 else 1)
         }
         Label(row.text, Modifier.padding(vertical = 4.dp), 15, lines = 3, height = 23f)
-        Label(listOf(if (!by || row.author.isEmpty()) "" else "u/${row.author.removePrefix("u/")}", counted(held.score, "vote"), ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
+        Label(listOf(if (!by || row.author.isEmpty()) "" else "u/${row.author.removePrefix("u/")}", counted(held.score, "vote"), ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = if (largeText) 3 else 1)
     }
 }
 
@@ -137,19 +137,21 @@ fun TileRow(app: App, live: Live, row: Tiles, height: Dp, modifier: Modifier = M
 @Composable
 fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false, seen: () -> Unit = {}) {
     val tie = live.marks.community(row.name, row.id)
+    val large = largeText
     ListRow({ seen(); app.open(CommunityScreen(row.name)) }, lead = { Avatar(row.icon, 36.dp, name = row.name, square = true) }, trail = {
         if (star) Tap(if (tie.favorite == true) Icons.StarFill else Icons.Star, if (tie.favorite == true) "Remove from favorites on Reddit" else "Add to favorites on Reddit", Modifier.pops(tie.favorite == true), if (tie.favorite == true) colors.accent else colors.quiet, 22.dp) { live.marks.place(row.name, "choose favorites", "Favorites") }
-        else JoinButton(tie.joined, Modifier.padding(end = 8.dp)) { live.marks.join(row.name) }
+        else if (!large) JoinButton(tie.joined, Modifier.padding(end = 8.dp)) { live.marks.join(row.name) }
     }) {
-        Label("r/${row.name}", size = 15, weight = FontWeight.Bold, lines = if (largeText) 2 else 1)
+        Label(joined("r/${row.name}"), size = 15, weight = FontWeight.Bold, lines = 2)
         if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), Modifier.padding(top = 1.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
         if (row.text.isNotEmpty()) Label(row.text, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 2)
+        if (large && !star) JoinButton(tie.joined) { live.marks.join(row.name) }
     }
 }
 
 @Composable
 private fun PersonRow(app: App, row: Person, spot: Spot = rememberSpot()) = ListRow({ app.open(ProfileScreen(row.name, from = spot.rect)) }, lead = { Avatar(row.icon, 40.dp, Modifier.spot(spot), row.name) }, trail = { Icon(Icons.Right, colors.quiet, Modifier.padding(end = 8.dp), 17.dp) }) {
-    Label("u/${row.name}", size = 15, weight = FontWeight.Bold, lines = 1)
+    Label(joined("u/${row.name}"), size = 15, weight = FontWeight.Bold, lines = if (largeText) 2 else 1)
     val words = row.role.ifEmpty { if (row.karma > 0) "${short(row.karma)} karma" else "" }
     if (words.isNotEmpty()) Label(words, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
 }

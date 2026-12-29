@@ -39,7 +39,7 @@ class SettingsScreen : SettingsPage("Settings", "/settings/", { app, live ->
     Way("Feeds on this phone", glyph = Icons.Card) { app.open(feedSettings()) }
     Way("Theme", app.appearance.look.label, glyph = Icons.Theme) { app.show { LookSheet(app) } }
     val media by produceState<Long?>(null, app.returns) { value = app.images.diskBytes() }
-    Way("Storage", media?.let(app::bytes).orEmpty(), glyph = Icons.Data) { app.open(storageSettings()) }
+    Way("Storage", detail = media?.let { "Pictures on disk: ${app.bytes(it)}" }.orEmpty(), glyph = Icons.Data) { app.open(storageSettings()) }
     Way("Accounts", app.profiles.order.size.toString(), glyph = Icons.Communities) { app.open(AccountsScreen()) }
     Way("Help and about", glyph = Icons.Help) { app.open(aboutSettings()) }
     Way("Moksha Settings", glyph = Icons.Settings) { MokshaSettings.show(app.context) }
@@ -193,9 +193,8 @@ private fun storageSettings() = SettingsPage("Storage") { app, _ ->
     val scope = rememberCoroutineScope()
     Column(Modifier.padding(16.dp)) {
         Label(media?.let(app::bytes) ?: "…", Modifier.semantics { heading() }, 28, colors.accent, FontWeight.Bold)
-        Label("Pictures kept on this phone", size = 14, color = colors.quiet)
+        Label("Pictures on disk", size = 14, color = colors.quiet)
     }
-    Figure("Pictures", media?.let(app::bytes).orEmpty())
     Figure("Held in memory now", remember(round, media) { app.bytes(app.images.memoryBytes()) })
     Pill("Clear downloaded media", Modifier.fillMaxWidth().padding(16.dp), quiet = true, height = 46.dp, wide = true) {
         app.ask("Clear downloaded media?", "Pictures load again when you need them. This covers every account on this phone.", "Clear") {

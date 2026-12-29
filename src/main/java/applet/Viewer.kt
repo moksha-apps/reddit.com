@@ -185,7 +185,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
             app.leave()
             if ((app.visits.top as? ThreadScreen)?.id != post.id) app.open(ThreadScreen(post.id, post.sub, start = post))
         }.semantics(true) { contentDescription = counted(post.comments, "comment") }, Alignment.Center) {
-            Row(Modifier.height(42.dp).clip(colors.button).indication(source, LocalIndication.current).background(colors.well).border(1.dp, colors.edge, colors.button).padding(horizontal = 14.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+            Row(Modifier.height(tall(42.dp)).clip(colors.button).indication(source, LocalIndication.current).background(colors.well).border(1.dp, colors.edge, colors.button).padding(horizontal = 14.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 Icon(Icons.Comment, colors.text, size = 19.dp)
                 Label(if (words) counted(post.comments, "comment") else short(post.comments), Modifier.clearAndSetSemantics { }, 14, colors.text, FontWeight.Bold, 1)
             }

@@ -39,11 +39,14 @@ fun Figure(name: String, value: String) = Row(Modifier.fillMaxWidth().ruled().he
 
 /** Joining needs the id of the community, so without an [id] the row only opens it. */
 @Composable
-private fun Haunt(app: App, live: Live, name: String, icon: String, id: String?, detail: String) = ListRow({ app.open(CommunityScreen(name)) }, lead = { Avatar(icon, 36.dp, name = name, square = true) }, trail = id?.let {
-    { JoinButton(live.marks.community(name, id).joined, Modifier.padding(end = 8.dp), main = true) { live.marks.join(name) } }
-}) {
-    Label("r/$name", size = 15, weight = FontWeight.Bold, lines = 1)
-    if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13, colors.quiet, lines = 1)
+private fun Haunt(app: App, live: Live, name: String, icon: String, id: String?, detail: String) {
+    val large = largeText
+    val join: @Composable (Modifier) -> Unit = { JoinButton(live.marks.community(name, id.orEmpty()).joined, it, main = true) { live.marks.join(name) } }
+    ListRow({ app.open(CommunityScreen(name)) }, lead = { Avatar(icon, 36.dp, name = name, square = true) }, trail = if (id == null || large) null else ({ join(Modifier.padding(end = 8.dp)) })) {
+        Label(joined("r/$name"), size = 15, weight = FontWeight.Bold, lines = 2)
+        if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13, colors.quiet, lines = if (large) 2 else 1)
+        if (id != null && large) join(Modifier)
+    }
 }
 
 /** What a person earned on Reddit, two in a row. */

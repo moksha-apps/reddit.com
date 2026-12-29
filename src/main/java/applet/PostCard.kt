@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
@@ -113,10 +114,15 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
 private fun who(post: Post) = if (post.gone) "[deleted]" else "u/${post.author}"
 
 /** Who wrote it and where, and when. A name can be tapped, and in detail so can the writer under the community. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit, detail: Boolean = false) =
+fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit, detail: Boolean = false) = Column {
+    val home = inside.isNotEmpty() || post.personal
+    val tie = live.marks.community(post.sub, post.subId)
+    // The button stays for a moment after joining, so the reader sees that it worked.
+    val asked = remember(post.id) { !home && tie.joined != true && (detail || post.suggested.isNotEmpty()) }
+    val large = largeText
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        val home = inside.isNotEmpty() || post.personal
         val spot = rememberSpot()
         val open = { if (home) { if (!post.gone) app.open(ProfileScreen(post.author, from = spot.rect)) } else app.open(CommunityScreen(post.sub)) }
         val author = { app.open(ProfileScreen(post.author)) }
@@ -125,23 +131,26 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
         Row(Modifier.weight(1f).heightIn(min = 48.dp).semantics { if (detail && !home && !post.gone) customActions = listOf(CustomAccessibilityAction("Open profile") { author(); true }) }.clickable(plain, null, role = Role.Button, onClickLabel = if (home) "Open profile" else "Open community", onClick = open), verticalAlignment = Alignment.CenterVertically) {
             Avatar(post.icon, 30.dp, Modifier.padding(end = 10.dp).spot(spot), if (home) post.author else post.sub, square = !home)
             Column {
-                Label(if (home) who(post) else post.subName, size = if (detail) 15 else 14, color = colors.text, weight = FontWeight.Bold, lines = if (largeText) 2 else 1)
-                val more = listOfNotNull(if (detail && !home) who(post) else null, if (post.promoted) "Promoted" else ago(post.at), if (post.suggested.isNotEmpty() && !detail) "Suggested for you" else null)
-                Label(more.joinToString(" · "), if (!detail || post.gone || home) Modifier else Modifier.pointerInput(post.author) { detectTapGestures { author() } }, 13, colors.quiet, lines = 1)
+                Label(joined(if (home) who(post) else post.subName), size = if (detail) 15 else 14, color = colors.text, weight = FontWeight.Bold, lines = if (large) 3 else 1)
+                val more = listOfNotNull(if (post.promoted) "Promoted" else ago(post.at), if (post.suggested.isNotEmpty() && !detail) "Suggested for you" else null)
+                // Only the name itself leads to the writer. The time beside it belongs to the row. Large text puts the two on their own lines.
+                if (detail && !home) FlowRow {
+                    Label(joined(who(post)), if (post.gone) Modifier else Modifier.pointerInput(post.author) { detectTapGestures { author() } }, 13, colors.quiet, lines = if (large) 3 else 1)
+                    Label(" · " + more.joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
+                } else Label(more.joinToString(" · "), size = 13, color = colors.quiet, lines = if (large) 3 else 1)
             }
         }
-        val tie = live.marks.community(post.sub, post.subId)
-        // The button stays for a moment after joining, so the reader sees that it worked.
-        val asked = remember(post.id) { !home && tie.joined != true && (detail || post.suggested.isNotEmpty()) }
-        if (asked) JoinButton(tie.joined) { live.marks.join(post.sub) }
+        if (asked && !large) JoinButton(tie.joined) { live.marks.join(post.sub) }
         Tap(Icons.Dots, "More options", tint = colors.quiet, size = 20.dp, action = menu)
     }
+    if (asked && large) JoinButton(tie.joined, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) { live.marks.join(post.sub) }
+}
 
 /** Whether the reader is in a community, or that only Reddit can tell. It opens the community on Reddit, where that is changed. */
 @Composable
 fun JoinButton(joined: Boolean?, modifier: Modifier = Modifier, height: Dp = 36.dp, main: Boolean = false, action: () -> Unit) =
     AnimatedContent(joined, modifier, transitionSpec = { Motion.swap() }, label = "join") { on ->
-        Pill(when (on) { true -> "Joined"; false -> "Join"; null -> "Open" }, Modifier.semantics { onClick("Open on Reddit", null) }, quiet = on != false || !main, height = height, glyph = Icons.Link, action = action)
+        Pill(when (on) { true -> "Joined"; false -> "Join on Reddit"; null -> "View on Reddit" }, Modifier.semantics { onClick("Open on Reddit", null) }, quiet = on != false || !main, height = height, glyph = if (on == true) Icons.Link else null, action = action)
     }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -170,6 +179,10 @@ fun Badge(text: String, glyph: Glyph? = null, ink: Color = colors.text, outline:
     }
 }
 
+/** [least], or more when large text needs it. */
+@Composable
+fun tall(least: Dp): Dp = with(LocalDensity.current) { maxOf(least, 21.sp.toDp()) }
+
 /** The arrows with the score between them. The box takes the colour of the vote that was cast. */
 @Composable
 fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier = Modifier, height: Dp = 42.dp, shut: Boolean = false, away: Boolean = false) {
@@ -180,7 +193,7 @@ fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier =
     val ink by animateColorAsState(colors.vote(cast), Motion.quick(), label = "ink")
     val shape = colors.button
     Box(modifier.heightIn(min = 48.dp), Alignment.Center) {
-        Row(Modifier.height(height).clip(shape).background(ground).border(1.dp, edge, shape), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.height(tall(height)).clip(shape).background(ground).border(1.dp, edge, shape), verticalAlignment = Alignment.CenterVertically) {
             VoteTap(1, held, shut, away) { vote(1) }
             Box(Modifier.clearAndSetSemantics { contentDescription = if (hidden) "Score hidden" else counted(held.score, "point") }) {
                 if (hidden) Label("Vote", size = 14, color = ink, weight = FontWeight.Bold) else Count(held.score, ink, held.touched)
@@ -223,25 +236,33 @@ fun CheckVote(live: Live, id: String, modifier: Modifier = Modifier) {
 }
 
 /** What a reader does with a post most: vote, read the comments, save and share. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, reply: (() -> Unit)? = null, away: Boolean = false, vote: (Int) -> Unit = { app.vote(live, post.id, it, post.archived) }) = Column {
     val held = live.marks.of(post.id)
-    Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val edge = modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+    val say: @Composable RowScope.() -> Unit = {
         Votes(held, post.hidden, vote, shut = post.archived, away = away)
         val source = remember { MutableInteractionSource() }
         Box(Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Open comments") { reply?.invoke() ?: app.open(ThreadScreen(post.id, post.sub, start = post)) }
             .semantics(true) { contentDescription = counted(post.comments, "comment") }, Alignment.Center) {
-            Row(Modifier.height(42.dp).clip(colors.button).indication(source, LocalIndication.current).background(colors.well).border(1.dp, colors.edge, colors.button).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.height(tall(42.dp)).clip(colors.button).indication(source, LocalIndication.current).background(colors.well).border(1.dp, colors.edge, colors.button).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Comment, colors.text, size = 19.dp)
                 Label(short(post.comments), Modifier.padding(start = 7.dp).clearAndSetSemantics { }, 14, colors.text, FontWeight.Bold, 1)
             }
         }
-        Spacer(Modifier.weight(1f))
+    }
+    val keep: @Composable RowScope.() -> Unit = {
         held.step?.let { step -> Spacer(Modifier.size(6.dp).background(colors.quiet, CircleShape).semantics { contentDescription = step.state }) }
-        if (post.author.isNotEmpty() && post.author == live.account.self?.name) Tap(Icons.Stats, "Insights on Reddit", tint = colors.quiet, size = 22.dp) { app.reveal(post.path, "Post insights") }
+        if (post.author.isNotEmpty() && post.author == live.account.self?.name) Tap(Icons.Stats, "Open your post on Reddit", tint = colors.quiet, size = 22.dp) { app.reveal(post.path, "Your post") }
         else Tap(if (held.saved) Icons.BookmarkFill else Icons.Bookmark, if (held.saved) "Remove from saved on Reddit" else "Save on Reddit", Modifier.pops(held.saved), if (held.saved) colors.accent else colors.quiet, 22.dp) { app.save(live, post.id) }
         Tap(Icons.Share, "Share", tint = colors.quiet, size = 22.dp) { app.show { ShareSheet(app, live, post) } }
     }
+    // Large numbers take the room of the buttons beside them, which then go below.
+    if (largeText) FlowRow(edge, Arrangement.SpaceBetween) {
+        Row(verticalAlignment = Alignment.CenterVertically, content = say)
+        Row(verticalAlignment = Alignment.CenterVertically, content = keep)
+    } else Row(edge, verticalAlignment = Alignment.CenterVertically) { say(); Spacer(Modifier.weight(1f)); keep() }
     CheckVote(live, post.id)
 }
 
@@ -475,7 +496,7 @@ fun PostSheet(app: App, live: Live, post: Post) {
         SheetRow(if (held.nsfw == true) "Remove 18+ mark" else "Mark as 18+", Icons.Warn, detail = THERE) { live.marks.item(post.id, "change this post", "18+ mark") }
         SheetRow(if (held.spoiler == true) "Remove spoiler mark" else "Mark as spoiler", Icons.EyeOff, detail = THERE) { live.marks.item(post.id, "change this post", "Spoiler mark") }
         SheetRow(if (held.replies) "Turn off reply notifications" else "Turn on reply notifications", if (held.replies) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(post.id, "change this", "Reply notifications") }
-        SheetRow("Insights", Icons.Stats, detail = "Opens on Reddit") { app.reveal(post.path, "Post insights") }
+        SheetRow("Open your post on Reddit", Icons.Stats, detail = "Look for its insights there") { app.reveal(post.path, "Your post") }
         if (post.crosspostable) crosspost()
     } else SheetRow(if (held.followed) "Stop following this post" else "Follow this post", if (held.followed) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(post.id, "follow this", "Follow post") }
     SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark, detail = THERE) { app.save(live, post.id) }
