@@ -26,6 +26,15 @@ function picture(image: Element | null, whole: Element | null = null) {
   return { u, s: sized(image, 320), full: link(attr(whole, "src") || attr(whole, "data-lazy-src")) || u, w: number(attr(image, "width")), h: number(attr(image, "height")) };
 }
 
+/** The first of these images that has an address to show. One that is empty or not loaded yet must not hide the next. */
+function usable(images: Iterable<Element>, whole: Element | null = null) {
+  for (const image of images) {
+    const found = picture(image, whole);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** Width over height, which the website works out for each post before its picture arrives. */
 function shape(post: Element): number {
   const box = post.querySelector("shreddit-aspect-ratio, [id$='-aspect-ratio']");
@@ -49,18 +58,18 @@ function media(post: Element, type: string): Record<string, unknown> | null {
   if (pages.length) {
     const items = pages.map(page => {
       const all = [...page.querySelectorAll("img")];
-      const main = all.find(one => attr(one, "srcset") || attr(one, "data-lazy-srcset")) ?? all[0] ?? null;
-      const found = picture(main, all.find(one => /^https:\/\/i\.redd\.it\//.test(attr(one, "src") || attr(one, "data-lazy-src"))) ?? null);
+      const sets = all.filter(one => attr(one, "srcset") || attr(one, "data-lazy-srcset"));
+      const found = usable([...sets, ...all], all.find(one => /^https:\/\/i\.redd\.it\//.test(attr(one, "src") || attr(one, "data-lazy-src"))) ?? null);
       return found && { ...found, text: words(page.querySelector("figcaption")), link: link(attr(page.querySelector('figcaption a[href^="http"], a[href^="http"]:not(:has(img))'), "href")) };
     }).filter(Boolean);
     if (items.length) return { t: "gallery", items };
   }
   if (type === "image" || type === "multi_media" || type === "gif") {
-    const found = picture(box?.querySelector("img#post-image, img.preview-img, img[srcset]") ?? box?.querySelector("img") ?? null, box?.querySelector('img[src^="https://i.redd.it"]') ?? null);
+    const found = usable(box ? [...box.querySelectorAll("img#post-image, img.preview-img, img[srcset]"), ...box.querySelectorAll("img")] : [], box?.querySelector('img[src^="https://i.redd.it"]') ?? null);
     return found && { t: "image", items: [found] };
   }
   const embed = post.querySelector("shreddit-embed");
-  const thumb = picture(post.querySelector('[slot="thumbnail"] img') ?? box?.querySelector("img[srcset], img") ?? post.querySelector("img[data-link-preview-image]"));
+  const thumb = usable([...post.querySelectorAll('[slot="thumbnail"] img'), ...box?.querySelectorAll("img[srcset], img") ?? [], ...post.querySelectorAll("img[data-link-preview-image]")]);
   if (type === "link" || embed) return { t: "link", ...(thumb ? { items: [thumb] } : {}), from: attr(embed, "providername") };
   return null;
 }

@@ -36,8 +36,10 @@ function found(node: Element): Row | null {
     // A row whose own links lead to two threads, or to another comment, does not say which one it is.
     const astray = links.find(one => !leads(one, post) || named(one).comment && !leads(one, id));
     if (astray !== undefined) return stray("comment", id, astray);
-    const own = links.length ? place(links.find(one => named(one).comment) ?? "", post, id) : null;
-    if (!own) return stray("comment", id, "");
+    // A link to the thread alone is no proof of which comment this is, so its address is never made up here.
+    const direct = links.find(one => named(one).comment);
+    const own = direct ? place(direct, post, id) : null;
+    if (!own) return stray("comment", id, thread);
     const [score = 0] = numbers(node.querySelector('[data-testid="search-comment-content"]')?.nextElementSibling ?? null).concat(numbers(node.querySelector('[data-testid="search-comment-content"]')));
     return { k: "said", id, path: own, title: words(node.querySelector("h2")), post, sub: area(route(thread))?.slice(1).join("/").replace("user/", "u/") ?? "",
       icon: link(attr(node.querySelector("img"), "src")), author: words(node.querySelector('[data-testid="search-comment-content"] a')), at: time(attr(node.querySelector('[data-testid="search-comment-content"] faceplate-timeago'), "ts")),

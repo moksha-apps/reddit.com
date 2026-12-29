@@ -60,9 +60,11 @@ async function thread(root: ParentNode, post: string, signal: AbortSignal, early
       continue;
     }
     const cursors = node.querySelectorAll('input[name="cursor"]');
+    const cursor = cursors.length === 1 ? attr(cursors[0]!, "value") : "";
+    const method = attr(node, "method").toLowerCase();
     // Only the one kind of row that is known, and only for this thread, can be loaded here. Another leads to the post on Reddit.
-    const known = cursors.length === 1 && waits(attr(node, "src"), post);
-    const form = known ? { cursor: attr(cursors[0]!, "value") } : {};
+    const known = !!cursor && (!method || method === "post") && waits(attr(node, "src"), post);
+    const form = known ? { cursor } : {};
     const id = `more:${parent || "top"}:${rows.length}`;
     rows.push({ k: "more", id, parent, depth, at: known ? attr(node, "src") : "", form, count: number(attr(node.querySelector("faceplate-number"), "number") || /[?&]comments-remaining=(\d+)/.exec(attr(node, "src"))?.[1] || "0") });
   }
@@ -82,6 +84,8 @@ const body = (root: Document): ParentNode => {
 };
 
 const POST = /^t3_[a-z0-9]+$/;
+/** The thread in the address of its comments. It stands after the community, whose own name may look like an ID. */
+const THREAD = /^\/svc\/shreddit\/comments\/r\/[^/?]+\/(t3_[a-z0-9]+)(?=[/?]|$)/i;
 
 const WAYS = ["upvote", "downvote"] as const;
 /** The one element that fits, or null when there is none, or more than one. */
@@ -171,7 +175,7 @@ function pages(page: typeof publicHtml): Record<string, Read> {
         sort: attr(root.querySelector("shreddit-comment-tree-stats"), "sort"),
         closed: !root.querySelector("comment-composer-host, shreddit-composer, faceplate-textarea-input"),
       };
-      return { rows: await thread(body(root), /\/(t3_[a-z0-9]+)(?=[/?]|$)/.exec(String(at))?.[1] ?? "", signal, rows => early({ rows, extra })), extra };
+      return { rows: await thread(body(root), THREAD.exec(String(at))?.[1]?.toLowerCase() ?? "", signal, rows => early({ rows, extra })), extra };
     },
   };
 }
