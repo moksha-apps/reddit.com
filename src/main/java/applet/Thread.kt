@@ -436,7 +436,6 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                             }
                             if (row.cut) TextButton("Read the rest on Reddit") { app.reveal(row.path, "Reddit") }
                             if (!gone) Row(Modifier.fillMaxWidth().padding(end = 12.dp), Arrangement.End, Alignment.CenterVertically) {
-                                if (held.waiting > 0) Spacer(Modifier.size(6.dp).background(colors.quiet, CircleShape).semantics { contentDescription = "Waiting for Reddit" })
                                 Tap(Icons.Dots, "Comment options", tint = colors.quiet, size = 20.dp, action = menu)
                                 if (!still) Row(Modifier.clip(colors.button).clickable(role = Role.Button, onClick = reply).heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Reply, colors.text, Modifier.padding(end = 6.dp), 17.dp)

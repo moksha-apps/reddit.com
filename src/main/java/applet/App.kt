@@ -138,6 +138,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun begin(session: Session, mountAction: suspend () -> Unit): Live {
         val live = Live(this, session, scope, mountAction)
         this.live = live
+        if (profiles.wasUnsent()) tell("Your last vote here was not sent, because you changed the account.")
         if (profiles.wasUnconfirmed()) tell("The previous sign-in may need to be renewed.")
         scope.launch {
             snapshotFlow { Triple(live.account.phase, live.account.ownerScope, live.account.signedOut) }.collect { (phase, _, out) ->

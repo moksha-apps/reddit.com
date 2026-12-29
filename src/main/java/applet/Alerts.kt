@@ -78,7 +78,7 @@ class Alerts(private val app: App, private val live: Live) {
             val ticket = app.alert ?: return@LaunchedEffect
             if (!active) return@LaunchedEffect
             app.alert = null
-            if (ticket == data.read("alertTicket") && enabled && !live.actions.busy) {
+            if (ticket == data.read("alertTicket") && enabled) {
                 data.write("alertTicket", null)
                 if (app.visits.tab != Tab.INBOX) app.choose(Tab.INBOX)
             }

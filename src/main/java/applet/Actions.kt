@@ -11,6 +11,7 @@ import computer.nirvana.moksha.contracts.Query
 import computer.nirvana.moksha.runtime.Submission
 import computer.nirvana.moksha.sdk.FeedState
 import computer.nirvana.moksha.sdk.Session
+import computer.nirvana.moksha.sdk.Subscription
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
@@ -26,11 +27,19 @@ object Json : Codec<JSONObject> {
 }
 
 /**
- * [DONE] is a change that one fitting reply of Reddit confirmed, with no second one heard. Nothing proves that it was this press's own. [SAME] means that nothing was pressed,
- * because it already stood so. [CHANGED] means that nothing was pressed, because it did not stand as the reader saw it. [HELD] means
+ * [DONE] is a change that one fitting reply of Reddit confirmed, with no second one heard. Nothing proves that it was
+ * this press's own. [SAME] means that nothing was pressed, because it already stood so. [CHANGED] means that nothing was pressed, because it did not stand as the reader saw it. [HELD] means
  * that nothing was pressed, because an earlier attempt for it is not settled. [FAILED] means that Reddit has nothing of it.
  */
 enum class Outcome { DONE, SAME, CHANGED, HELD, FAILED, UNSURE }
+
+/** How far a change is that has not ended. [said] tells it to a reader who asks for another one meanwhile. */
+enum class Step(val state: String, val said: String) {
+    READING("Reading your vote", "Your vote is still being read. Try again in a moment."),
+    WAITING("Waiting to send", "Your last vote here is still waiting to be sent."),
+    SENDING("Sending", "Your last vote here is still being sent."),
+    SENT("Waiting for Reddit", "Reddit hasn’t confirmed your last vote here yet. Try again in a moment."),
+}
 
 /** How a press ended. [message] is Reddit's own reason, and [now] is how it stands when that is not what the reader saw. */
 class Ended(val outcome: Outcome, val message: String = "", val now: Int? = null)
@@ -67,72 +76,123 @@ class Actions(private val session: Session, private val account: Account, privat
         job.start()
     }
 
+    /** The presses that have not reached Reddit yet, and those that are being handed over right now. */
+    private var unsent = 0
+    private var pressing = 0
+    /** Nothing more is sent, because the account is about to change. */
+    private var frozen = false
+
     /**
      * Prepares the control for [change] of the thing [id] and presses it once. Nothing is sent for a change that is off.
-     * [answered] is the one unconfirmed attempt that the reader was asked about and chose to go on from.
+     * Only the preparing and the press need Reddit's page for themselves, so the next one goes out while this one still
+     * waits for its answer. [at] hears how far it is. [answered] is the one unconfirmed attempt that the reader was
+     * asked about and chose to go on from.
      */
-    suspend fun press(change: Change, id: String, answered: String? = null): Ended {
+    suspend fun press(change: Change, id: String, answered: String? = null, at: (Step) -> Unit = {}): Ended {
         if (change !in ENABLED) return Ended(Outcome.FAILED)
         val owner = account.self?.id ?: return Ended(Outcome.FAILED)
-        val target = target(change.kind, id)
-        return lane.withLock {
-            var ended: Ended? = null
-            repeat(2) { attempt ->
-                if (!still(owner)) return@withLock Ended(Outcome.FAILED)
-                try {
-                    val tried = prepared(change, id) { key, ready, answer ->
-                        when (ready?.optString("phase")) {
-                            "already" -> Ended(Outcome.SAME)
-                            "changed" -> Ended(Outcome.CHANGED, now = ready.getInt("now"))
-                            "ready" -> {
-                                if (!still(owner)) return@prepared Ended(Outcome.FAILED)
-                                recall(owner, target, answered)?.let { return@prepared Ended(Outcome.HELD, it) }
-                                val sent = submit(owner, target, JSONObject().put("key", key)) ?: return@prepared Ended(Outcome.FAILED)
-                                ended = Ended(sent.outcome)
-                                // Reddit's own reply counts, even when its page moved before the host could confirm.
-                                val said = withTimeoutOrNull(when (sent.outcome) { Outcome.FAILED -> 300; Outcome.DONE -> 1_500; else -> 9_000 }) { answer.await() }
-                                val result = when (said?.optString("phase")) {
-                                    "handed" -> Ended(Outcome.FAILED)
-                                    "answered" -> Ended(if (said.optBoolean("accepted")) Outcome.DONE else Outcome.FAILED, said.optString("message"))
-                                    else -> Ended(sent.outcome)
-                                }
-                                ended = result
-                                if (result.outcome == Outcome.UNSURE) keep(sent.identity) else finish(owner, sent.identity)
-                                result
-                            }
-                            // Nothing was pressed, so preparing it again is safe.
-                            "failed" -> if (ready.optString("reason") == "slow") null else Ended(Outcome.FAILED)
-                            else -> null
-                        }
-                    }
-                    if (tried != null) return@withLock tried
-                } catch (_: ClientFailure) {
-                    // Once it was pressed, it is not pressed again.
-                    ended?.let { return@withLock it }
-                }
+        unsent++
+        var waits = true
+        fun left() { if (waits) { waits = false; unsent-- } }
+        var flight: Flight? = null
+        try {
+            at(Step.WAITING)
+            val unsent = lane.withLock {
+                at(Step.SENDING)
+                send(owner, change, id, answered, ::left) { flight = it }
             }
-            Ended(Outcome.FAILED)
+            val gone = flight ?: return unsent
+            at(Step.SENT)
+            val said = withTimeoutOrNull(ANSWER) { gone.watch.answer.await() }
+            if (said?.optString("phase") != "answered") return Ended(Outcome.UNSURE)
+            gone.settled = true
+            finish(owner, gone.identity)
+            return Ended(if (said.optBoolean("accepted")) Outcome.DONE else Outcome.FAILED, said.optString("message"))
+        } finally {
+            left()
+            flight?.let { it.watch.close(); if (!it.settled) keep(it.identity) }
         }
     }
 
-    /** Watches one control while [use] works with it. What it says is caught as it arrives, so that no step is missed. */
-    private suspend fun <T> prepared(change: Change, id: String, use: suspend (key: String, ready: JSONObject?, answer: Deferred<JSONObject>) -> T): T {
+    /** A press that Reddit's page took, with the watch that hears how it ended. */
+    private class Flight(val identity: Submission, val watch: Watch, var settled: Boolean = false)
+
+    /** Looks for the control and presses it. What went out is handed to [gone]. Otherwise it returns why nothing did. */
+    private suspend fun send(owner: String, change: Change, id: String, answered: String?, leaves: () -> Unit, gone: (Flight) -> Unit): Ended {
+        val target = target(change.kind, id)
+        repeat(2) {
+            if (frozen) return Ended(Outcome.FAILED, SWITCHING)
+            if (!still(owner)) return Ended(Outcome.FAILED)
+            val watch = try { Watch(change, id).also { it.start() } } catch (_: ClientFailure) { return@repeat }
+            var kept = false
+            try {
+                val ready = withTimeoutOrNull(25_000) { watch.ready.await() }
+                when (ready?.optString("phase")) {
+                    "already" -> return Ended(Outcome.SAME)
+                    "changed" -> return Ended(Outcome.CHANGED, now = ready.getInt("now"))
+                    "ready" -> {
+                        if (!still(owner)) return Ended(Outcome.FAILED)
+                        recall(owner, target, answered)?.let { return Ended(Outcome.HELD, it) }
+                        if (frozen) return Ended(Outcome.FAILED, SWITCHING)
+                        leaves()
+                        val sent = submit(owner, target, JSONObject().put("key", watch.key)) ?: return Ended(Outcome.FAILED)
+                        if (sent.outcome == Outcome.FAILED) { finish(owner, sent.identity); return Ended(Outcome.FAILED) }
+                        kept = true
+                        gone(Flight(sent.identity, watch))
+                        return Ended(Outcome.UNSURE)
+                    }
+                    // Nothing was pressed, so preparing it again is safe.
+                    "failed" -> if (ready.optString("reason") != "slow") return Ended(Outcome.FAILED)
+                }
+            } finally { if (!kept) watch.close() }
+        }
+        return Ended(Outcome.FAILED)
+    }
+
+    /**
+     * Watches one control, from preparing it to its answer. What it says is caught as it arrives, so that no step is
+     * missed. A page that goes away ends both, because its next one knows nothing of this press.
+     */
+    private inner class Watch(change: Change, id: String) {
         val key = JSONObject().put("kind", change.kind).put("id", id).put("from", change.from).put("value", change.to).put("nonce", count.incrementAndGet()).toString()
         val ready = CompletableDeferred<JSONObject>()
         val answer = CompletableDeferred<JSONObject>()
-        fun hear(json: String): String {
+        private var open: Subscription<String>? = null
+        private var lost: Job? = null
+
+        suspend fun start() {
+            val feed = session.observe(Query(MAIN, "stage", mapOf("feedKey" to key), "account", emptyList(), "private"), Bounds(0, 1), ::hear)
+            open = feed
+            lost = scope.launch { feed.states.first { it is FeedState.Failed || it is FeedState.Closed }; ready.complete(JSONObject()); answer.complete(JSONObject()) }
+        }
+
+        private fun hear(json: String): String {
             val value = JSONObject(json).optJSONObject("value") ?: return json
             when (value.optString("phase")) {
                 "ready", "already", "changed", "failed" -> ready.complete(value)
-                "answered", "handed" -> answer.complete(value)
+                "answered", "unsure" -> answer.complete(value)
             }
             return json
         }
-        return session.observe(Query(MAIN, "stage", mapOf("feedKey" to key), "account", emptyList(), "private"), Bounds(0, 1), ::hear).use { open ->
-            val lost = scope.launch { open.states.first { it is FeedState.Failed || it is FeedState.Closed }; ready.complete(JSONObject()) }
-            try { use(key, withTimeoutOrNull(25_000) { ready.await() }, answer) } finally { lost.cancel() }
-        }
+        fun close() { lost?.cancel(); open?.close() }
     }
+
+    /**
+     * Before the account changes: nothing new is sent, and what was not sent yet never is. One that is being handed over
+     * gets the moment this takes. Those that Reddit has already are stored, and stay unconfirmed until the reader checks
+     * them. Returns how many were not sent.
+     */
+    suspend fun freeze(): Int {
+        frozen = true
+        val dropped = unsent
+        withTimeoutOrNull(2_500) { while (pressing > 0) delay(50) }
+        val left = writes.toList()
+        left.forEach { it.cancel() }
+        withTimeoutOrNull(500) { left.joinAll() }
+        return dropped
+    }
+    /** The account stays after all. */
+    fun thaw() { frozen = false }
 
     /** Whether [owner] is signed in right now, as soon as that is proven. */
     private suspend fun still(owner: String) = account.self?.id == owner && withTimeoutOrNull(20_000) { account.proof.first { it > 0 } } != null && account.self?.id == owner
@@ -157,6 +217,19 @@ class Actions(private val session: Session, private val account: Account, privat
         }
     }
 
+    /**
+     * The reader saw on Reddit how it stands after [attempt], which could not be confirmed. So the question is over, and
+     * the next change of [target] can be sent. Only for a state that is the same however often it is set, like a vote.
+     */
+    suspend fun checked(target: String, attempt: String): Boolean {
+        val owner = account.self?.id ?: return false
+        val identity = unsure[target]?.takeIf { it.attemptId == attempt } ?: return true
+        if (!still(owner) || !reviewed(identity)) return false
+        journal.close(owner, identity)
+        if (unsure[target] == identity) unsure.remove(target)
+        return true
+    }
+
     private class Sent(val identity: Submission, val outcome: Outcome)
 
     /** Sends one write once. Its identity is stored first, so a restart can still learn how it ended. Null when nothing was sent. */
@@ -165,13 +238,22 @@ class Actions(private val session: Session, private val account: Account, privat
         withTimeoutOrNull(5_000) { closing[target]?.join() }
         val before = try { session.actionRevision(MAIN, TURN, target) } catch (_: ClientFailure) { return null }
         val identity = Submission(MAIN, TURN, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
+        if (frozen) return null
         flying += identity.submissionId
-        if (!journal.open(owner, identity) || account.self?.id != owner) {
-            flying.remove(identity.submissionId)
-            return null
-        }
-        val status = try { session.perform(identity, args.put("owner", owner), Json).await().status } catch (_: ClientFailure) {
-            if (taken(identity)) "uncertain" else "rejected"
+        pressing++
+        var known = false
+        val status = try {
+            if (!journal.open(owner, identity) || account.self?.id != owner) { known = true; flying.remove(identity.submissionId); return null }
+            // Without `until`, the host answers right after the press and has it as not confirmed.
+            val status = try { session.perform(identity, args.put("owner", owner), Json).await().status } catch (_: ClientFailure) {
+                if (taken(identity)) "uncertain" else "rejected"
+            }
+            known = true
+            status
+        } finally {
+            pressing--
+            // Stopped halfway: it may have been pressed.
+            if (!known) keep(identity)
         }
         val outcome = when (status) {
             "confirmed" -> Outcome.DONE
@@ -220,7 +302,7 @@ class Actions(private val session: Session, private val account: Account, privat
             ?: return "Couldn’t read your earlier votes on this phone, so nothing was sent."
         for (one in left) if (!one.known && one.identity.attemptId != answered && status(one.identity) !in SETTLED) {
             unsure[target] = one.identity
-            return "Reddit didn’t confirm an earlier vote here, so nothing was sent. Tap the arrow again to check it."
+            return "Reddit didn’t confirm an earlier vote here, so nothing was sent. Use “Check vote” first."
         }
         for ((identity) in left) {
             if (!taken(identity) || reviewed(identity)) journal.close(owner, identity) else return "Your earlier vote here is still being settled. Try again in a moment."
@@ -267,7 +349,6 @@ class Actions(private val session: Session, private val account: Account, privat
         }
     }
 
-    val busy get() = writes.isNotEmpty() || flying.isNotEmpty()
 
     fun stop() {
         writes.toList().forEach { it.cancel() }
@@ -281,11 +362,14 @@ class Actions(private val session: Session, private val account: Account, privat
 
     companion object {
         /**
-         * What may be pressed on Reddit's page. The upvote stands in the post that carries the ID, and that post says
-         * whether it is on. How a post looks after a downvote was not seen yet, so everything about it stays off.
+         * What may be pressed on Reddit's page: the upvote of a post without a vote. Everything around that arrow names
+         * the post. How a post looks after a vote was not seen yet, so taking one back and the downvote stay off.
          */
-        private val ENABLED = setOf(Change("votePost", 0, 1), Change("votePost", 1, 0))
+        private val ENABLED = setOf(Change("votePost", 0, 1))
         private const val TURN = "turn"
+        /** Reddit's page judges a press after eight seconds. */
+        private const val ANSWER = 9_000L
+        private const val SWITCHING = "The account is being changed, so nothing was sent."
         /** What stays unsure until the reader looks: a vote, and what an earlier version sent that would exist twice when sent twice. */
         private val KEPT = setOf("votepost", "comment", "post", "message", "makefolder")
         /** The host knows how it ended, or never took it. Everything else may have reached Reddit. */

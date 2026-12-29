@@ -197,7 +197,7 @@ class Profiles(private val context: Context) {
             // What somebody else saved here stays, so this slot goes on being closed.
             val empty = local.all.isEmpty()
             val done = prefs.edit().apply { if (empty) putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() - id) }
-                .remove("removal.$id").remove("number.$id").remove("unfinished.$id").remove("unconfirmed.$id").commit()
+                .remove("removal.$id").remove("number.$id").remove("unfinished.$id").remove("unconfirmed.$id").remove("unsent.$id").commit()
             if (!done) return@withContext rest.at(Rest.Step.RECORD)
             if (empty) unmatched--
             null
@@ -260,7 +260,7 @@ class Profiles(private val context: Context) {
     }
 
     /**
-     * Lets pending writes end, stores what [plan] changes and opens the slot it names. With an empty name the reader
+     * Stops what was not sent yet, stores what [plan] changes and opens the slot it names. With an empty name the reader
      * chooses next, and with none nothing is stored. With an [owner] that happens only if the account in use is still theirs,
      * and what they agreed to [erase] goes once the page is closed.
      */
@@ -272,11 +272,7 @@ class Profiles(private val context: Context) {
             try {
                 val live = app.live
                 if (live != null) {
-                    val idle = withTimeoutOrNull(12_000) { while (live.actions.busy) delay(100); true }
-                    if (idle != true) {
-                        app.tell("A change is still pending. Check it on Reddit before switching.")
-                        return@launch
-                    }
+                    if (live.actions.freeze() > 0) prefs.edit().putBoolean("unsent.$current", true).apply()
                     val flushed = try { withTimeoutOrNull(3_000) { live.session.flushProfile() } }
                         catch (_: ClientFailure) { false }
                     if (flushed != true) prefs.edit().putBoolean("unconfirmed.$current", true).apply()
@@ -307,12 +303,18 @@ class Profiles(private val context: Context) {
                 // A link goes along only with the change it was chosen for.
                 link?.let { app.context.intent.data = Uri.parse(Site.ORIGIN + it) }
                 app.context.recreate()
-            } finally { switching = false }
+            } finally {
+                // Still the same account when nothing was changed after all.
+                app.live?.actions?.thaw()
+                switching = false
+            }
         }
     }
 
-    fun wasUnconfirmed(): Boolean {
-        val key = "unconfirmed.$current"
+    fun wasUnconfirmed() = once("unconfirmed.$current")
+    /** A vote was still waiting to be sent when this account was left. */
+    fun wasUnsent() = once("unsent.$current")
+    private fun once(key: String): Boolean {
         val value = flag(key)
         if (value) prefs.edit().remove(key).apply()
         return value

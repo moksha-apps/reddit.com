@@ -33,7 +33,8 @@ class Held(val id: String) {
     var gone by mutableStateOf(false)
     /** The reader changed the vote here, so its number rolls. */
     var touched by mutableStateOf(false)
-    var waiting by mutableIntStateOf(0)
+    /** How far the reader's last vote is, or null when none is under way. */
+    var step by mutableStateOf<Step?>(null)
     internal var at = 0L
     /** Its address on Reddit, for what only Reddit's own page can do. */
     internal var path = ""
@@ -104,7 +105,7 @@ class Marks(private val app: App, private val live: Live) {
     /** Takes over what Reddit says now, but not over what the reader changed a moment ago, unless it is [sure] to be newer. */
     fun take(rows: List<applet.Row>, sure: Boolean = false) {
         val now = System.currentTimeMillis()
-        fun fresh(one: Held) = sure || one.waiting == 0 && now - one.at > 30_000
+        fun fresh(one: Held) = sure || one.step == null && now - one.at > 30_000
         for (row in rows) when (row) {
             is Post -> of(row.id).let {
                 it.path = row.path
@@ -150,11 +151,11 @@ class Marks(private val app: App, private val live: Live) {
     /**
      * [way] is 1 for up and -1 for down. The same arrow again takes the vote back. When the vote is not known, it is read
      * first, and the tap then only means the arrow itself, never taking it back. After a vote that Reddit did not confirm
-     * a tap only reads, and voting again is a choice of its own. Which votes those are has to be read first.
+     * a tap only checks it, and voting again is a choice of its own. Which votes those are has to be read first.
      */
     fun vote(id: String, way: Int) = app.member("vote") {
         val one = of(id)
-        if (one.waiting > 0) return@member
+        one.step?.let { return@member app.tell(it.said) }
         if (!POST.matches(id)) return@member item(id, "vote", "Vote on Reddit")
         if (!live.actions.ready) {
             val why = if (live.actions.blind) "Couldn’t read your earlier votes on this phone, so nothing was sent. You can vote on Reddit."
@@ -162,30 +163,42 @@ class Marks(private val app: App, private val live: Live) {
             live.actions.recover()
             return@member app.tell(why, "Open Reddit") { item(id, "vote", "Vote on Reddit") }
         }
-        one.waiting++
-        live.actions.go {
-            try {
-                live.actions.doubt(Actions.target("votePost", id))?.let { return@go check(one, way, it) }
-                val seen = one.vote
-                val from = seen ?: run { reread(id); one.vote }
-                if (from == null) return@go item(id, "vote", "Vote on Reddit")
-                if (seen == null && from == way) return@go app.tell(if (way > 0) "You already upvoted this" else "You already downvoted this")
-                press(one, Change("votePost", from, if (from == way) 0 else way))
-            } finally { one.waiting-- }
+        val attempt = live.actions.doubt(Actions.target("votePost", id))
+        run(one) {
+            if (attempt != null) return@run check(one, attempt)
+            val seen = one.vote
+            if (seen == null) reread(id)
+            val from = one.vote ?: return@run item(id, "vote", "Vote on Reddit")
+            if (seen == null && from == way) return@run app.tell(if (way > 0) "You already upvoted this" else "You already downvoted this")
+            press(one, Change("votePost", from, if (from == way) 0 else way))
         }
     }
 
-    /** Reads how the vote [attempt] stands that Reddit did not confirm. The reader's answer counts for that attempt alone. */
-    private suspend fun check(one: Held, way: Int, attempt: String) {
+    /** One thing at a time for a post, while other posts go on. It shows at once that something is under way. */
+    private fun run(one: Held, act: suspend () -> Unit) {
+        one.step = Step.READING
+        live.actions.go { try { act() } finally { one.step = null } }
+    }
+
+    /** Whether Reddit did not confirm the last vote on the post [id]. That stays, also after a restart, until the reader checks it. */
+    fun unsure(id: String) = live.actions.doubt(Actions.target("votePost", id)) != null
+
+    fun check(id: String) = app.member("check your vote") {
+        val one = of(id)
+        one.step?.let { return@member app.tell(it.said) }
+        val attempt = live.actions.doubt(Actions.target("votePost", id)) ?: return@member
+        run(one) { check(one, attempt) }
+    }
+
+    /** Reads how the post stands after the vote [attempt] that Reddit did not confirm. The reader sees it, and that settles this attempt alone. */
+    private suspend fun check(one: Held, attempt: String) {
+        val target = Actions.target("votePost", one.id)
+        suspend fun over() = live.actions.checked(target, attempt).also { if (!it) app.tell("Couldn’t save that you checked it. Try again in a moment.") }
         reread(one.id)
         val now = one.vote ?: return app.tell("Couldn’t read your vote. Nothing was sent.", "Open Reddit") { item(one.id, "vote", "Vote on Reddit") }
-        val change = Change("votePost", now, if (now == way) 0 else way)
-        val shows = "Reddit didn’t confirm your last vote. It shows ${when (now) { 1 -> "an upvote"; -1 -> "a downvote"; else -> "no vote" }} from you now."
-        if (!Actions.on(change)) return app.tell(shows, "Open Reddit") { item(one.id, "vote", "Vote on Reddit") }
-        app.ask(if (change.to > 0) "Vote again?" else "Take back your vote?", shows, if (change.to > 0) "Upvote" else "Take back", no = "Leave it") {
-            if (one.waiting > 0) return@ask
-            one.waiting++
-            live.actions.go { try { press(one, change, attempt) } finally { one.waiting-- } }
+        if (now != 0) { if (over()) app.tell("Reddit shows ${if (now > 0) "an upvote" else "a downvote"} from you now"); return }
+        app.ask("Vote again?", "Reddit didn’t confirm your last vote. It shows no vote from you now.", "Upvote", no = "Leave it", not = { if (one.step == null) run(one) { over() } }) {
+            if (one.step == null) run(one) { press(one, Change("votePost", 0, 1), attempt) }
         }
     }
 
@@ -195,15 +208,18 @@ class Marks(private val app: App, private val live: Live) {
         fun show(vote: Int?) { one.vote = vote; one.score = if (vote == change.to) score + change.to - change.from else score; one.at = System.currentTimeMillis() }
         one.touched = true
         show(change.to)
-        val ended = try { live.actions.press(change, one.id, answered) } catch (stopped: CancellationException) { show(null); throw stopped }
+        val ended = try { live.actions.press(change, one.id, answered) { one.step = it } } catch (stopped: CancellationException) {
+            show(if (one.step == Step.SENT) null else change.from)
+            throw stopped
+        }
         when (ended.outcome) {
             Outcome.DONE -> show(change.to)
             Outcome.SAME -> { show(change.to); one.score = score; app.tell(if (change.to > 0) "You already upvoted this" else "This vote was already taken back") }
             Outcome.CHANGED -> { show(change.from); one.vote = ended.now; app.tell("Your vote was different on Reddit. Choose again.") }
             Outcome.HELD -> { show(change.from); app.tell(ended.message, "Open Reddit") { item(one.id, "vote", "Vote on Reddit") } }
             Outcome.FAILED -> { show(change.from); app.tell(ended.message.ifEmpty { "Couldn’t vote from here. Nothing was changed." }, "Open Reddit") { item(one.id, "vote", "Vote on Reddit") } }
-            // Nobody knows how it stands, so neither arrow is lit. The next tap only reads it.
-            Outcome.UNSURE -> { show(null); app.tell("Reddit didn’t confirm your vote. Tap the arrow again to check it.") }
+            // Nobody knows how it stands, so neither arrow is lit. The post says so until the reader checks it.
+            Outcome.UNSURE -> { show(null); app.tell("Reddit didn’t confirm your vote", "Check vote") { check(one.id) } }
         }
     }
 

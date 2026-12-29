@@ -172,18 +172,20 @@ fun Badge(text: String, glyph: Glyph? = null, ink: Color = colors.text, outline:
 
 /** The arrows with the score between them. The box takes the colour of the vote that was cast. */
 @Composable
-fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier = Modifier, height: Dp = 42.dp, shut: Boolean = false) {
-    val ground by animateColorAsState(colors.ground(held.vote ?: 0), Motion.quick(), label = "ground")
-    val edge by animateColorAsState(held.vote?.takeIf { it != 0 }?.let { colors.vote(it) } ?: colors.edge, Motion.quick(), label = "edge")
-    val ink by animateColorAsState(colors.vote(held.vote ?: 0), Motion.quick(), label = "ink")
+fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier = Modifier, height: Dp = 42.dp, shut: Boolean = false, away: Boolean = false) {
+    // The arrow answers the tap at once. The box takes the colour when Reddit has it.
+    val cast = if (held.step == null) held.vote ?: 0 else 0
+    val ground by animateColorAsState(colors.ground(cast), Motion.quick(), label = "ground")
+    val edge by animateColorAsState(if (cast != 0) colors.vote(cast) else colors.edge, Motion.quick(), label = "edge")
+    val ink by animateColorAsState(colors.vote(cast), Motion.quick(), label = "ink")
     val shape = colors.button
     Box(modifier.heightIn(min = 48.dp), Alignment.Center) {
         Row(Modifier.height(height).clip(shape).background(ground).border(1.dp, edge, shape), verticalAlignment = Alignment.CenterVertically) {
-            VoteTap(1, held, shut) { vote(1) }
+            VoteTap(1, held, shut, away) { vote(1) }
             Box(Modifier.clearAndSetSemantics { contentDescription = if (hidden) "Score hidden" else counted(held.score, "point") }) {
                 if (hidden) Label("Vote", size = 14, color = ink, weight = FontWeight.Bold) else Count(held.score, ink, held.touched)
             }
-            VoteTap(-1, held, shut) { vote(-1) }
+            VoteTap(-1, held, shut, away) { vote(-1) }
         }
     }
 }
@@ -198,24 +200,34 @@ fun App.save(live: Live, id: String) = live.marks.item(id, "save this", if (live
 /** Said about everything that only Reddit's own page can do. */
 const val THERE = "Opens on Reddit"
 
-/** One arrow. It fills and gives a small bounce when the vote is cast. */
+/** One arrow. It fills and gives a small bounce when the vote is cast. With [away] it leads to Reddit, as every arrow does that can't be pressed from here. */
 @Composable
-private fun VoteTap(way: Int, held: Held, shut: Boolean, act: () -> Unit) {
+private fun VoteTap(way: Int, held: Held, shut: Boolean, away: Boolean = false, act: () -> Unit) {
     val touch = LocalHapticFeedback.current
     val on = held.vote == way
     val glyph = if (way > 0) { if (on) Icons.VoteUpFill else Icons.VoteUp } else if (on) Icons.VoteDownFill else Icons.VoteDown
-    Box(Modifier.size(44.dp, 48.dp).clickable(role = Role.Button) { if (!shut) touch.performHapticFeedback(HapticFeedbackType.TextHandleMove); act() }
-        .semantics { contentDescription = (if (way > 0) "Upvote" else "Downvote") + if (way > 0 && held.id.startsWith("t3_")) "" else " on Reddit"; stateDescription = if (shut) "Closed" else if (held.vote == null) "Unknown" else if (on) "On" else "Off" }, Alignment.Center) {
+    Box(Modifier.size(44.dp, 48.dp).clickable(role = Role.Button, onClickLabel = if (on && !shut) "Take back on Reddit" else null) { if (!shut) touch.performHapticFeedback(HapticFeedbackType.TextHandleMove); act() }
+        .semantics { contentDescription = (if (way > 0) "Upvote" else "Downvote") + if (way > 0 && !away && held.id.startsWith("t3_")) "" else " on Reddit"; stateDescription = if (on && held.step != null) held.step!!.state else if (shut) "Closed" else if (held.vote == null) "Unknown" else if (on) "On" else "Off" }, Alignment.Center) {
         Icon(glyph, if (on) colors.vote(way) else colors.quiet, Modifier.pops(on).alpha(if (shut && !on) .4f else 1f), 21.dp)
+    }
+}
+
+/** Stays on a post whose last vote Reddit did not confirm, until the reader checks it. */
+@Composable
+fun CheckVote(live: Live, id: String, modifier: Modifier = Modifier) {
+    if (!live.marks.unsure(id)) return
+    Row(modifier.fillMaxWidth().clickable(role = Role.Button) { live.marks.check(id) }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label("Reddit didn’t confirm your vote", Modifier.weight(1f).padding(end = 12.dp), 13, colors.quiet, lines = 3)
+        Label("Check vote", size = 14, color = colors.accent, weight = FontWeight.Bold)
     }
 }
 
 /** What a reader does with a post most: vote, read the comments, save and share. */
 @Composable
-fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, reply: (() -> Unit)? = null, vote: (Int) -> Unit = { app.vote(live, post.id, it, post.archived) }) {
+fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, reply: (() -> Unit)? = null, away: Boolean = false, vote: (Int) -> Unit = { app.vote(live, post.id, it, post.archived) }) = Column {
     val held = live.marks.of(post.id)
     Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Votes(held, post.hidden, vote, shut = post.archived)
+        Votes(held, post.hidden, vote, shut = post.archived, away = away)
         val source = remember { MutableInteractionSource() }
         Box(Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Open comments") { reply?.invoke() ?: app.open(ThreadScreen(post.id, post.sub, start = post)) }
             .semantics(true) { contentDescription = counted(post.comments, "comment") }, Alignment.Center) {
@@ -225,11 +237,12 @@ fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, rep
             }
         }
         Spacer(Modifier.weight(1f))
-        if (held.waiting > 0) Spacer(Modifier.size(6.dp).background(colors.quiet, CircleShape).semantics { contentDescription = "Waiting for Reddit" })
+        held.step?.let { step -> Spacer(Modifier.size(6.dp).background(colors.quiet, CircleShape).semantics { contentDescription = step.state }) }
         if (post.author.isNotEmpty() && post.author == live.account.self?.name) Tap(Icons.Stats, "Insights on Reddit", tint = colors.quiet, size = 22.dp) { app.reveal(post.path, "Post insights") }
         else Tap(if (held.saved) Icons.BookmarkFill else Icons.Bookmark, if (held.saved) "Remove from saved on Reddit" else "Save on Reddit", Modifier.pops(held.saved), if (held.saved) colors.accent else colors.quiet, 22.dp) { app.save(live, post.id) }
         Tap(Icons.Share, "Share", tint = colors.quiet, size = 22.dp) { app.show { ShareSheet(app, live, post) } }
     }
+    CheckVote(live, post.id)
 }
 
 /** Pictures and videos of a post, or the page it links to. */
