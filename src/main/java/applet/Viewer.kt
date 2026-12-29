@@ -133,6 +133,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         val scope = rememberCoroutineScope()
         val pager = rememberPagerState(first.coerceIn(0, items.lastIndex)) { items.size }
         LaunchedEffect(pager.currentPage) { moved = pager.currentPage - first }
+        fun stands() = app.visits.top === this && !app.visits.moving && drag.value == 0f && !pager.isScrollInProgress && pager.settledPage == pager.currentPage && abs(pager.currentPageOffsetFraction) < .01f
         Box(Modifier.fillMaxSize().draggable(rememberDraggableState { by -> scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(drag.value + by) } }, Orientation.Vertical,
             enabled = !app.unproven, onDragStopped = { drop(app, drag, far, it) })) {
             HorizontalPager(pager, Modifier.fillMaxSize().flies(app.visits, items[pager.currentPage].ratio) { drag.value }, pageSpacing = 16.dp, key = { it }) { Zoomed(app, items[it], it) }
@@ -140,7 +141,11 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Night.copy(alpha = .75f), Night.copy(alpha = 0f)))).statusBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tap(Icons.Close, "Close", tint = Paper, size = 22.dp) { app.leave() }
                     Label(if (items.size > 1) "${pager.currentPage + 1} of ${items.size}" else "", Modifier.weight(1f), 15, Paper, FontWeight.Bold, 1, TextAlign.Center)
-                    Tap(Icons.Dots, "Options", tint = Paper, size = 22.dp) { app.show { Options(app, items[pager.currentPage]) } }
+                    Tap(Icons.Dots, "Options", tint = Paper, size = 22.dp) {
+                        // The options are for the picture that stood still at the tap, not for one that comes in meanwhile.
+                        val at = pager.settledPage
+                        if (app.shows(this@ViewerScreen) && stands()) app.show { Options(app, items[at]) { stands() && pager.settledPage == at } }
+                    }
                 }
             }
             val still = items[pager.currentPage]
@@ -195,11 +200,12 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
     }
 
     @Composable
-    private fun Options(app: App, still: Still) {
+    private fun Options(app: App, still: Still, there: () -> Boolean) {
         val address = still.full.ifEmpty { still.url }
         SheetRow("Save to phone", Icons.Download) {
             app.hide()
-            app.live?.let { live -> app.exports.start(live, "photo") { work -> app.images.bytes(address)?.let { app.exports.picture(work, it) } } }
+            if (!there()) app.tell("Another picture is in front now, so nothing was saved.")
+            else app.live?.let { live -> app.exports.start(live, "photo") { work -> app.images.bytes(address)?.let { app.exports.picture(work, it) } } }
         }
         SheetRow("Share picture", Icons.Share) { app.hide(); app.share(address) }
         SheetRow("Copy picture link", Icons.Link) { app.hide(); app.copy(address, "Link") }
@@ -274,8 +280,9 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         val pager = rememberPagerState { queue.size }
         val scope = rememberCoroutineScope()
         fun name(at: Int) = queue[at].first?.id ?: queue[at].second.poster
+        fun stands() = app.visits.top === this && !app.visits.moving && drag.value == 0f && !pager.isScrollInProgress && pager.settledPage == pager.currentPage && abs(pager.currentPageOffsetFraction) < .01f
         /** One film stands still in front of the reader, so a press is meant for that one. */
-        fun rests() = app.shows(this) && !app.visits.moving && drag.value == 0f && !pager.isScrollInProgress && pager.settledPage == pager.currentPage && abs(pager.currentPageOffsetFraction) < .01f
+        fun rests() = app.shows(this) && stands()
         // It decides what plays only as the page in front. Leaving the applet or looking at Reddit itself lets go of the video.
         val front = LocalFront.current.value && app.front && !app.away && live.account.covered != true
         LaunchedEffect(front, pager.settledPage) {
@@ -310,7 +317,10 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
                     Tap(Icons.Close, "Close", tint = Paper, size = 22.dp) { app.leave() }
                     Spacer(Modifier.weight(1f))
                     if (!playback.muted || !film.silent && !playback.silent) Tap(if (playback.muted) Icons.SoundOff else Icons.SoundOn, if (playback.muted) "Turn sound on" else "Turn sound off", tint = Paper, size = 22.dp) { playback.sound(name(pager.currentPage), rests()) }
-                    Tap(Icons.Settings, "Video settings", tint = Paper, size = 22.dp) { app.show { Choices(app, film) } }
+                    Tap(Icons.Settings, "Video settings", tint = Paper, size = 22.dp) {
+                        val at = pager.settledPage
+                        if (rests()) app.show { Choices(app, queue[at].second) { stands() && pager.settledPage == at } }
+                    }
                 }
             }
             Chrome(Modifier.align(Alignment.BottomCenter), shown) {
@@ -323,7 +333,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
                         Label(one.title, size = 17, color = Paper, weight = FontWeight.Bold, lines = 3)
                         Row(Modifier.padding(top = 10.dp, bottom = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                             Doings(app, live, one, false)
-                            Tap(Icons.Share, "Share", tint = Paper, size = 22.dp) { app.show { ShareSheet(app, live, one) } }
+                            Tap(Icons.Share, "Share", tint = Paper, size = 22.dp) { val post = queue[pager.settledPage].first; if (post != null && rests()) app.show { ShareSheet(app, live, post) } }
                         }
                         CheckVote(live, one.id, ink = Paper, mark = Peach, side = 0)
                     }
@@ -357,7 +367,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
 
     /** How the video plays. */
     @Composable
-    private fun ColumnScope.Choices(app: App, video: Video) {
+    private fun ColumnScope.Choices(app: App, video: Video, there: () -> Boolean) {
         val playback = app.playback
         SheetTitle("Video")
         if (playback.qualities.size > 1) SheetRow("Quality", value = if (playback.quality == 0) "Auto" else "${playback.quality}p") {
@@ -379,8 +389,11 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         val file = video.cuts.maxByOrNull { it.short }?.url
         if (file != null) SheetRow("Save to phone", Icons.Download) {
             app.hide()
-            app.tell("Saving the video…")
-            app.live?.let { live -> app.exports.start(live, "video") { app.exports.video(it, file) } }
+            if (!there()) app.tell("Another video is in front now, so nothing was saved.")
+            else app.live?.let { live ->
+                app.tell("Saving the video…")
+                app.exports.start(live, "video") { app.exports.video(it, file) }
+            }
         }
     }
 
