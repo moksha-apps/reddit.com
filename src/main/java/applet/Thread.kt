@@ -211,9 +211,10 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             if (!loaded && !loading) load(live)
         }
         val visible = LocalFront.current && app.front && !app.away && !live.account.covered
-        // It counts as opened once its title can be read in front, whether or not the page still moves. Back only shows it
-        // from below, and a later clear is not undone by coming back to it.
-        val readable = visible && !missing && post?.let { asked || live.marks.of(it.id).known } == true
+        // It counts as opened once its title can be read in front with nothing over it. Back only shows it from below, and a
+        // later clear is not undone by coming back to it.
+        val open by remember { derivedStateOf { app.shows(this@ThreadScreen) } }
+        val readable = open && !missing && post?.let { asked || live.marks.of(it.id).known } == true
         LaunchedEffect(readable) {
             if (readable && !noted) post?.let { noted = true; live.scope.launch(start = CoroutineStart.UNDISPATCHED) { live.data.opened(it, live.marks.of(it.id)) } }
         }

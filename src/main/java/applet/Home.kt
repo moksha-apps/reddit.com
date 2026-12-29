@@ -187,6 +187,7 @@ fun ViewChip(app: App, live: Live, key: String) =
 @Composable
 fun DensitySheet(app: App, live: Live? = null, key: String? = null) {
     SheetTitle("Show posts as")
+    if (key == null) Label("A feed or community with a view of its own keeps it.", Modifier.padding(horizontal = 16.dp, vertical = 10.dp), 14, colors.quiet)
     val now = if (live != null && key != null) density(app, live, key) else app.appearance.density
     var everywhere by remember { mutableStateOf(false) }
     val before = remember { app.appearance.density to live?.data?.views().orEmpty() }
@@ -195,7 +196,7 @@ fun DensitySheet(app: App, live: Live? = null, key: String? = null) {
         if (key == null) app.hide()
     }
     // Every feed and community loses the view of its own. As long as the sheet is open, turning this off brings them back.
-    if (live != null && key != null) Toggle("Use this everywhere", "Replaces the view of every feed and community", everywhere) { on ->
+    if (live != null && key != null) Toggle("Use this for all feeds", "Changes the default, and clears the view each feed or community has of its own", everywhere) { on ->
         everywhere = on
         app.appearance.density = if (on) now else before.first
         live.data.write(*(if (on) live.data.views().mapValues { null } else before.second + ("view.$key" to now.name)).toList().toTypedArray())
