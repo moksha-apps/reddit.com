@@ -153,7 +153,6 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         this.live = live
         if (profiles.wasUnsent()) tell("Your last vote here was not sent, because you changed the account.")
         if (profiles.wasUnconfirmed()) tell("The previous sign-in may need to be renewed.")
-        var rest: Job? = null
         scope.launch {
             snapshotFlow { listOf(live.account.phase, live.account.ownerScope, live.account.signedOut, live.account.open) }.collect { (phase, _, out, open) ->
                 if (this@App.live !== live) return@collect
@@ -183,17 +182,23 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         return live
     }
 
+    /** What [follow] does for the person who is here. It ends with them. */
+    private var rest: Job? = null
+
     /**
      * Everything the first posts can do without. The second page alone loads all of Reddit's home once more, so together it
      * would hold them up. They are not waited for longer than ten seconds, since the reader may have opened something else.
      */
     private suspend fun follow(live: Live) {
         val owner = live.account.self?.id ?: return
+        fun still() = this.live === live && live.account.phase == Phase.READY && live.account.self?.id == owner
         // A write from before that never got an answer is looked up at once. One made on the second page needs that page.
-        if (live.journal.left(owner)?.none { it.identity.context == ACTION } != true) live.actionPage.start()
-        if (live.account.self?.id == owner) live.actions.recover()
+        val left = live.journal.left(owner)
+        if (!still()) return
+        if (left?.none { it.identity.context == ACTION } != true) live.actionPage.start()
+        live.actions.recover()
         withTimeoutOrNull(10_000) { snapshotFlow { live.fed }.first { it } }
-        if (this.live !== live || live.account.phase != Phase.READY) return
+        if (!still()) return
         live.actionPage.start()
         live.mine.start()
         live.inbox.look()
@@ -377,6 +382,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     /** Another person, or nobody, is signed in. Nothing of the last one stays. */
     fun forget() {
+        rest?.cancel()
+        live?.fed = false
         live?.actions?.stop()
         live?.marks?.clear()
         live?.mine?.clear()
