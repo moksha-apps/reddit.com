@@ -120,6 +120,8 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
     private var writing by mutableStateOf(text.isBlank())
     private val lists = HashMap<String, Pair<Listing, LazyListState>>()
     private var ideas by mutableStateOf<List<Community>>(emptyList())
+    /** The words [ideas] are for. */
+    private var hinted = ""
     private val field = FocusRequester()
     private var suggestionsBlocked = false
 
@@ -161,13 +163,19 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
     @Composable
     override fun Draw(app: App, live: Live) {
         val focus = LocalFocusManager.current
-        LaunchedEffect(text, writing, inside) {
-            ideas = emptyList()
-            if (!writing || suggestionsBlocked || inside.isNotEmpty() || text.trim().length < 2 ||
-                text.trim().removePrefix("/").startsWith("r/", true) || text.startsWith("u/")) return@LaunchedEffect
+        val front = LocalFront.current
+        LaunchedEffect(text, writing, inside, front.value) {
+            val words = text.trim()
+            if (!writing || words != hinted) { ideas = emptyList(); hinted = "" }
+            // What is typed goes to Reddit only while this page is the one being used.
+            if (!front.value || hinted.isNotEmpty() || !writing || suggestionsBlocked || inside.isNotEmpty() || words.length < 2 ||
+                words.removePrefix("/").startsWith("r/", true) || text.startsWith("u/")) return@LaunchedEffect
             delay(Motion.typing)
-            val reply = live.reader.read("search", "at" to Site.search(text.trim(), "communities", "", "", ""))
+            if (!front.value) return@LaunchedEffect
+            val reply = live.reader.read("search", "at" to Site.search(words, "communities", "", "", ""), wanted = { front.value })
+            if (!front.value) return@LaunchedEffect
             if (reply.good) {
+                hinted = words
                 live.marks.take(reply.rows)
                 ideas = reply.rows.filterIsInstance<Community>().take(8)
             } else if (reply.code in setOf(401, 403, 429)) suggestionsBlocked = true
