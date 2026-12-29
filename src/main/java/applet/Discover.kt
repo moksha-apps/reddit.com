@@ -151,13 +151,14 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
         app.open(if (name.startsWith("u/")) ProfileScreen(name.drop(2)) else CommunityScreen(name.drop(2)))
     }
 
+    private val start = Start()
+
     /** Reddit has no order for communities and people. */
     private val ranked get() = find != Find.COMMUNITIES && find != Find.PEOPLE
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val focus = LocalFocusManager.current
-        LaunchedEffect(Unit) { if (writing && asked.isEmpty()) { live.rest(); runCatching { field.requestFocus() } } }
         LaunchedEffect(text, writing, inside) {
             ideas = emptyList()
             if (!writing || suggestionsBlocked || inside.isNotEmpty() || text.trim().length < 2 ||
@@ -172,7 +173,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Back, "Back") { focus.clearFocus(); app.back() }
-                Field(text, { text = it; writing = true }, if (inside.isEmpty()) "Search Reddit" else "Search r/$inside", Modifier.padding(start = 2.dp, end = 12.dp).weight(1f).focusRequester(field), one = true, glyph = Icons.Search, act = ImeAction.Search, capitals = false, done = { focus.clearFocus(); go(live, text) }) {
+                Field(text, { text = it; writing = true }, if (inside.isEmpty()) "Search Reddit" else "Search r/$inside", Modifier.padding(start = 2.dp, end = 12.dp).weight(1f).focusRequester(field).starts(app, this@SearchScreen, start, writing && asked.isEmpty()), one = true, glyph = Icons.Search, act = ImeAction.Search, capitals = false, done = { focus.clearFocus(); go(live, text) }) {
                     if (text.isNotEmpty()) Tap(Icons.Close, "Clear", tint = colors.quiet, size = 18.dp) { text = ""; writing = true; runCatching { field.requestFocus() } }
                 }
             }

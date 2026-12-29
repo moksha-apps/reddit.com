@@ -15,7 +15,6 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -301,9 +300,8 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         AnimatedContent(search, transitionSpec = { Motion.swap() }, label = "bar") { on ->
             if (on) Row(Modifier.fillMaxWidth().background(colors.bar).ruled().statusBarsPadding().height(BarHeight).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Back, "Close search") { back(app) }
-                val focus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { focus.requestFocus() }
-                Field(query, { query = it }, "Search comments", Modifier.weight(1f).focusRequester(focus), one = true, glyph = Icons.Search) {
+                val start = remember { Start() }
+                Field(query, { query = it }, "Search comments", Modifier.weight(1f).starts(app, this@ThreadScreen, start), one = true, glyph = Icons.Search) {
                     if (query.isNotEmpty()) Tap(Icons.Close, "Clear", tint = colors.quiet, size = 18.dp) { query = "" }
                 }
             } else Row(Modifier.fillMaxWidth().background(colors.bar).ruled().statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

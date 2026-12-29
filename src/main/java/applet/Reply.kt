@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -20,15 +18,16 @@ class ReplyScreen(private val id: String, private val post: String, private val 
     private val script = Script()
     /** Its draft, from when that was read. */
     private var paper by mutableStateOf<LocalData.Paper?>(null)
+    /** The draft is in place. Letters from before that would be lost to it. */
+    private var ready by mutableStateOf(false)
+    private val start = Start()
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        val field = remember { FocusRequester() }
         LaunchedEffect(Unit) {
             live.drafts.ready()
             if (paper == null) paper = live.drafts.paper(key, post, place())?.also { script.text = it.text.orEmpty() }
-            live.rest()
-            runCatching { field.requestFocus() }
+            ready = true
         }
         LaunchedEffect(script.text, paper) { live.store(paper) { script.text } }
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
@@ -47,7 +46,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
                             Label("u/${self.name}", size = 14, weight = FontWeight.Bold, lines = 1)
                         }
                     }
-                    ScriptField(script, "What do you think?", Modifier.heightIn(min = 160.dp).focusRequester(field), 17)
+                    ScriptField(script, "What do you think?", Modifier.heightIn(min = 160.dp).starts(app, this@ReplyScreen, start, ready), 17, ready)
                     HandNote(Modifier.padding(top = 10.dp))
                 }
             }
@@ -87,17 +86,13 @@ class EditScreen(private val id: String, private val sub: String, private val li
     private var held = false
     private var paper by mutableStateOf<LocalData.Paper?>(null)
     private var trouble by mutableStateOf("")
+    private val start = Start()
     /** Pictures, lists and bold words are missing here, because this page only knows plain text. */
     private val rich get() = body.orEmpty().any { it.type != "p" || it.words.marks.isNotEmpty() || it.quoted }
 
     @Composable
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-        val field = remember { FocusRequester() }
-        LaunchedEffect(Unit) {
-            fill(live)
-            live.rest()
-            runCatching { field.requestFocus() }
-        }
+        LaunchedEffect(Unit) { fill(live) }
         LaunchedEffect(script.text, ready) { if (ready) live.store(paper, ::words) }
         val open = ready && !cut
         WriteBar(app, if (whole) "Edit post" else "Edit comment", "Open Reddit", open && script.text.isNotBlank() && script.text != before) { send(app, live) }
@@ -114,7 +109,7 @@ class EditScreen(private val id: String, private val sub: String, private val li
                 Label("Links, lists and bold words are missing from this copy. Pasting it on Reddit would lose them.", size = 14, height = 21f)
                 TextButton("Edit on Reddit instead", Modifier.offset(x = (-12).dp), size = 14) { app.leave(); app.reveal(link, "Edit") }
             }
-            ScriptField(script, "Your words", Modifier.focusRequester(field), if (whole) 16 else 17)
+            ScriptField(script, "Your words", Modifier.starts(app, this@EditScreen, start), if (whole) 16 else 17)
             HandNote(Modifier.padding(top = 10.dp))
             if (!whole) Label("Edited comments are marked.", Modifier.padding(top = 10.dp), 13, colors.quiet)
         }

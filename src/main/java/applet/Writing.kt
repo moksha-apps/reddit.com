@@ -10,8 +10,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontStyle
@@ -19,7 +21,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Words that are being written, with the place of the cursor, so the tools below them know where to work. */
 @Stable
@@ -59,6 +63,32 @@ private class Marked(private val faint: Color, private val link: Color) : Visual
     }, OffsetMapping.Identity)
     override fun equals(other: Any?) = other is Marked && other.faint == faint && other.link == link
     override fun hashCode() = faint.hashCode()
+}
+
+/** Whether a page has put the cursor into its field once. The page keeps it, so coming back to it does not open the keyboard again. */
+class Start { var done = false }
+
+/**
+ * Puts the cursor into this field as soon as its page can be used: in front, at rest, nothing over it. It stands on the field itself,
+ * so there is always one to take it, also after a slow load. Asking can fail without a word, so it looks whether it worked and asks
+ * once more. Without that the keyboard could stand there while no field takes the letters.
+ */
+@Composable
+fun Modifier.starts(app: App, page: Screen, start: Start, wanted: Boolean = true): Modifier {
+    val field = remember { FocusRequester() }
+    val window = LocalWindowInfo.current
+    val has = remember { mutableStateOf(false) }
+    LaunchedEffect(wanted) {
+        if (!wanted || start.done) return@LaunchedEffect
+        repeat(2) {
+            snapshotFlow { app.shows(page) && !app.visits.moving && window.isWindowFocused }.first { it }
+            if (!has.value) runCatching { field.requestFocus() }
+            withTimeoutOrNull(250) { snapshotFlow { has.value }.first { it } }
+            if (has.value) { start.done = true; return@LaunchedEffect }
+        }
+        start.done = true
+    }
+    return focusRequester(field).onFocusChanged { has.value = it.isFocused }
 }
 
 /** The open page of an editor, without a box around it. [changed] hears of every new word. */
