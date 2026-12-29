@@ -288,6 +288,16 @@ class MainActivity : ComponentActivity() {
         app.live?.desk?.again()
     }
 
+    /** The levels for a phone short of memory. The one between them only says that the applet left the screen. */
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level in TRIM_MEMORY_RUNNING_LOW until TRIM_MEMORY_UI_HIDDEN || level >= TRIM_MEMORY_BACKGROUND) app?.images?.scarce()
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onLowMemory() { super.onLowMemory(); app?.images?.scarce() }
+
     override fun onStop() {
         app?.run {
             front = false

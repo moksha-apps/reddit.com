@@ -21,6 +21,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -91,6 +92,25 @@ class Images(context: Context, private val scope: CoroutineScope) {
         memory.evictAll()
     }
 
+    private class Holder(val hidden: () -> Boolean, val go: CancellableContinuation<Unit>)
+    private val holders = LinkedHashSet<Holder>()
+
+    /** Waits until the phone runs short of memory while the picture is [hidden]. */
+    suspend fun short(hidden: () -> Boolean) = suspendCancellableCoroutine { go ->
+        val one = Holder(hidden, go)
+        holders += one
+        go.invokeOnCancellation { holders -= one }
+    }
+
+    /**
+     * The phone runs short of memory. Pictures that can't be seen go, and load again when the reader comes back to them.
+     * Nothing else drops them, because they would have to come over the network again and leave an empty place meanwhile.
+     */
+    fun scarce() {
+        memory.evictAll()
+        holders.filter { it.hidden() }.forEach { holders -= it; it.go.resume(Unit) }
+    }
+
     private suspend fun read(url: String, width: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         val bytes = fetching.withPermit { fetch(url) } ?: return@withContext null
         decoding.withPermit { runCatching { decode(bytes, width).apply { prepareToDraw() }.asImageBitmap() }.getOrNull() }
@@ -159,22 +179,31 @@ val LocalImages = staticCompositionLocalOf<Images> { error("No image loader") }
 fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape = RectangleShape, label: String? = null, back: Color = colors.field, before: String = "", fit: Boolean = false, also: List<String> = emptyList(), loaded: (Boolean) -> Unit = {}) {
     val images = LocalImages.current
     val picture = remember(url) { mutableStateOf(images.ready(url) ?: also.firstNotNullOfOrNull(images::ready)) }
-    val small = remember(url) { if (before.isNotEmpty() && picture.value == null) images.ready(before) else null }
+    val small = remember(url) { mutableStateOf(if (before.isNotEmpty() && picture.value == null) images.ready(before) else null) }
     val shown = remember(url) { androidx.compose.animation.core.Animatable(if (picture.value == null) 0f else 1f) }
     val seen = LocalSeen.current
     LaunchedEffect(url) {
-        if (picture.value != null || url.isEmpty()) return@LaunchedEffect
-        for (one in listOf(url) + also.filter { it != url }) if (picture.value == null && one.isNotEmpty()) {
-            snapshotFlow { seen.value }.first { it }
-            picture.value = images.load(one, width)
+        if (url.isEmpty()) return@LaunchedEffect
+        while (true) {
+            if (picture.value == null) {
+                for (one in listOf(url) + also.filter { it != url }) if (picture.value == null && one.isNotEmpty()) {
+                    snapshotFlow { seen.value }.first { it }
+                    picture.value = images.load(one, width)
+                }
+                loaded(picture.value != null)
+                if (seen.value) shown.animateTo(1f, Motion.quick()) else shown.snapTo(1f)
+            }
+            if (picture.value == null) return@LaunchedEffect
+            images.short { !seen.value }
+            shown.snapTo(0f)
+            small.value = null
+            picture.value = null
         }
-        loaded(picture.value != null)
-        if (seen.value) shown.animateTo(1f, Motion.quick()) else shown.snapTo(1f)
     }
     Canvas(modifier.then(if (label.isNullOrEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape)) {
         // A picture that hides all of its bed is drawn without one.
         if (!(!fit && shown.value == 1f && picture.value?.asAndroidBitmap()?.hasAlpha() == false)) drawRect(back)
-        small?.let { if (shown.value < 1f) fill(it, 1f, fit) }
+        if (shown.value < 1f) small.value?.let { fill(it, 1f, fit) }
         picture.value?.let { fill(it, shown.value, fit) }
     }
 }
