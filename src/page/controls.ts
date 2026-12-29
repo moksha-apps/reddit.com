@@ -6,6 +6,8 @@ export class Unready extends Error {
   constructor(readonly reason: "missing" | "slow" | "unclear") { super(`The control is ${reason}`); }
 }
 
+/** Finds the part around something that was brought here. */
+export const STAGE = "[data-mk-stage]";
 /** The part that is being prepared. One at a time, but one that was pressed can still wait beside it. */
 let stage: HTMLElement | null = null;
 
@@ -30,6 +32,7 @@ export async function bring(address: string, signal: AbortSignal): Promise<HTMLE
   const root = await html(address, signal);
   clear();
   const host = document.createElement("div");
+  host.setAttribute("data-mk-stage", "");
   host.style.cssText = "position:fixed;inset:0;overflow:auto;background:#fff;z-index:2147483000";
   host.append(...[...root.body.childNodes].map(node => document.importNode(node, true)));
   unwrap(host);

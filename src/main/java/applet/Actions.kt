@@ -34,11 +34,11 @@ object Json : Codec<JSONObject> {
 enum class Outcome { DONE, SAME, CHANGED, HELD, FAILED, UNSURE }
 
 /** How far a change is that has not ended. [said] tells it to a reader who asks for another one meanwhile. */
-enum class Step(val state: String, val said: String) {
-    READING("Reading your vote", "Your vote is still being read. Try again in a moment."),
-    WAITING("Waiting to send", "Your last vote here is still waiting to be sent."),
-    SENDING("Sending", "Your last vote here is still being sent."),
-    SENT("Waiting for Reddit", "Reddit hasn’t confirmed your last vote here yet. Try again in a moment."),
+enum class Step(val word: String, val state: String, val said: String) {
+    READING("Checking", "Checking your vote", "Your vote is still being read. Try again in a moment."),
+    WAITING("Queued", "Waiting to send", "Your last vote here is still waiting to be sent."),
+    SENDING("Sending", "Sending", "Your last vote here is still being sent."),
+    SENT("Sent", "Waiting for Reddit", "Reddit hasn’t confirmed your last vote here yet. Try again in a moment."),
 }
 
 /** How a press ended. [message] is Reddit's own reason, and [now] is how it stands when that is not what the reader saw. */
@@ -133,9 +133,7 @@ class Actions(private val session: Session, private val account: Account, privat
                     "ready" -> {
                         if (!still(owner)) return Ended(Outcome.FAILED)
                         recall(owner, target, answered)?.let { return Ended(Outcome.HELD, it) }
-                        if (frozen) return Ended(Outcome.FAILED, SWITCHING)
-                        leaves()
-                        val sent = submit(owner, target, JSONObject().put("key", watch.key)) ?: return Ended(Outcome.FAILED)
+                        val sent = submit(owner, target, JSONObject().put("key", watch.key), leaves) ?: return Ended(Outcome.FAILED, if (frozen) SWITCHING else "")
                         if (sent.outcome == Outcome.FAILED) { finish(owner, sent.identity); return Ended(Outcome.FAILED) }
                         kept = true
                         gone(Flight(sent.identity, watch))
@@ -232,8 +230,11 @@ class Actions(private val session: Session, private val account: Account, privat
 
     private class Sent(val identity: Submission, val outcome: Outcome)
 
-    /** Sends one write once. Its identity is stored first, so a restart can still learn how it ended. Null when nothing was sent. */
-    private suspend fun submit(owner: String, target: String, args: JSONObject): Sent? {
+    /**
+     * Sends one write once. Its identity is stored first, so a restart can still learn how it ended. Null when nothing was
+     * sent. [leaves] is called in the step that hands it over, so until then it counts as not sent.
+     */
+    private suspend fun submit(owner: String, target: String, args: JSONObject, leaves: () -> Unit): Sent? {
         // The host refuses a second write for a target until the first is cleared.
         withTimeoutOrNull(5_000) { closing[target]?.join() }
         val before = try { session.actionRevision(MAIN, TURN, target) } catch (_: ClientFailure) { return null }
@@ -242,8 +243,13 @@ class Actions(private val session: Session, private val account: Account, privat
         flying += identity.submissionId
         pressing++
         var known = false
+        var left = false
         val status = try {
-            if (!journal.open(owner, identity) || account.self?.id != owner) { known = true; flying.remove(identity.submissionId); return null }
+            // Storing it can take a while, and the account may be on its way out by now.
+            if (!journal.open(owner, identity) || frozen || account.self?.id != owner) return null
+            currentCoroutineContext().ensureActive()
+            left = true
+            leaves()
             // Without `until`, the host answers right after the press and has it as not confirmed.
             val status = try { session.perform(identity, args.put("owner", owner), Json).await().status } catch (_: ClientFailure) {
                 if (taken(identity)) "uncertain" else "rejected"
@@ -252,8 +258,13 @@ class Actions(private val session: Session, private val account: Account, privat
             status
         } finally {
             pressing--
+            if (!left) {
+                // Never handed over, so nothing of it stays.
+                flying.remove(identity.submissionId)
+                withContext(NonCancellable) { journal.close(owner, identity) }
+            }
             // Stopped halfway: it may have been pressed.
-            if (!known) keep(identity)
+            else if (!known) keep(identity)
         }
         val outcome = when (status) {
             "confirmed" -> Outcome.DONE

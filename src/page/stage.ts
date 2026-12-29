@@ -133,8 +133,26 @@ function end(attempt: Attempt, said: { phase: "unsure" } | { phase: "answered" }
 
 const parse = (text: string | undefined): any => { try { return JSON.parse(text ?? ""); } catch { return null; } };
 const plain = (value: any): value is Record<string, any> => typeof value === "object" && value !== null && !Array.isArray(value);
-/** Whether a list of errors is there and empty, or not there at all. Any other shape is not known. */
-const clean = (errors: unknown) => errors == null || Array.isArray(errors) && errors.length === 0;
+/** The words of a list of errors, none when there is no such list, or null for any shape that is not known. */
+function faults(errors: unknown): string[] | null {
+  if (errors == null) return [];
+  if (!Array.isArray(errors)) return null;
+  const words = errors.map(one => typeof one === "string" ? one : plain(one) && typeof one.message === "string" ? one.message : null);
+  return words.includes(null) ? null : words as string[];
+}
+
+/** The names under which a reply may say what it changed. */
+const NAMES = /^(post|thing|target)?_?id$/i;
+const THINGS = /^(post|thing|target)$/i;
+
+/** Whether whatever [value] says about its target is exactly [id]. It need not say anything, and people or communities in it don't matter. */
+function names(value: Record<string, any>, id: string): boolean {
+  return Object.entries(value).every(([name, one]) =>
+    NAMES.test(name) ? one === id :
+    THINGS.test(name) ? plain(one) ? names(one, id) : one === id :
+    // Another post or comment, wherever it is named.
+    (JSON.stringify(one ?? null).match(/\bt[13]_[a-z0-9]+\b/gi) ?? []).every(found => found === id));
+}
 
 /**
  * What a reply says about the press: Reddit took it, or refused it. Null when any part of it says something else, such
@@ -144,14 +162,15 @@ const clean = (errors: unknown) => errors == null || Array.isArray(errors) && er
 function verdict({ status, body }: NetResponse, { effect, id, from, to }: Prepared): Verdict | null {
   const { reply: name, field, state } = effect.request(to);
   const reply = parse(body);
-  if (status !== 200 || !plain(reply) || !clean(reply.errors) || !plain(reply.data) || Object.keys(reply.data).join() !== name) return null;
+  if (status !== 200 || !plain(reply) || faults(reply.errors)?.length !== 0 || !plain(reply.data) || Object.keys(reply.data).join() !== name) return null;
   const value = reply.data[name];
-  if (!plain(value) || (JSON.stringify(value).match(/\bt[1-9]_[a-z0-9]+\b/g) ?? []).some(one => one !== id)) return null;
-  if (value.ok === true) return clean(value.errors) && clean(value.fieldErrors) && value[field] === state ? { accepted: true, message: "" } : null;
+  if (!plain(value) || !names(value, id)) return null;
+  const general = faults(value.errors), fields = faults(value.fieldErrors);
+  if (!general || !fields) return null;
+  const wrong = [...general, ...fields];
+  if (value.ok === true) return !wrong.length && value[field] === state ? { accepted: true, message: "" } : null;
   if (value.ok !== false || value[field] != null && value[field] !== effect.request(from).state) return null;
-  const wrong = [value.errors, value.fieldErrors].find(errors => Array.isArray(errors) && errors.length)?.[0];
-  const message = typeof wrong === "string" ? wrong : wrong?.message;
-  return { accepted: false, message: typeof message === "string" ? message : "" };
+  return { accepted: false, message: wrong[0] ?? "" };
 }
 
 /** Whether a request is this very change, may be about the same thing, or is about something else. */

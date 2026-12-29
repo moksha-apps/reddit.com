@@ -49,12 +49,15 @@ fun Swipes(app: App, live: Live, id: String, act: (Swipe) -> Unit, content: @Com
     val touch = LocalHapticFeedback.current
     val end = with(LocalDensity.current) { 76.dp.toPx() }
     var armed by remember { mutableStateOf(false) }
+    // How far the finger went in this swipe, or nothing while nobody swipes. Only this counts, not where the row still stood.
+    var pull by remember { mutableStateOf<Float?>(null) }
+    fun near() = (pull ?: shift.value).let { if (it * shift.value < 0f) 0f else (abs(it) / end).coerceIn(0f, 1f) }
     val doing by rememberUpdatedState(act)
     val front by rememberUpdatedState(LocalFront.current)
     val right by remember { derivedStateOf { shift.value >= 0f } }
     val chosen = if (right) look.swipeRight else look.swipeLeft
     val (rest, lit) = colors.field to when (chosen) { Swipe.UPVOTE -> colors.up; Swipe.DOWNVOTE -> colors.down; else -> colors.strong }
-    Box(Modifier.drawBehind { if (shift.value != 0f) drawRect(lerp(rest, lit, (abs(shift.value) / end).coerceIn(0f, 1f).let { it * it })) }) {
+    Box(Modifier.drawBehind { if (shift.value != 0f) drawRect(lerp(rest, lit, near().let { it * it })) }) {
         Row(Modifier.matchParentSize().graphicsLayer { alpha = (abs(shift.value) / end).coerceIn(0f, 1f) }.padding(horizontal = 22.dp),
             if (right) Arrangement.Start else Arrangement.End, Alignment.CenterVertically) {
             val ink = if (armed) colors.onStrong else colors.text
@@ -65,13 +68,15 @@ fun Swipes(app: App, live: Live, id: String, act: (Swipe) -> Unit, content: @Com
             if (app.unproven) return@pointerInput
             var began: Began? = null
             var at = 0f
+            // Where the row stood when it was caught on its way back.
+            var caught = 0f
             fun back() {
-                began = null; at = 0f; armed = false
+                began = null; at = 0f; armed = false; pull = null
                 scope.launch { shift.animateTo(0f, Motion.settle()) }
             }
             try {
                 detectHorizontalDragGestures(
-                    onDragStart = { at = shift.value; began = if (front) Began(app.visits.top, live.account.owner, look.swipeRight, look.swipeLeft) else null },
+                    onDragStart = { at = 0f; caught = shift.value; pull = 0f; began = if (front) Began(app.visits.top, live.account.owner, look.swipeRight, look.swipeLeft) else null },
                     onDragEnd = {
                         val from = began
                         val far = at
@@ -87,10 +92,11 @@ fun Swipes(app: App, live: Live, id: String, act: (Swipe) -> Unit, content: @Com
                     at = if ((if (next >= 0f) from.right else from.left) == Swipe.OFF) 0f else next
                     val far = abs(at) > end
                     if (far != armed) { armed = far; if (far) touch.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
-                    val to = at
+                    pull = at
+                    val to = at + caught * (1f - (abs(at) / end).coerceAtMost(1f))
                     scope.launch { shift.snapTo(to) }
                 }
-            } finally { if (began != null) back() }
+            } finally { if (pull != null) back() }
         }) { content() }
     }
 }

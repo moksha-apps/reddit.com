@@ -1,5 +1,5 @@
 import type { Area, Effect, Read, Result, Row } from "../area.ts";
-import { bring, need, Unready } from "../controls.ts";
+import { bring, need, Unready, STAGE } from "../controls.ts";
 import { attr, has, link, number, pause, time, until, unwrap, words } from "../dom.ts";
 import { commentVote, following, leads, place, post, posts, POST_VOTES, stray } from "../posts.ts";
 import { rich } from "../rich.ts";
@@ -88,6 +88,8 @@ const POST = /^t3_[a-z0-9]+$/;
 const THREAD = /^\/svc\/shreddit\/comments\/r\/[^/?]+\/(t3_[a-z0-9]+)(?=[/?]|$)/i;
 
 const WAYS = ["upvote", "downvote"] as const;
+/** Something that can't be used, or that is inside such a thing. */
+const SHUT = `[disabled], [aria-disabled]:not([aria-disabled="false"])`;
 /** The one element that fits, or null when there is none, or more than one. */
 const only = (root: ParentNode | null | undefined, selector: string): HTMLElement | null => {
   const all = root?.querySelectorAll<HTMLElement>(selector) ?? [];
@@ -103,20 +105,28 @@ function arrows(node: HTMLElement): { up: HTMLElement; down: HTMLElement } | nul
   const id = attr(node, "id");
   const bar = only(node.shadowRoot, "rpl-action-bar");
   const holder = only(bar, "shreddit-vote-animations");
-  if (!POST.test(id) || !leads(attr(node, "permalink"), id) || attr(bar, "thing-id") !== id || attr(holder, "thing-id") !== id || !has(holder, "logged-in")) return null;
+  if (!POST.test(id) || !leads(attr(node, "permalink"), id) || attr(bar, "thing-id") !== id || attr(holder, "thing-id") !== id) return null;
+  if (only(node.shadowRoot, "shreddit-vote-animations") !== holder || !/^(true)?$/.test(holder?.getAttribute("logged-in") ?? "no")) return null;
+  // The part that was fetched holds this post and no other.
+  if (only(node.closest(STAGE), "shreddit-post") !== node) return null;
   const [up, down] = WAYS.map((way, index) => {
     const button = only(holder, `button[${way}]`);
     const plain = button && !button.hasAttribute(WAYS[1 - index]!) && attr(button, "data-action-bar-action") === way &&
-      !button.hasAttribute("disabled") && attr(button, "aria-disabled") !== "true";
+      !button.closest(SHUT) && !node.closest(SHUT);
+    if (!plain) return null;
+    // Nothing between the arrow and the bar may name something else.
+    for (let part = button.parentElement; part && part !== bar; part = part.parentElement) if (part.hasAttribute("thing-id") && attr(part, "thing-id") !== id) return null;
     // A second arrow anywhere else in the card makes it unclear which one belongs to it.
-    return plain && only(node.shadowRoot, `button[${way}]`) === button ? button : null;
+    return only(node.shadowRoot, `button[${way}]`) === button && !node.querySelectorAll(`button[${way}]`).length ? button : null;
   });
   return up && down ? { up, down } : null;
 }
 
 /** How the post stands, or null while its own mark and its two arrows do not all say the same. */
 function voted(node: HTMLElement): number | null {
-  const vote = POST_VOTES[attr(node, "vote-type")];
+  // Without a vote the mark is absent. An empty one was never seen, so it says nothing.
+  const mark = node.getAttribute("vote-type");
+  const vote = mark === null ? 0 : mark ? POST_VOTES[mark] : undefined;
   const both = arrows(node);
   return both && vote !== undefined && attr(both.up, "aria-pressed") === String(vote === 1) && attr(both.down, "aria-pressed") === String(vote === -1) ? vote : null;
 }

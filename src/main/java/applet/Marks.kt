@@ -209,7 +209,7 @@ class Marks(private val app: App, private val live: Live) {
         one.touched = true
         show(change.to)
         val ended = try { live.actions.press(change, one.id, answered) { one.step = it } } catch (stopped: CancellationException) {
-            show(if (one.step == Step.SENT) null else change.from)
+            show(if (one.step == Step.SENT || unsure(one.id)) null else change.from)
             throw stopped
         }
         when (ended.outcome) {
