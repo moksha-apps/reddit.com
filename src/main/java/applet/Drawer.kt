@@ -55,7 +55,9 @@ private fun Panel(app: App, live: Live, open: Animatable<Float, *>, there: () ->
     val edge = colors.edge
     // Closed, all of it is a long way off and only the list is kept. What takes touches is there from opening until it has left.
     val on = there()
-    BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { if (!there()) aside() }.leaves(on) { !here || shut() }) {
+    // Read here and not only in the guard, which would miss that the panel has come and keep it hidden from a screen reader.
+    val gone = !here || shut()
+    BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { if (!there()) aside() }.leaves(on) { gone }) {
         val room = minOf(326.dp, maxWidth - 48.dp)
         val width = with(androidx.compose.ui.platform.LocalDensity.current) { room.toPx() }
         val drag = if (!on) Modifier else Modifier.draggable(rememberDraggableState { by -> scope.launch { if (app.drawer) open.snapTo((open.value + by / width).coerceIn(0f, 1f)) } }, Orientation.Horizontal,
