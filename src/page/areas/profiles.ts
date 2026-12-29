@@ -43,7 +43,7 @@ export const profiles: Area = {
       const rows: Row[] = [];
       for (const one of Array.isArray(found?.data) ? found.data : []) {
         const called = String(one?.sr ?? one?.display_name ?? "");
-        if (/^\w{2,30}$/.test(called) && one.name) rows.push({ k: "community", id: String(one.name), name: called, icon: link(plain(one.community_icon) || plain(one.icon_img)), text: "", weekly: 0, members: Number(one.subscribers) || 0, joined: null, favorite: false, muted: false });
+        if (/^\w{2,30}$/.test(called) && one.name) rows.push({ k: "community", id: String(one.name), name: called, icon: link(plain(one.community_icon) || plain(one.icon_img)), text: "", weekly: 0, members: Number(one.subscribers) || 0, joined: null });
       }
       return { rows: rows.slice(0, 20) };
     },

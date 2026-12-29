@@ -57,9 +57,11 @@ export const communities: Area = {
       const rows: Row[] = [];
       const text = page(about?.data?.description_html);
       if (text.length) rows.push({ k: "text", id: "text", body: text });
-      (rules?.rules ?? []).forEach((rule: any, index: number) => rows.push({ k: "rule", id: `rule:${index}`, title: plain(rule.short_name), body: page(rule.description_html), kind: rule.kind }));
+      const listed = Array.isArray(rules?.rules) ? rules.rules : null;
+      (listed ?? []).forEach((rule: any, index: number) => rows.push({ k: "rule", id: `rule:${index}`, title: plain(rule.short_name), body: page(rule.description_html), kind: rule.kind }));
       for (const one of team?.data?.children ?? []) rows.push({ k: "person", id: `u/${one.name}`, name: one.name, icon: "", karma: 0, role: duties(one.mod_permissions) });
-      return { rows };
+      // No rules and rules that could not be read are not the same.
+      return { rows, extra: { rules: !!listed } };
     },
 
     /** One page of a community's wiki, in parts that begin at its headings so that a long one still fits. */

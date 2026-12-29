@@ -59,6 +59,14 @@ class Tie(val name: String, internal var id: String, private val scope: Coroutin
         expiry?.cancel()
         expiry = scope.launch { delay(LIFE); forget() }
     }
+    /** Takes over only what a list says. The rest stays as it was known, and no longer than it would have. */
+    internal fun add(joined: Boolean?, favorite: Boolean?, muted: Boolean?) {
+        if (joined == null && favorite == null && muted == null) return
+        val old = now
+        // Only a member can have it as a favorite.
+        val star = if (joined == false) false else favorite ?: old.favorite
+        if (old === NOTHING) take(joined, star, muted) else facts = old.copy(joined = joined ?: old.joined, favorite = star, muted = muted ?: old.muted)
+    }
     /** The clock above stands still while the phone sleeps. */
     internal fun check() { if (facts.at > 0 && now === NOTHING) forget() }
     /** Something may have changed on Reddit's own page. */
@@ -113,8 +121,7 @@ class Marks(private val app: App, private val live: Live) {
                 if (fresh(it)) { it.vote = null; it.score = row.score; it.saved = false; it.followed = false; it.replies = false; it.touched = false }
             }
             is About -> community(row.name, row.id).take(row.joined, row.favorite, row.muted, level = row.level)
-            // A list that does not say whether the reader is a member changes nothing here.
-            is Community -> if (row.joined != null) community(row.name, row.id).take(row.joined, row.favorite)
+            is Community -> community(row.name, row.id).add(row.joined, row.favorite, row.muted)
             is Profile -> person(row.name, row.id).take(joined = row.followed, blocked = row.blocked)
             else -> Unit
         }

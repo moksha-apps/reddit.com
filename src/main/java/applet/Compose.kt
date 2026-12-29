@@ -251,9 +251,14 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
             val found = live.reader.read("about", "name" to name)
             val list = found.rows.filterIsInstance<Rule>()
             if (app.visits.top !== this@ComposeScreen) return@launch
-            if (list.isNotEmpty()) app.open(RulesScreen(name, list)) else app.tell(if (found.good) "r/$name lists no rules" else "The rules didn’t load")
+            if (list.isNotEmpty()) app.open(RulesScreen(name, list))
+            else if (read(found)) app.tell("r/$name lists no rules")
+            else app.tell("The rules couldn’t be read here", "Open Reddit") { app.reveal(rulesOf(name), "r/$name rules") }
         }
     }
+
+    /** Whether this answer really has the rules, and not only the rest about the community. */
+    private fun read(found: Answer) = found.good && found.head.opt("rules") != false
 
     /** Says what is missing, and shows the rules before the first post in a community. */
     private fun check(app: App, live: Live) {
@@ -274,7 +279,15 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
             busy = ""
             if (app.visits.top !== this@ComposeScreen || sub != name) return@launch
             val list = found.rows.filterIsInstance<Rule>()
-            if (list.isEmpty()) return@launch send(app, live)
+            if (list.isEmpty() && read(found)) return@launch send(app, live)
+            if (list.isEmpty()) return@launch app.show {
+                SheetTitle("Before you post in r/$name")
+                Label("The rules of this community couldn’t be read here.", Modifier.padding(horizontal = 16.dp, vertical = 11.dp), 15, height = 22f)
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
+                    Pill("Read them on Reddit", wide = true) { app.hide(); app.reveal(rulesOf(name), "r/$name rules") }
+                    Pill("Go on without them", quiet = true, wide = true) { app.hide(); send(app, live) }
+                }
+            }
             app.show {
                 SheetTitle("Before you post in r/$name")
                 for (rule in list) Column(Modifier.fillMaxWidth().ruled().padding(horizontal = 16.dp, vertical = 11.dp)) {

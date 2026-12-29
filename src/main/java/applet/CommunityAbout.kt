@@ -38,6 +38,7 @@ class AboutScreen(private val name: String, private val about: About? = null) : 
                             }
                         }
                         if (rules.isNotEmpty()) Way("Rules", rules.size.toString()) { app.open(RulesScreen(name, rules)) }
+                        else if (listing.head.opt("rules") == false) Way("Rules", detail = "They couldn’t be read here. Open them on Reddit") { app.reveal(rulesOf(name), "r/$name rules") }
                         if (team.isNotEmpty()) Way("Moderators", team.size.toString()) { app.open(TeamScreen(name, team)) }
                         Way("Your flair here", detail = "Reddit sets it on its own page") { app.reveal("/r/$name/", "r/$name") }
                         if (about?.wiki != false) Way("Wiki") { app.open(WikiScreen(name)) }
@@ -50,6 +51,9 @@ class AboutScreen(private val name: String, private val about: About? = null) : 
 
     override suspend fun top(app: App) = state.toTop()
 }
+
+/** Where Reddit itself shows the rules of a community. */
+fun rulesOf(name: String) = "/mod/$name/rules/"
 
 @Composable
 fun Fact(value: String, name: String) = Column(Modifier.semantics(true) { }) {
