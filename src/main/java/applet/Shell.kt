@@ -24,7 +24,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
     val live = app.live
     Box(Modifier.fillMaxSize()) {
         val reading = live != null && live.account.phase in setOf(Phase.READY, Phase.GUEST)
-        val modal = live?.account?.covered != true && app.raised
+        val modal by remember(live) { derivedStateOf { live?.account?.covered != true && app.raised } }
         if (live != null && reading) Pages(app, live)
         else if (!app.connecting) Box(Modifier.fillMaxSize().leaves { modal }) {
             Welcome(app, live, reconnect)
