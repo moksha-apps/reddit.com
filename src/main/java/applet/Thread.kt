@@ -299,13 +299,15 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             if (!search && !taken) Bar(app, live)
         }
         AnimatedContent(search, transitionSpec = { Motion.swap() }, label = "bar") { on ->
-            if (on) Row(Modifier.fillMaxWidth().background(colors.bar).ruled().statusBarsPadding().height(BarHeight).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The bar on its way out takes nothing any more, and gives the cursor back at once.
+            val out = Modifier.leaves { on != search }
+            if (on) Row(out.fillMaxWidth().background(colors.bar).ruled().statusBarsPadding().height(BarHeight).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Back, "Close search") { back(app) }
-                val start = remember { Start() }
-                Field(query, { query = it }, "Search comments", Modifier.weight(1f).starts(app, this@ThreadScreen, start), one = true, glyph = Icons.Search) {
+                val start = remember(search) { Start() }
+                Field(query, { query = it }, "Search comments", Modifier.weight(1f).starts(app, this@ThreadScreen, start, search), one = true, glyph = Icons.Search) {
                     if (query.isNotEmpty()) Tap(Icons.Close, "Clear", tint = colors.quiet, size = 18.dp) { query = "" }
                 }
-            } else Row(Modifier.fillMaxWidth().background(colors.bar).ruled().statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            } else Row(out.fillMaxWidth().background(colors.bar).ruled().statusBarsPadding().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Back, "Back") { app.back() }
                 val post = post
                 if (comment.isNotEmpty() || post == null || taken) Label(if (comment.isNotEmpty()) "Single thread" else "Post", Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, colors.text, FontWeight.Bold, 1)

@@ -30,7 +30,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
             ready = true
         }
         LaunchedEffect(script.text, paper) { live.store(paper) { script.text } }
-        Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
+        Column(Modifier.fillMaxSize().background(colors.card).imePadding().settles(start)) {
             WriteBar(app, "Comment", "Open Reddit", script.text.isNotBlank()) { send(app, live) }
             Unsaved(app, live, paper) { script.text }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {

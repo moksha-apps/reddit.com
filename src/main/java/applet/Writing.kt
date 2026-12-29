@@ -65,8 +65,11 @@ private class Marked(private val faint: Color, private val link: Color) : Visual
     override fun hashCode() = faint.hashCode()
 }
 
-/** Whether a page has put the cursor into its field once. The page keeps it, so coming back to it does not open the keyboard again. */
+/** Whether a page has put the cursor into its field once, or the reader put it somewhere. The page keeps it, so coming back to it does not open the keyboard again. */
 class Start { var done = false }
+
+/** Around the fields of a page: once one of them has the cursor, [start] does not move it any more. */
+fun Modifier.settles(start: Start) = onFocusChanged { if (it.hasFocus) start.done = true }
 
 /**
  * Puts the cursor into this field as soon as its page can be used: in front, at rest, nothing over it. It stands on the field itself,
@@ -82,13 +85,13 @@ fun Modifier.starts(app: App, page: Screen, start: Start, wanted: Boolean = true
         if (!wanted || start.done) return@LaunchedEffect
         repeat(2) {
             snapshotFlow { app.shows(page) && !app.visits.moving && window.isWindowFocused }.first { it }
-            if (!has.value) runCatching { field.requestFocus() }
+            if (start.done) return@LaunchedEffect
+            runCatching { field.requestFocus() }
             withTimeoutOrNull(250) { snapshotFlow { has.value }.first { it } }
-            if (has.value) { start.done = true; return@LaunchedEffect }
         }
         start.done = true
     }
-    return focusRequester(field).onFocusChanged { has.value = it.isFocused }
+    return focusRequester(field).onFocusChanged { has.value = it.isFocused; if (it.isFocused) start.done = true }
 }
 
 /** The open page of an editor, without a box around it. [changed] hears of every new word. */
