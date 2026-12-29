@@ -41,7 +41,8 @@ class Reels {
                 if (playback.held || app.away || !app.front) return@collectLatest
                 if (playback.current in boxes && share(playback.current) < .4f) playback.stop()
                 delay(250)
-                if (app.sheet != null) return@collectLatest
+                // Things may have changed while this waited.
+                if (app.sheet != null || playback.held || app.away || !app.front || !app.appearance.plays || app.live?.account?.covered != false) return@collectLatest
                 val best = boxes.keys.maxByOrNull(::share) ?: return@collectLatest
                 if (share(best) >= .65f && best != playback.current && share(playback.current) < .65f) playback.want(best)
             }
