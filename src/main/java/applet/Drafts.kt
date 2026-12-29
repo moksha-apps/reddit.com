@@ -71,8 +71,9 @@ class DraftsScreen(private val from: String = "") : Screen {
 
     private fun read(live: Live, key: String, text: String): Unsent? {
         val at = live.drafts.drafted(key)
+        if (key.startsWith(DAMAGE) || key.startsWith("compose:") && !formDraft(text)) return Unsent(key, "Draft that can’t be opened", "", "You can copy what is left of it", Icons.Warn, at)
         if (key.startsWith("compose:")) {
-            val post = runCatching { JSONObject(text) }.getOrNull() ?: return null
+            val post = JSONObject(text)
             val sub = post.optString("sub")
             val files = post.optInt("files")
             return Unsent(key, post.optString("title").ifBlank { post.optString("body") }.ifBlank { "Untitled post" }, sub,
@@ -97,6 +98,11 @@ class DraftsScreen(private val from: String = "") : Screen {
     private fun open(app: App, live: Live, draft: Unsent) {
         val key = draft.key
         if (key == from) { app.leave(); return }
+        if (key.startsWith(DAMAGE)) return app.show {
+            SheetTitle("This draft can’t be opened")
+            Label("What is stored for it is damaged. You can copy it as it is and look for your words.", Modifier.padding(16.dp), 15, colors.quiet)
+            SheetRow("Copy what is stored", Icons.Copy) { app.hide(); app.copy(live.drafts.drafts()[key].orEmpty(), "The draft") }
+        }
         if (key.startsWith("compose:")) {
             app.leave()
             val next = ComposeScreen("", savedKey = key)

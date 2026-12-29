@@ -22,39 +22,34 @@ class MessageScreen(private val to: String = "", title: String = "", private val
     private var paper by mutableStateOf<LocalData.Paper?>(null)
     /** The draft is in place. Letters from before that would be lost to it. */
     private var ready by mutableStateOf(false)
-    /** What the stored draft looks like in here. It stays as it was stored, readable or not, until the reader changes something. */
+    /** What the stored draft looks like in here. It stays as it was stored until the reader changes something. */
     private var untouched: String? = null
-    private var trouble by mutableStateOf("")
     private val known = Regex("[ur]/[\\w-]{2,}")
 
     @Composable
     override fun Draw(app: App, live: Live) {
         LaunchedEffect(Unit) {
             live.drafts.ready()
-            if (paper == null) paper = live.drafts.paper(key)?.also { it.text?.let { saved ->
-                val old = runCatching { JSONObject(saved) }.getOrNull()
-                if (old == null) {
-                    trouble = "This draft couldn’t be opened. Check Drafts on this phone."
-                } else {
-                    if (to.isEmpty()) name = old.optString("to")
-                    // The reader never chose the subject of a request, so it is not theirs to bring back.
-                    if (!joining) title = old.optString("title")
-                    text = old.optString("text")
-                }
+            if (paper == null) paper = live.drafts.paper(key, reads = ::formDraft)?.also { it.text?.let { saved ->
+                val old = JSONObject(saved)
+                if (to.isEmpty()) name = old.optString("to")
+                // The reader never chose the subject of a request, so it is not theirs to bring back.
+                if (!joining) title = old.optString("title")
+                text = old.optString("text")
                 untouched = savedMessage()
             } }
             ready = true
             snapshotFlow { savedMessage() }.collect {
                 if (it == untouched) return@collect
                 untouched = null
-                if (app.visits.top === this@MessageScreen && !live.account.covered) live.store(paper) { if (changed) savedMessage() else "" }
+                if (app.visits.top === this@MessageScreen) live.store(paper) { if (changed) savedMessage() else "" }
             }
         }
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
             WriteBar(app, if (joining) "Ask to join" else if (to.startsWith("r/")) "Message mods" else "New message", "Open Reddit", ready && known.matches(whom()) && title.isNotBlank() && text.isNotBlank() && text.length <= 10_000) { send(app, live) }
             Unsaved(app, live, paper, ::savedMessage)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
-                Trouble(app, trouble, Actions.target("message", whom()))
+                Trouble(app, "", Actions.target("message", whom()))
                 HandNote(Modifier.padding(bottom = 14.dp))
                 if (joining) {
                     Label("To $to", size = 15, weight = FontWeight.Bold)
@@ -65,7 +60,7 @@ class MessageScreen(private val to: String = "", title: String = "", private val
                 }
                 if (to.isEmpty()) Entry("To") {
                     Column {
-                        Field(name, { name = it.trim(); trouble = "" }, "u/name", one = true, capitals = false, enabled = ready)
+                        Field(name, { name = it.trim() }, "u/name", one = true, capitals = false, enabled = ready)
                         Label("A username, or r/ and a community for its mods", Modifier.padding(top = 6.dp), 13, colors.quiet)
                     }
                 } else Label("To $to", size = 15, weight = FontWeight.Bold)

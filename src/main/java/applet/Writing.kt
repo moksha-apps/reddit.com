@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 /** Words that are being written, with the place of the cursor, so the tools below them know where to work. */
 @Stable
@@ -149,9 +150,12 @@ fun WriteBar(app: App, title: String, word: String, ready: Boolean, more: @Compo
         Pill(word, Modifier.padding(end = 8.dp), enabled = ready, action = send)
     }
 
-/** Stores what changed while the reader writes, or what the disk did not take before. It goes on when the page closes, so the last words are not lost with it. */
+/**
+ * Stores what changed while the reader writes, or what the disk did not take before. It goes on when the page closes, so the
+ * last words are not lost with it, and waits while nobody knows for sure who is here.
+ */
 fun Live.store(draft: LocalData.Paper?, text: () -> String) {
-    if (draft != null && (draft.trouble != null || draft.text.orEmpty() != text())) scope.launch { draft.save(words = text) }
+    if (draft != null && (draft.trouble != null || draft.text.orEmpty() != text())) scope.launch { draft.keep(text) }
 }
 
 /** Stays on a page for writing while its words are not stored. */
@@ -161,8 +165,11 @@ fun Unsaved(app: App, live: Live, draft: LocalData.Paper?, text: () -> String) =
     Trouble.SHUT -> { ShutNote(app, live, "These words are only on this page, because what is saved on this phone can’t be read."); LaunchedEffect(live.data.shut) { if (!live.data.shut) live.store(draft, text) } }
     Trouble.FAILED -> Banner("Couldn’t save your draft. These words are only on this page.", action = "Try again") { live.store(draft, text) }
     Trouble.MOVED -> Banner("This draft was changed or deleted somewhere else, so these words aren’t being saved.", action = "Save these") { draft.claim(); live.store(draft, text) }
-    null -> Unit
+    null -> if (draft?.damaged == true) Banner("The draft kept here can’t be opened. What you write now is saved apart from it.", glyph = Icons.Warn) else Unit
 }
+
+/** Whether [text] reads as the fields of a form, which a post and a message are kept as. */
+fun formDraft(text: String) = runCatching { JSONObject(text) }.isSuccess
 
 /** Says that nothing is stored for this account, for as long as that is so, and leads to the way out. */
 @Composable

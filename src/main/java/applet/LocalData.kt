@@ -143,33 +143,48 @@ class LocalData(private val profiles: Profiles, private val account: Account) {
     private val lane = Mutex()
 
     /** On the disk in one step, or false. It is never stopped halfway, so what is known of it here stays right. */
-    private suspend fun commit(values: Map<String, String?>): Boolean = withContext(NonCancellable) {
+    private suspend fun commit(values: Map<String, Any?>): Boolean = withContext(NonCancellable) {
         if (shut) return@withContext false
-        val done = withContext(Dispatchers.IO) { prefs.edit().apply { for ((key, value) in values) putString(key, value) }.commit() }
+        val done = withContext(Dispatchers.IO) { prefs.edit().apply { for ((key, value) in values) if (value == null) remove(key) else store(key, value) }.commit() }
         changes++
         done
     }
 
-    /** The draft [key] for the page that writes it, or null while nobody is known to be here. An answer to a comment, or an edit of one, names the post in [parent]. */
-    fun paper(key: String, parent: String? = null, place: JSONObject? = null) = prefix?.let { Paper(it, key, parent, place) }
+    /** What is stored under the whole [key], of whatever kind it is. */
+    private fun raw(key: String): Any? = try { prefs.getString(key, null) } catch (_: ClassCastException) { prefs.all[key] }
+
+    /**
+     * The draft [key] for the page that writes it, or null while nobody is known to be here. An answer to a comment, or an
+     * edit of one, names the post in [parent]. [reads] says whether the page can open what is stored.
+     */
+    fun paper(key: String, parent: String? = null, place: JSONObject? = null, reads: (String) -> Boolean = { true }) =
+        prefix?.let { Paper(it, key, parent, place, reads) }
 
     /**
      * A draft while its page is open. It belongs for good to the [owner] who was here when the page opened, and it only
      * replaces what this page itself read or stored. Words that were stored or deleted elsewhere since then stay so.
      */
-    inner class Paper(private val owner: String, private val key: String, private val parent: String?, private val place: JSONObject?) {
-        private val stored get() = prefs.getString("${owner}draft.$key", null)
+    inner class Paper(private val owner: String, private val key: String, private val parent: String?, private val place: JSONObject?, private val reads: (String) -> Boolean) {
+        private val stored get() = raw("${owner}draft.$key")
         /** What was stored when this page last read or stored it. */
-        var text = stored
-            private set
+        private var seen = stored
+        /** What this page found can't be opened. It moves to a key of its own, as it is, in the same step that stores the first new words. */
+        val damaged = shutIn(seen)
+        private fun shutIn(value: Any?) = value != null && (value !is String || !reads(value))
+        private var blocked = damaged
+        /** The words in [seen], when this page can open them. */
+        val text get() = if (blocked) null else seen as String?
+        private var waiting = false
         private var dropped = false
         /** Why what the page holds is not on the disk, or nothing when it is. */
         var trouble by mutableStateOf<Trouble?>(null)
             private set
         /** Its owner is here right now. */
         val open get() = prefix == owner
+        /** Somebody else is here, or nobody is signed in. */
+        private val passed get() = prefix.let { it != null && it != owner }
         /** Something else is stored now than this page knows of. */
-        val moved get() = stored != text
+        val moved get() = stored != seen
 
         /**
          * Stores what [words] says now, together with what it answers, and returns it once all of that is on the disk and
@@ -182,14 +197,32 @@ class LocalData(private val profiles: Profiles, private val account: Account) {
                 if (shut) { trouble = Trouble.SHUT; return null }
                 if (moved) { trouble = Trouble.MOVED; return null }
                 val now = words()
+                // Nothing was written, so what can't be opened stays where it is.
+                if (blocked && now.isEmpty()) return now
                 if (!put(now) || moved) return null
                 if (words() == now) return now
             }
             null
         }
 
+        /**
+         * Stores [words] once the owner is proven to be here. An edit made while that is not known would be lost otherwise.
+         * One wait is enough for all of them, since it stores what the page says by then. It ends without storing anything
+         * when somebody else is here.
+         */
+        suspend fun keep(words: () -> String) {
+            while (true) {
+                if (!open) {
+                    if (waiting) return
+                    waiting = true
+                    try { snapshotFlow { open || passed }.first { it } } finally { waiting = false }
+                }
+                if (passed || dropped || save(words = words) != null || open) return
+            }
+        }
+
         /** The reader wants what this page holds instead of what was stored or deleted elsewhere. */
-        fun claim() { text = stored; trouble = null }
+        fun claim() { seen = stored; blocked = shutIn(seen); trouble = null }
 
         /** Deletes it, and nothing of this page is stored afterwards. What was stored elsewhere since then stays. False when it may still be there. */
         suspend fun drop(): Boolean {
@@ -199,25 +232,26 @@ class LocalData(private val profiles: Profiles, private val account: Account) {
 
         private suspend fun put(words: String): Boolean {
             val now = words.ifEmpty { null }
-            fun kept(part: String) = prefs.getString("$owner$part.$key", null)
-            val values = if (now == null) DRAFT.associateWith { null } else mapOf(
+            fun kept(part: String) = raw("$owner$part.$key") as? String
+            val values: Map<String, Any?> = if (now == null) DRAFT.associateWith { null } else mapOf(
                 "draft" to now,
-                "drafted" to (kept("drafted").takeIf { now == text } ?: System.currentTimeMillis().toString()),
+                "drafted" to (kept("drafted").takeIf { now == seen } ?: System.currentTimeMillis().toString()),
                 "parent" to ((if (key.substringAfter(':').startsWith("t1_")) draftDiscussion(key, parent)?.first else null) ?: kept("parent")),
                 "place" to (place?.toString() ?: kept("place")))
-            return withContext(NonCancellable) { commit(values.mapKeys { (part) -> "$owner$part.$key" }).also { text = now; trouble = if (it) null else Trouble.FAILED } }
+            val aside = if (blocked) "$DAMAGE$key:${System.currentTimeMillis()}".let { mapOf("${owner}draft.$it" to seen, "${owner}drafted.$it" to System.currentTimeMillis().toString()) } else emptyMap()
+            return withContext(NonCancellable) { commit(values.mapKeys { (part) -> "$owner$part.$key" } + aside).also { seen = now; blocked = false; trouble = if (it) null else Trouble.FAILED } }
         }
     }
 
     /** Some drafts as they were when the reader was asked about them: whose they are, and what each one said. */
-    class Chosen internal constructor(internal val owner: String, internal val texts: Map<String, String?>)
-    fun choose(keys: Set<String>) = prefix?.let { owner -> Chosen(owner, keys.associateWith { prefs.getString("${owner}draft.$it", null) }) }
+    class Chosen internal constructor(internal val owner: String, internal val texts: Map<String, Any?>)
+    fun choose(keys: Set<String>) = prefix?.let { owner -> Chosen(owner, keys.associateWith { raw("${owner}draft.$it") }) }
 
     /** Deletes the drafts that still say what they said when they were [chosen]. Returns those, or null when any of it may still be there. */
     suspend fun discard(chosen: Chosen): Set<String>? = lane.withLock {
         val owner = chosen.owner
         if (prefix != owner) return null
-        val same = chosen.texts.filter { (key, text) -> prefs.getString("${owner}draft.$key", null) == text }.keys
+        val same = chosen.texts.filter { (key, text) -> raw("${owner}draft.$key") == text }.keys
         same.takeIf { commit(same.flatMap { key -> DRAFT.map { "$owner$it.$key" to null } }.toMap()) }
     }
 
@@ -255,6 +289,9 @@ enum class Trouble { FAILED, MOVED, SHUT }
 
 /** Stands for a stored value that is not text. No list and no setting reads like this. */
 private const val DAMAGED = "\u0000"
+
+/** Starts the key of a draft that no page could open. */
+internal const val DAMAGE = "damaged:"
 
 /** The parts one draft is stored in. */
 private val DRAFT = listOf("draft", "drafted", "parent", "place")

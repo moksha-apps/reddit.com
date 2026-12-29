@@ -50,7 +50,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private var paper by mutableStateOf<LocalData.Paper?>(null)
     /** The draft is in place. What is written or chosen before that would be lost to it, so nothing can be. */
     private var ready by mutableStateOf(false)
-    /** What the stored draft looks like in here. It stays as it was stored, readable or not, until the reader changes something. */
+    /** What the stored draft looks like in here. It stays as it was stored until the reader changes something. */
     private var untouched: String? = null
     /** How many pictures the draft had. The reader has to pick them again. */
     private var missing by mutableIntStateOf(0)
@@ -95,7 +95,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         LaunchedEffect(Unit) {
             live.mine.start()
             live.drafts.ready()
-            if (paper == null) paper = live.drafts.paper(key)?.also { it.text?.let { saved -> restore(saved); untouched = kept() } }
+            if (paper == null) paper = live.drafts.paper(key, reads = ::formDraft)?.also { it.text?.let { saved -> restore(saved); untouched = kept() } }
             ready = true
             snapshotFlow { if (busy.isEmpty() && !live.account.covered) kept() else null }.collect { value ->
                 if (value == null || value == untouched) return@collect
@@ -376,7 +376,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
 
     private fun restore(draft: String) {
         if (cross == null && title.isNotEmpty() || body.text.isNotEmpty() || link.isNotEmpty()) return
-        val old = runCatching { JSONObject(draft) }.getOrNull() ?: return say("The draft you kept couldn’t be opened. It stays as it is until you write here.")
+        val old = JSONObject(draft)
         affiliate = old.optBoolean("affiliate")
         replies = !old.optBoolean("silent")
         unassigned = old.optString("notes")
@@ -395,7 +395,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     /** Its draft was deleted when this page held [before]. What was written since then was not part of that, so it stays and is stored anew. */
     fun lost(live: Live, before: String?) {
         if (kept() == before) return empty(live)
-        paper = live.drafts.paper(key)
+        paper = live.drafts.paper(key, reads = ::formDraft)
         live.store(paper) { if (changed) kept() else "" }
     }
 
@@ -404,7 +404,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         title = cross?.title.orEmpty(); body.text = ""; link = ""; unassigned = ""; missing = 0; untouched = null; flair = null; savedFlair = null
         options.clear(); options.addAll(listOf("", ""))
         kind = Kind.TEXT; adult = false; spoiler = false; affiliate = false; replies = true; days = 3
-        paper = live.drafts.paper(key)
+        paper = live.drafts.paper(key, reads = ::formDraft)
         clear(live)
         say("")
     }
