@@ -199,7 +199,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         val address = still.full.ifEmpty { still.url }
         SheetRow("Save to phone", Icons.Download) {
             app.hide()
-            app.scope.launch { app.tell(if (app.images.bytes(address)?.let { toPhotos(app, it) } == true) "Saved to your photos" else "Couldn’t save the picture") }
+            app.live?.let { live -> app.exports.start(live, "photo") { work -> app.images.bytes(address)?.let { app.exports.picture(work, it) } } }
         }
         SheetRow("Share picture", Icons.Share) { app.hide(); app.share(address) }
         SheetRow("Copy picture link", Icons.Link) { app.hide(); app.copy(address, "Link") }
@@ -376,7 +376,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         if (file != null) SheetRow("Save to phone", Icons.Download) {
             app.hide()
             app.tell("Saving the video…")
-            app.scope.launch { app.tell(if (toVideos(app, file)) "Saved to your videos" else "Couldn’t save the video") }
+            app.live?.let { live -> app.exports.start(live, "video") { app.exports.video(it, file) } }
         }
     }
 

@@ -55,7 +55,7 @@ class Live(private val app: App, val session: Session, val scope: CoroutineScope
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { false }
     }
-    val account: Account = Account(session, scope, { app.closeWebsite() }, { app.playback.silence(); app.recording?.invoke() }) { app.forget() }
+    val account: Account = Account(session, scope, { app.closeWebsite() }, { app.playback.silence(); app.exports.stop(); app.recording?.invoke() }) { app.forget() }
     val reader = Reader(session, account)
     val journal = Journal(session)
     val actions = Actions(session, account, journal, scope) { app.tell(it) }
@@ -116,6 +116,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     var returns by mutableIntStateOf(0)
     /** Lets go of a post that is recorded as a picture. The page being covered does that at once, also while nothing is drawn. */
     var recording: (() -> Unit)? = null
+    val exports = Exports(this)
     /** Pictures uncovered in the current session. */
     val bare = mutableStateMapOf<String, Unit>()
     /** The session ended. Only a new Activity can open another. */
@@ -400,6 +401,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     /** Another person, or nobody, is signed in. Nothing of the last one stays. */
     fun forget() {
+        exports.stop()
         recording?.invoke()
         rest?.cancel()
         live?.fed = false

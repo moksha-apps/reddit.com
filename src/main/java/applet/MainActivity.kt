@@ -158,6 +158,7 @@ class MainActivity : ComponentActivity() {
         val appearance = app.appearance
         app.front = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         watchNetwork(appearance)
+        scope.launch { delay(3_000); app.exports.sweep() }
         app.incoming = incomingLink(intent)
         app.alert = intent.getStringExtra(Alerts.OPEN)
         intent.removeExtra(Alerts.OPEN)
@@ -278,6 +279,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val app = app ?: return
         app.front = true
+        scope.launch { app.exports.sweep() }
         val account = app.live?.account ?: return
         if (account.phase != Phase.READY || account.visiting) return
         app.live?.marks?.check()

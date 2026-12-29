@@ -72,7 +72,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** Reddit's page says that someone is signed in. */
     private var here = false
     private var slow: Job? = null
-    private var generation = 0L
+    @Volatile private var generation = 0L
     val guestReadable get() = phase == Phase.GUEST && !here && !visiting && !covered && self == null
     val guestGeneration get() = generation
     /** The reader was on Reddit itself, and may have changed the account there. The page would still show the last one. */
@@ -267,7 +267,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     val owner get() = ownerScope.takeIf { phase == Phase.READY && !covered && current.value != 0L }
 
     /** Who is reading and under which proof. It equals an earlier one only while neither changed. Null while nobody may see the page. */
-    val stand: Any? get() = if (guestReadable) phase else owner?.let { it to current.value }
+    val stand: Any? get() = if (guestReadable) phase to generation else owner?.let { it to current.value }
 
     /** Asks the page once more whether it is still [person]. */
     suspend fun still(person: String): Boolean = try {

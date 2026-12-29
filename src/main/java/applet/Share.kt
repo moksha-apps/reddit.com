@@ -1,9 +1,7 @@
 package applet
 
-import android.content.ContentValues
 import android.graphics.Bitmap
 import android.os.Build
-import android.provider.MediaStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -18,7 +16,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The ways a post can leave the applet. */
@@ -76,64 +73,13 @@ private fun Recorded(app: App, live: Live, post: Post) {
     }
     val sheet = remember { app.sheet }
     Pill("Save to your photos", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), wide = true, enabled = !busy) {
-        // The picture is for whoever pressed this, under the proof of that moment, and nobody else gets it.
-        val stand = live.account.stand
-        fun same() = stand != null && app.live === live && live.account.stand == stand
         busy = true
-        app.scope.launch {
-            val done = same() && runCatching {
-                val map = layer.toImageBitmap().asAndroidBitmap()
-                val bytes = withContext(Dispatchers.Default) {
-                    ByteArrayOutputStream().also { out -> map.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, out) }.toByteArray()
-                }
-                toPhotos(app, bytes, ::same)
-            }.getOrDefault(false)
-            busy = false
-            if (app.live !== live) return@launch
-            if (done && app.sheet === sheet) app.hide()
-            app.tell(if (done) "Saved to your photos" else if (same()) "The picture couldn’t be saved" else "Your account had to be checked again, so the picture was not saved. Try again.")
+        app.exports.start(live, "photo", { kept -> busy = false; if (kept && app.sheet === sheet) app.hide() }) { work ->
+            val map = layer.toImageBitmap().asAndroidBitmap()
+            val bytes = withContext(Dispatchers.Default) {
+                ByteArrayOutputStream().also { out -> map.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, out) }.toByteArray()
+            }
+            app.exports.picture(work, bytes)
         }
     }
-}
-
-/**
- * Puts a picture in the phone’s photos. Older phones would need a permission for this, so there it does nothing. No other
- * app sees the picture before all of it is there and it is still [wanted]. Otherwise nothing of it stays.
- */
-suspend fun toPhotos(app: App, bytes: ByteArray, wanted: () -> Boolean = { true }): Boolean = Build.VERSION.SDK_INT >= 29 && bytes.size > 4 && withContext(Dispatchers.IO) {
-    if (!wanted()) return@withContext false
-    runCatching {
-        val type = when (bytes[0]) { 0x89.toByte() -> "image/png"; 'G'.code.toByte() -> "image/gif"; 'R'.code.toByte() -> "image/webp"; else -> "image/jpeg" }
-        val store = app.context.contentResolver
-        val place = store.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "reddit-${System.currentTimeMillis()}")
-            put(MediaStore.Images.Media.MIME_TYPE, type)
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Reddit")
-            put(MediaStore.Images.Media.IS_PENDING, 1)
-        })!!
-        runCatching {
-            store.openOutputStream(place)!!.use { it.write(bytes) }
-            check(wanted())
-            check(store.update(place, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) == 1)
-        }.onFailure { store.delete(place, null, null) }.getOrThrow()
-    }.isSuccess
-}
-
-/** Puts a video file into the phone's videos. Nothing is left behind when it stops half way. */
-suspend fun toVideos(app: App, url: String): Boolean = Build.VERSION.SDK_INT >= 29 && withContext(Dispatchers.IO) {
-    val store = app.context.contentResolver
-    val place = runCatching {
-        store.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, "reddit-${System.currentTimeMillis()}")
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Reddit")
-            put(MediaStore.Video.Media.IS_PENDING, 1)
-        })
-    }.getOrNull() ?: return@withContext false
-    var done = false
-    try {
-        done = store.openOutputStream(place)?.use { app.images.copy(url, it) } == true
-        if (done) store.update(place, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-    } catch (_: java.io.IOException) { done = false } finally { if (!done) store.delete(place, null, null) }
-    done
 }
