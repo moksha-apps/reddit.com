@@ -33,38 +33,22 @@ fun Choices(app: App) {
     val profiles = app.profiles
     for (id in profiles.order) {
         val active = id == profiles.current
-        if (!active && profiles.unfinished(id)) ListRow(null, lead = { Portrait(profiles, id) }) {
-            Names(profiles, id)
-            FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
-                Pill("Continue") { profiles.join(app, id) }
-                Pill("Remove", quiet = true) { removal(app, id) }
-            }
-        }
-        else ListRow({ if (active) app.hide() else profiles.select(app, id) }, Modifier.semantics { selected = active }, if (active) "Keep using this account" else "Switch to this account",
+        ListRow({ if (active) app.hide() else profiles.select(app, id) }, Modifier.semantics { selected = active }, if (active) "Keep using this account" else "Switch to this account",
             lead = { Portrait(profiles, id) }, trail = if (active) ({ Icon(Icons.Check, colors.danger, Modifier.padding(end = 8.dp), 20.dp) }) else null) { Names(profiles, id) }
     }
     AddRow(app)
     Leftovers(app)
 }
 
-/** What was taken off the list and still has data here. None of it can be opened. */
+/** What belongs to no account on the list. None of it can be opened. */
 @Composable
 private fun Leftovers(app: App) {
-    val profiles = app.profiles
-    for (id in profiles.unclear) Leftover(profiles.label(id), "An earlier version took this off your list. You may have removed it, or only cancelled a sign-in.") {
-        Pill("Keep") { profiles.bring(id) }
-        Pill("Remove", quiet = true) { removal(app, id) }
+    val count = app.profiles.unmatched
+    if (count > 0) ListRow(null, lead = { Icon(Icons.Warn, colors.quiet, size = 24.dp) }) {
+        Label("Saved data we can’t match to an account", size = 15, weight = FontWeight.Medium, lines = 2)
+        Label((if (count == 1) "It" else "There are $count sets. They") + " may be from a removed account or a sign-in that didn’t finish. " +
+            "Nothing here opens or deletes that data. To use an account that is missing here, add it again.", Modifier.padding(top = 2.dp), 13, colors.quiet, height = 19f)
     }
-    for (id in profiles.leaving) Leftover(profiles.label(id), "You removed this, but some of its data is still on this phone.") {
-        Pill("Finish removing", quiet = true) { removal(app, id) }
-    }
-}
-
-@Composable
-private fun Leftover(name: String, detail: String, acts: @Composable () -> Unit) = ListRow(null, lead = { Icon(Icons.Warn, colors.quiet, size = 24.dp) }) {
-    Label(name, size = 15, weight = FontWeight.Medium, lines = 1)
-    Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, height = 19f)
-    FlowRow(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) { acts() }
 }
 
 /** Starts another account, or goes on with the one that was started. That one can be cancelled for as long as it is not finished. */
@@ -143,21 +127,26 @@ fun AccountOptions(app: App, id: String) {
     val live = app.live
     val active = id == profiles.current
     SheetTitle(profiles.name(id))
-    if (profiles.unfinished(id)) SheetRow("Continue signing in", Icons.Person) { profiles.join(app, id) }
+    if (profiles.unfinished(id)) SheetRow("Continue signing in", Icons.Person) { app.signIn() }
     else if (active) SheetRow("Notifications", Icons.Bell, value = if (live?.data?.read("alerts") == "true") "On" else "Off") { app.open(notificationSettings()) }
     else SheetRow("Switch to this account", Icons.Swap) { profiles.select(app, id) }
     if (!profiles.unfinished(id) && (!active || live?.account?.phase != Phase.READY)) SheetRow("Sign in again", Icons.Reload) { if (active) app.signIn() else profiles.join(app, id) }
-    if (id != "default") SheetRow("Remove from this phone", Icons.Leave, colors.danger) { removal(app, id) }
+    if (active && id != "default" && live?.account?.owner != null) SheetRow("Remove from this phone", Icons.Leave, colors.danger) { removal(app) }
     else if (active && live?.account?.phase == Phase.READY) SheetRow("Sign out", Icons.Leave, colors.danger) { app.signOut() }
+    else if (id != "default") Label("To remove this account from the phone, open it first" + (if (active) " by signing in." else "."), Modifier.padding(16.dp), 13, colors.quiet)
     else if (!active) Label("The first account stays on this phone. Switch to it to sign it out.", Modifier.padding(16.dp), 13, colors.quiet)
 }
 
-/** Asks before an account, or a sign-in that was not finished, leaves this phone. */
-private fun removal(app: App, id: String) {
-    val drafts = app.profiles.drafts(id)
-    app.ask("Remove ${app.profiles.name(id)}?", "You’ll be signed out here only." + when (drafts) {
-        0 -> ""
-        1 -> " 1 draft for this account is deleted from this phone."
-        else -> " $drafts drafts for this account are deleted from this phone."
-    }, "Remove", danger = true) { app.profiles.remove(app, id) }
+/** Asks before the account in use leaves this phone. Only its proven owner is asked, and sees how many drafts go with it. */
+private fun removal(app: App) {
+    val live = app.live ?: return
+    val owner = live.account.owner ?: return app.tell("Open this account first, then remove it.")
+    val drafts = live.data.drafts().size
+    app.ask("Remove ${app.profiles.name(app.profiles.current)}?", "You’ll be signed out here only. Everything saved here is deleted from this phone" + when (drafts) {
+        0 -> "."
+        1 -> ", with 1 draft."
+        else -> ", with $drafts drafts."
+    }, "Remove", danger = true) {
+        if (live.account.owner == owner) app.profiles.remove(app, owner) else app.tell("Reddit didn’t confirm who is signed in, so nothing was removed.")
+    }
 }

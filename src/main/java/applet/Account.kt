@@ -239,6 +239,14 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         }
     }
 
+    /** Whose account this is, while that is proven. */
+    val owner get() = ownerScope.takeIf { phase == Phase.READY && !covered && current.value != 0L }
+
+    /** Asks the page once more whether it is still [person]. */
+    suspend fun still(person: String): Boolean = try {
+        owner == person && session.verifyAccount(MAIN) && session.accountScope(MAIN) == person && owner == person
+    } catch (_: ClientFailure) { false }
+
     /** Proves the account again and returns whether it is still the same person. */
     suspend fun prove(): Boolean = proving.withLock {
         if (current.value != 0L) return true

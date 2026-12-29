@@ -17,87 +17,94 @@ class Face(val name: String, val icon: String, val karma: Long)
 /** The accounts on this phone, each in a browser profile of its own. Until somebody is verified they only have numbers. */
 class Profiles(private val context: Context) {
     private val prefs = context.getSharedPreferences("profiles", Context.MODE_PRIVATE)
-    private val handles = Regex("[0-9a-f]{32}")
-    private fun stored(key: String) = (prefs.all[key] as? Set<*>).orEmpty().filterIsInstance<String>().filter(handles::matches).toSet()
-
-    /** The reader removed these, but some of their data is still here. They are never accounts to open or to choose. */
-    var leaving by mutableStateOf(stored("removals.2"))
-        private set
-    /** The stored list, or null when there is none or it does not read as one. */
-    private val listed = (prefs.all["order"] as? String)?.split(",")
-        ?.takeIf { list -> "default" in list && list.toSet().size == list.size && list.all { it == "default" || handles.matches(it) } }
-    /**
-     * Earlier versions took these off the list. They wrote the same record for an account that was removed and for a
-     * sign-in that was only cancelled, also when that one held an account. So the reader says which it was.
-     */
-    var unclear by mutableStateOf(stored("pending") - leaving - listed.orEmpty().toSet())
-        private set
+    private val shape = Regex("[0-9a-f]{32}")
+    // A stored value of another type than expected counts as missing. It never stops the applet from opening.
+    private fun text(key: String) = prefs.all[key] as? String
+    private fun flag(key: String, missing: Boolean = false) = prefs.all[key] as? Boolean ?: missing
+    private fun number(key: String) = prefs.all[key] as? Int ?: 0
+    private fun ids(value: Any?) = ((value as? Set<*>)?.map { it.toString() } ?: value?.toString()?.split(",")).orEmpty().filter(shape::matches)
 
     private val file = File(context.dataDir, "shared_prefs/profiles.xml")
     /** Android reads a damaged file as an empty one, and the next change would replace it. */
     private val damaged = prefs.all.isEmpty() && runCatching { file.exists() && "<map />" !in file.readText() }.getOrDefault(true)
+    /** The stored list, or null when there is none or it does not read as one. */
+    private val listed = text("order")?.split(",")
+        ?.takeIf { list -> "default" in list && list.toSet().size == list.size && list.all { it == "default" || shape.matches(it) } }
+    private val began = text("attempt")?.let { runCatching { JSONObject(it) }.getOrNull() }
+    /** What was taken off the list, now or by an earlier version. That one kept no word on why. */
+    private val gone = ids(prefs.all["pending"]) + ids(prefs.all["removals.2"])
+    /** Everything else that left a trace here: removed, taken off the list by an earlier version, or named by a list that can't be read. */
+    private val traces = (gone + prefs.all.keys.map { it.substringAfterLast(".") }.filter(shape::matches) +
+        prefs.all.filterKeys { it.startsWith("order") }.values.flatMap(::ids) +
+        file.parentFile?.list().orEmpty().map { it.removePrefix("local.").removeSuffix(".xml") }
+            .filter { shape.matches(it) && context.getSharedPreferences("local.$it", Context.MODE_PRIVATE).all.isNotEmpty() }).distinct()
     /** Only one account was ever used here, so there is nothing to choose between. */
-    private val single = !damaged && prefs.all.keys.none { it in setOf("order", "active", "last", "pending", "removals.2") } && found().isEmpty()
-    val order = mutableStateListOf<String>().apply { addAll(if (single) listOf("default") else (listed ?: (listOf("default") + found())) - leaving) }
+    private val single = !damaged && traces.isEmpty() && !flag("joining") && prefs.all.keys.none { it in setOf("order", "active", "last", "attempt") }
+    /** The accounts that can be opened. Only a list that reads as one names any besides the first, and never one that is [gone] or [doubtful]. */
+    val order = mutableStateListOf<String>().apply { addAll(listed.orEmpty().filterNot { it in gone || doubtful(it) }.ifEmpty { listOf("default") }) }
+    /**
+     * How much saved data belongs to no account on the list. A trace does not tell whether its account was removed, so
+     * it stays as it is and can't be opened, chosen or erased.
+     */
+    var unmatched by mutableIntStateOf(traces.count { it !in order })
+        private set
     /** The account in use. It is empty when the stored choice can't be trusted. Then nothing opens until the reader chooses. */
-    val current = if (single) "default" else (prefs.all["active"] as? String)?.takeIf { listed != null && it in order }.orEmpty()
+    val current = if (single) "default" else text("active")?.takeIf { listed != null && it in order }.orEmpty()
     val choosing get() = current.isEmpty()
-    init { mark() }
 
-    /** Every account that left a trace, for when the list itself can't be read. */
-    private fun found(): List<String> {
-        val named = prefs.all["order"].toString().split(",") + prefs.all.keys.map { it.substringAfter("number.") }
-        val files = file.parentFile?.list().orEmpty().map { it.removePrefix("local.").removeSuffix(".xml") }
-            .filter { handles.matches(it) && context.getSharedPreferences("local.$it", Context.MODE_PRIVATE).all.isNotEmpty() }
-        return (named + files).filter(handles::matches).distinct() - leaving - unclear
+    /** A sign-in that never ended, unless it is the one in use and still under way. Earlier versions made such records of removed accounts too. */
+    private fun doubtful(id: String): Boolean {
+        val active = id == text("active")
+        val slot = began?.optString("slot") == id
+        return id != "default" && !(active && slot) &&
+            (flag("unfinished.$id") || slot && began?.optBoolean("made") == true || active && legacy())
     }
+    /** An earlier version said only that some sign-in was under way in the account in use. */
+    private fun legacy() = flag("joining") && text("face.${text("active")}") == null
     val handle get() = current.takeUnless { it == "default" }
     var switching by mutableStateOf(false)
         private set
 
-    private val faces = mutableStateMapOf<String, Face>().apply {
-        for (id in order) prefs.getString("face.$id", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
-            ?.let { put(id, Face(it.optString("name"), it.optString("icon"), it.optLong("karma", -1))) }
-    }
-    /** Somebody is proven to be here, so the names may be read. */
+    private var own by mutableStateOf(text("face.$current")?.let { runCatching { JSONObject(it) }.getOrNull() }
+        ?.let { Face(it.optString("name"), it.optString("icon"), it.optLong("karma", -1)) })
+    /** Somebody is proven to be here, so their own name may be read. */
     var known by mutableStateOf(false)
-    fun face(id: String) = if (known) faces[id] else null
+    /** Only the account in use is ever shown by name. Whoever that is may not be the owner of the others. */
+    fun face(id: String) = own.takeIf { known && id == current }
 
     fun keep(face: Face?) {
-        if (face == null) faces.remove(current) else faces[current] = face
+        own = face
         prefs.edit().putString("face.$current", face?.let { JSONObject().put("name", it.name).put("icon", it.icon).put("karma", it.karma).toString() }).apply()
     }
 
     /** Reddit ended the sign-in of the account in use. */
     var lapsed by mutableStateOf(false)
         private set
-    fun lapse() { if (faces.containsKey(current)) { lapsed = true; keep(null) } }
+    fun lapse() { if (own != null) { lapsed = true; keep(null) } }
 
     /** A link from another app asks which account opens it. */
-    var asks by mutableStateOf(prefs.getBoolean("asks", true))
+    var asks by mutableStateOf(flag("asks", true))
         private set
     fun ask(on: Boolean) { asks = on; prefs.edit().putBoolean("asks", on).apply() }
 
     fun name(id: String) = face(id)?.let { "u/" + it.name } ?: label(id)
-    fun drafts(id: String) = context.getSharedPreferences("local.$id", Context.MODE_PRIVATE).all.keys.count { ".draft." in it }
 
     /** The account that was left for this one, said once. It is forgotten when this one turns out to be signed out. */
-    fun left() = prefs.getString("left", null)?.takeIf { it in order }.also { prefs.edit().remove("left").apply() }
-    /** A slot where nobody has been proven since it was made or brought back. Only the reader removes it. */
-    fun unfinished(id: String) = prefs.getBoolean("unfinished.$id", false)
+    fun left() = text("left")?.takeIf { it in order }.also { prefs.edit().remove("left").apply() }
+    /** The sign-in under way here has not proven anybody yet. */
+    fun unfinished(id: String) = id == current && attempt?.made == true
     /** The slots with an account that can be used. */
     val ready get() = order.filterNot(::unfinished)
 
     /**
      * A sign-in in the slot in use that has not ended. It was started from the account [from], and [made] its own slot
-     * or uses one that was started before. Reddit's page was [shown] for it once. It is kept until somebody is proven
+     * or uses that of an account on the list. Reddit's page was [shown] for it once. It is kept until somebody is proven
      * here or it is cancelled, so closing the applet does not lose the way back. Cancelling never erases the slot.
      */
     class Attempt(val slot: String, val from: String, val made: Boolean, val shown: Boolean) {
         val text get() = JSONObject().put("slot", slot).put("from", from).put("made", made).put("shown", shown).toString()
     }
-    var attempt by mutableStateOf(prefs.getString("attempt", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
-        ?.let { Attempt(it.optString("slot"), it.optString("from").takeIf { from -> from in order }.orEmpty(), it.optBoolean("made"), it.optBoolean("shown")) }
+    var attempt by mutableStateOf(began?.let { Attempt(it.optString("slot"), it.optString("from").takeIf { from -> from in order }.orEmpty(), it.optBoolean("made"), it.optBoolean("shown")) }
         ?.takeIf { !choosing && it.slot == current })
         private set
     /** Stored before any page of Reddit's is shown for an attempt, so it opens by itself only once. False when it could not be stored. */
@@ -112,12 +119,12 @@ class Profiles(private val context: Context) {
     fun joined(): String? {
         val from = attempt?.from?.takeIf { it in order }
         attempt = null
-        prefs.edit().remove("attempt").remove("unfinished.$current").apply()
+        prefs.edit().remove("attempt").remove("unfinished.$current").remove("joining").apply()
         return from
     }
 
     fun label(id: String): String {
-        val number = prefs.getInt("number.$id", 0)
+        val number = number("number.$id")
         return if (id == "default") "Main account" else if (id.isEmpty()) "your accounts" else if (number > 0) "Account $number" else "Unnamed account" + if (id in order) " " + order.indexOf(id) else ""
     }
 
@@ -130,43 +137,22 @@ class Profiles(private val context: Context) {
         prefs.edit().putString("order", order.joinToString(",")).apply()
     }
 
-    /** Earlier versions did not mark the slot of a sign-in that had not ended. */
-    private fun mark() {
-        if (choosing) return
-        val begun = prefs.getString("attempt", null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.takeIf { it.optBoolean("made") }?.optString("slot")
-            ?: current.takeIf { prefs.getBoolean("joining", false) && prefs.getString("face.$it", null) == null }
-        val edit = prefs.edit().remove("joining")
-        if (begun != null && begun != "default" && begun in order) edit.putBoolean("unfinished.$begun", true)
-        edit.apply()
-    }
-
-    /** Puts one of [unclear] back in the list, as a sign-in that was not finished. Only the reader's own tap leads here. */
-    fun bring(id: String) {
-        if (switching || id !in unclear) return
-        unclear -= id
-        order += id
-        val number = prefs.getInt("last", 1) + 1
-        val edit = prefs.edit().putInt("number.$id", number).putInt("last", number).putBoolean("unfinished.$id", true).putStringSet("pending", unclear)
-        // A list that could not be read stays as it is until an account is chosen.
-        if (single || listed != null) edit.putString("order", order.joinToString(","))
-        edit.apply()
-    }
-
     /**
      * Erases what the reader agreed to in this very run of the applet, before a session opens. A stored record alone
-     * erases nothing: after a restart it is only shown, and the reader is asked again. False when some data is left.
+     * erases nothing. The sign-in goes first: when the browser keeps it, the drafts stay too. False when data is left.
      */
     suspend fun clean(): Boolean {
-        val now = agreed.filter { it in leaving && it !in order }
+        val now = agreed.filter { it !in order }
         agreed.clear()
         for (id in now) {
-            val gone = withContext(Dispatchers.IO) {
-                context.getSharedPreferences("local.$id", Context.MODE_PRIVATE).edit().clear().commit() && erased(id) &&
-                    prefs.edit().putStringSet("removals.2", leaving - id).remove("number.$id").commit()
+            val done = erased(id) && withContext(Dispatchers.IO) {
+                context.getSharedPreferences("local.$id", Context.MODE_PRIVATE).edit().clear().commit() &&
+                    prefs.edit().putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() - id).remove("number.$id").remove("unfinished.$id").remove("unconfirmed.$id").commit()
             }
-            if (gone) leaving -= id
+            if (!done) return false
+            unmatched--
         }
-        return now.none { it in leaving }
+        return true
     }
 
     /** The page that used this profile may need a moment to close. */
@@ -183,41 +169,40 @@ class Profiles(private val context: Context) {
         id.takeIf { it in order }
     }
 
-    /** Opens a new slot to sign in, or the slot [id] again. The one in use goes on when its sign-in has not ended. */
+    /** Opens a new slot to sign in, or that of the listed account [id] again. The one in use goes on when its sign-in has not ended. */
     fun join(app: App, id: String? = null) {
         val open = attempt
         if (open != null && (id ?: open.slot.takeIf { open.made }) == current) { app.signIn(); return }
         change(app) { edit, order ->
             val slot = id ?: ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }.also {
                 order += it
-                val number = prefs.getInt("last", 1) + 1
+                val number = maxOf(number("last"), 1) + 1
                 edit.putInt("number.$it", number).putInt("last", number).putBoolean("unfinished.$it", true)
             }
             // Back still leads to the account that was in use before the first of several tries.
-            edit.putString("attempt", Attempt(slot, open?.from?.takeIf { it in order } ?: current, id == null || unfinished(id), false).text)
+            edit.putString("attempt", Attempt(slot, open?.from?.takeIf { it in order } ?: current, id == null, false).text)
             slot.takeIf { it in order }
         }
     }
 
-    /** Leaves a sign-in and goes back to where it started. Its slot stays in the list as unfinished. */
+    /** Leaves a sign-in and goes back to where it started. Its slot leaves the list, and what it holds stays closed. */
     fun abandon(app: App) = change(app) { _, order -> attempt?.let { open -> open.from.takeIf { it in order }.orEmpty() } }
 
     /**
-     * Takes an account off this phone. Nothing else erases one, and only the reader's own answer to that question leads
-     * here. The first account always stays. When the one in use goes, the reader chooses the next.
+     * Takes the account in use off this phone. Nothing else erases one, and only its [owner]'s own answer to that
+     * question leads here. The first account always stays. The reader chooses the next.
      */
-    fun remove(app: App, id: String) = change(app, gone = id) { edit, order ->
-        if (id == "default" || !order.remove(id) && id !in leaving && id !in unclear) return@change null
-        edit.remove("unconfirmed.$id").remove("face.$id").remove("unfinished.$id")
-            .putStringSet("pending", unclear - id).putStringSet("removals.2", leaving + id)
-        if (id == current) attempt?.from?.takeIf { it in order }.orEmpty() else current
+    fun remove(app: App, owner: String) = change(app, owner = owner) { edit, order ->
+        if (current == "default" || !order.remove(current)) return@change null
+        edit.remove("face.$current").putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() + current)
+        ""
     }
 
     /**
      * Lets pending writes end, stores what [plan] changes and opens the slot it names. With an empty name the reader
-     * chooses next, and with none nothing is stored. [gone] is what the reader agreed to erase.
+     * chooses next, and with none nothing is stored. With an [owner] the account in use is erased, if it is still theirs.
      */
-    private fun change(app: App, link: String? = null, gone: String? = null, plan: (SharedPreferences.Editor, MutableList<String>) -> String?) {
+    private fun change(app: App, link: String? = null, owner: String? = null, plan: (SharedPreferences.Editor, MutableList<String>) -> String?) {
         if (switching) return
         app.hide()
         switching = true
@@ -234,9 +219,16 @@ class Profiles(private val context: Context) {
                         catch (_: ClientFailure) { false }
                     if (flushed != true) prefs.edit().putBoolean("unconfirmed.$current", true).apply()
                 }
+                if (owner != null && live?.account?.still(owner) != true) {
+                    app.tell("Reddit didn’t confirm who is signed in, so nothing was removed.")
+                    return@launch
+                }
                 val open = attempt
                 val next = order.toMutableList()
-                val edit = prefs.edit().remove("left").remove("attempt")
+                val edit = prefs.edit().remove("left").remove("attempt").remove("joining")
+                // What is not opened again now can't be told from a removed account later.
+                if (open?.made == true) edit.putBoolean("unfinished.$current", true)
+                if (legacy()) text("active")?.takeIf { it !in order }?.let { edit.putBoolean("unfinished.$it", true) }
                 val destination = plan(edit, next) ?: return@launch
                 if (open != null && destination == current) edit.putString("attempt", open.text)
                 val saved = withContext(Dispatchers.IO) {
@@ -247,7 +239,7 @@ class Profiles(private val context: Context) {
                     edit.putString("order", next.joinToString(",")).commit()
                 }
                 if (!saved) { app.tell("Couldn’t save the account choice."); return@launch }
-                gone?.let(agreed::add)
+                if (owner != null) agreed.add(current)
                 app.end()
                 live?.session?.close()
                 // A link goes along only with the change it was chosen for.
@@ -259,7 +251,7 @@ class Profiles(private val context: Context) {
 
     fun wasUnconfirmed(): Boolean {
         val key = "unconfirmed.$current"
-        val value = prefs.getBoolean(key, false)
+        val value = flag(key)
         if (value) prefs.edit().remove(key).apply()
         return value
     }

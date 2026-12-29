@@ -139,7 +139,7 @@ class MainActivity : ComponentActivity() {
         }
         scope.launch {
             try {
-                if (!app.profiles.clean()) app.tell("Some data of the removed account is still here. Close the applet fully, then finish it in Accounts.")
+                if (!app.profiles.clean()) app.tell("The browser didn’t clear the removed account. It is off your list, and its sign-in and drafts stay on this phone, closed.")
                 if (app.profiles.choosing) return@launch
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.profiles.handle)
                 session = opened
