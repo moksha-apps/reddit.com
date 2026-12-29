@@ -24,7 +24,11 @@ class Rest(val id: String, val person: String, val scope: String, val step: Step
         DRAFTS("Its sign-in was erased, but its drafts and settings may still be on this phone."),
         RECORD("Its sign-in, drafts and settings were erased. Only a note that it was removed is left."),
     }
-    fun at(step: Step) = Rest(id, person, scope, step)
+    /** Whether [step] is on the disk. When it is not, the applet starts again at the step before it, which does no harm. */
+    var noted = true
+        private set
+    fun at(step: Step, noted: Boolean = true) = Rest(id, person, scope, step).also { it.noted = noted }
+    val left get() = step.left + if (noted) "" else " This phone couldn’t store that, so it may ask again after a restart."
     val text get() = JSONObject().put("person", person).put("scope", scope).put("step", step.name).toString()
 }
 
@@ -153,10 +157,33 @@ class Profiles(private val context: Context) {
      * signed out. Only this slot opens that, so it would be lost to them. An emptied list is nothing anybody saved.
      */
     fun holds(scope: String): String? {
-        val others = local().all.filter { (key, value) -> !key.startsWith("$scope.") && value != "[]" }.keys
+        val others = others(local(), scope)
         return if (others.any { !it.startsWith("guest.") }) "Another account was signed in here before, and what it saved is kept with this one. Removing this account would lock that away, so it can’t be removed. To reach it, sign out here and sign in with that account."
         else if (others.isNotEmpty()) "Something was saved here while nobody was signed in. Removing this account would lock that away, so it can’t be removed. You can still sign out."
         else null
+    }
+
+    /** What a slot holds that was not saved for [scope]. Only a list this applet keeps counts as empty when it says so: a draft can say the same. */
+    private fun others(local: SharedPreferences, scope: String) = local.all.filter { (key, value) ->
+        !key.startsWith("$scope.") && !(value == "[]" && key.substringAfter('.').let { it in LISTS || it.startsWith("recents.") })
+    }.keys
+
+    /** The number of drafts [rest] would delete, or null when its file can't be read. */
+    fun remains(rest: Rest): Int? {
+        val name = "local.${rest.id}"
+        val kept = context.getSharedPreferences(name, Context.MODE_PRIVATE).all
+        val stored = File(context.dataDir, "shared_prefs/$name.xml")
+        if (kept.isEmpty() && !runCatching { !stored.exists() || "<map />" in stored.readText() }.getOrDefault(false)) return null
+        return kept.keys.count { it.startsWith("${rest.scope}.draft.") }
+    }
+
+    /** Why [rest] can't be finished, or null. Its sign-in stays while it is the last thing that leads to what somebody else saved there. */
+    fun blocks(rest: Rest): String? = when {
+        rest.id in order -> "That account is on your list again, so nothing was removed."
+        remains(rest) == null -> "What is saved for that account can’t be read, so nothing was removed."
+        rest.step == Rest.Step.BROWSER && others(context.getSharedPreferences("local.${rest.id}", Context.MODE_PRIVATE), rest.scope).isNotEmpty() ->
+            "Something else was saved with that account, by another account or while nobody was signed in. Nothing was removed, so that isn’t lost."
+        else -> null
     }
 
     fun local() = context.getSharedPreferences("local.$current", Context.MODE_PRIVATE)
@@ -189,11 +216,12 @@ class Profiles(private val context: Context) {
         val id = rest.id
         val local = context.getSharedPreferences("local.$id", Context.MODE_PRIVATE)
         fun reached(step: Rest.Step) = prefs.edit().putString("removal.$id", rest.at(step).text).commit()
+        if (withContext(Dispatchers.IO) { blocks(rest) } != null) return rest
         if (rest.step == Rest.Step.BROWSER && !erased(id)) return rest
         return withContext(Dispatchers.IO) {
-            if (rest.step == Rest.Step.BROWSER && !reached(Rest.Step.DRAFTS)) return@withContext rest.at(Rest.Step.DRAFTS)
+            if (rest.step == Rest.Step.BROWSER && !reached(Rest.Step.DRAFTS)) return@withContext rest.at(Rest.Step.DRAFTS, noted = false)
             if (!local.edit().apply { local.all.keys.filter { it.startsWith("${rest.scope}.") }.forEach(::remove) }.commit()) return@withContext rest.at(Rest.Step.DRAFTS)
-            if (!reached(Rest.Step.RECORD)) return@withContext rest.at(Rest.Step.RECORD)
+            if (!reached(Rest.Step.RECORD)) return@withContext rest.at(Rest.Step.RECORD, noted = false)
             // What somebody else saved here stays, so this slot goes on being closed.
             val empty = local.all.isEmpty()
             val done = prefs.edit().apply { if (empty) putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() - id) }
@@ -256,7 +284,8 @@ class Profiles(private val context: Context) {
 
     /** Goes on erasing [rest], which its own person agreed to again. The account in use, that of [owner], stays as it is. */
     fun finish(app: App, owner: String, rest: Rest) = change(app, owner = owner, erase = rest) { _, _ ->
-        current.takeIf { rest.id !in order && app.live?.let { live -> owns(live, rest) } == true }
+        blocks(rest)?.let { app.tell(it); return@change null }
+        current.takeIf { app.live?.let { live -> owns(live, rest) } == true }
     }
 
     /**
@@ -323,5 +352,7 @@ class Profiles(private val context: Context) {
     private companion object {
         /** What the reader agreed to erase since this process started, by slot. The stored records say only what is left. */
         val agreed = mutableMapOf<String, Rest>()
+        /** The keys that [LocalData.save] stores lists under, besides the searches inside one community. */
+        val LISTS = setOf("opened", "recents", "hiddenWords", "interests", "rulesread", HIDDEN)
     }
 }

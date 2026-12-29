@@ -48,7 +48,7 @@ private fun Leftovers(app: App) {
         val mine = live != null && app.profiles.owns(live, rest)
         ListRow(if (mine) ({ finish(app, rest) }) else null, label = if (mine) "Finish removing this account" else null, lead = { Icon(Icons.Warn, colors.quiet, size = 24.dp) }) {
             Label("Removing an account didn’t finish", size = 15, weight = FontWeight.Medium, lines = 2)
-            Label(rest.step.left + if (mine) " It was yours. Tap to finish removing it."
+            Label(rest.left + if (mine) " It was yours. Tap to finish removing it."
                 else " It stays there and can’t be opened. Only the person it belonged to can finish this, after adding their account here again.", Modifier.padding(top = 2.dp), 13, colors.quiet, height = 19f)
         }
     }
@@ -152,7 +152,10 @@ fun AccountOptions(app: App, id: String) {
 /** Asks the person whose removed account it is before the rest of it goes. The account in use stays signed in. */
 private fun finish(app: App, rest: Rest) {
     val owner = app.live?.takeIf { app.profiles.owns(it, rest) }?.account?.owner ?: return
-    app.ask("Finish removing it?", rest.step.left + " This deletes what is left of the account you removed. The one you use now stays signed in.", "Remove", danger = true) {
+    app.profiles.blocks(rest)?.let { return app.tell(it) }
+    val drafts = app.profiles.remains(rest) ?: 0
+    app.ask("Finish removing it?", rest.left + " This deletes what is left of the account you removed" + when (drafts) { 0 -> "."; 1 -> ", with 1 draft."; else -> ", with $drafts drafts." } +
+        " The one you use now stays signed in.", "Remove", danger = true) {
         if (app.live?.account?.owner == owner) app.profiles.finish(app, owner, rest) else app.tell("Reddit didn’t confirm who is signed in, so nothing was removed.")
     }
 }

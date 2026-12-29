@@ -139,7 +139,7 @@ class MainActivity : ComponentActivity() {
         }
         scope.launch {
             try {
-                app.profiles.clean()?.let { app.tell("The account is off your list, but removing it didn’t finish. ${it.step.left}") }
+                app.profiles.clean()?.let { app.tell("The account is off your list, but removing it didn’t finish. ${it.left}") }
                 if (app.profiles.choosing) return@launch
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.profiles.handle)
                 session = opened
