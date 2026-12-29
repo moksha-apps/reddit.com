@@ -143,14 +143,13 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         if (profiles.wasUnsent()) tell("Your last vote here was not sent, because you changed the account.")
         if (profiles.wasUnconfirmed()) tell("The previous sign-in may need to be renewed.")
         scope.launch {
-            snapshotFlow { Triple(live.account.phase, live.account.ownerScope, live.account.signedOut) }.collect { (phase, _, out) ->
+            snapshotFlow { listOf(live.account.phase, live.account.ownerScope, live.account.signedOut, live.account.open) }.collect { (phase, _, out, open) ->
                 if (this@App.live !== live) return@collect
                 bars.show()
-                if (phase == Phase.SIGN_IN) {
-                    // Only a page that offers to sign in says so. One that is still being drawn says nothing.
-                    if (out) { profiles.lapse(); profiles.left() }
-                    if (profiles.attempt?.shown == false) signIn()
-                }
+                // Only a page that offers to sign in says so. One that is still being drawn says nothing.
+                if (phase == Phase.SIGN_IN && out == true) { profiles.lapse(); profiles.left() }
+                // A sign-in that was asked for goes to Reddit's page as soon as there is one.
+                if ((phase == Phase.SIGN_IN || open == true && phase != Phase.READY && phase != Phase.GUEST) && profiles.attempt?.shown == false) signIn()
                 if (phase == Phase.READY) {
                     (profiles.joined() ?: profiles.left())?.let { from ->
                         tell("Now using u/" + live.account.self?.name.orEmpty(), "Undo") { profiles.select(this@App, from) }
@@ -276,14 +275,15 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         visitSite(if (reading) MAIN else ACTION, path, title, reading)
     }
 
-    fun signIn() = visitSite(MAIN, "/login/", when (profiles.attempt?.made) { true -> "Add an account"; false -> "Sign in again"; null -> "Sign in to Reddit" })
+    fun signIn() = visitSite(MAIN, "/login/", when (profiles.attempt?.made) { true -> "Add an account"; false -> "Sign in again"; null -> "Sign in to Reddit" },
+        detail = if (profiles.attempt?.made == true) "This opens a separate session. Your other accounts stay signed in." else "")
 
     fun signOut() {
         val name = live?.account?.self?.name ?: return
         ask("Sign out of u/$name?", "Reddit opens. Tap your picture there, then Log Out." + if (profiles.ready.size > 1) " Your other accounts stay signed in." else "", "Open Reddit", danger = true) { reveal("/", "Sign out") }
     }
 
-    private fun visitSite(page: String, path: String, title: String, current: Boolean = false) {
+    private fun visitSite(page: String, path: String, title: String, current: Boolean = false, detail: String = "") {
         val live = live ?: return
         if (opening || away) return
         sheet = null
@@ -301,7 +301,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
                         if (!live.actionPage.await()) return@withTimeoutOrNull false
                     }
                     (current || firstHome || live.session.loadPath(page, route)) && live.session.showWebsite(page,
-                        WebsiteSheet(title, color = palette.page.argb(), accent = palette.accent.argb()))
+                        WebsiteSheet(title, detail, color = palette.page.argb(), accent = palette.accent.argb()))
                 }
                 if (shown != true) visitFailed()
             } catch (_: ClientFailure) { visitFailed() }

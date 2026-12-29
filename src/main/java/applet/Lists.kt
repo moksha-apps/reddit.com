@@ -323,7 +323,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                         listing.failed -> Recovery(app, live, listing, whole) { listing.retry() }
                         listing.closed != null && listing.rows.isEmpty() -> Blank("Reddit won’t show this", listing.closed.orEmpty().takeIf { it != "closed" }.orEmpty(), whole, Art.STRATA)
                         slow -> Recovery(app, live, listing, whole, waiting = true) { pull.run() }
-                        !listing.loaded -> if (bones) Bones(posts = listing.posts) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
+                        !listing.loaded -> if (bones) Bones(posts = listing.posts && !app.profiles.moved) else Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Ring() }
                         shown.isEmpty() && listing.rows.isNotEmpty() -> Blank(none.title, none.detail, whole, none.art,
                             action = if (listing.next.isNotEmpty()) "Look further back" else "") { listing.more() }
                         listing.next.isNotEmpty() && filtered.size < listing.rows.size && !listing.loading -> Pill("Load more", quiet = true) { listing.more() }

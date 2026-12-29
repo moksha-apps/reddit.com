@@ -62,6 +62,9 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
      */
     var signedOut by mutableStateOf(false)
         private set
+    /** Reddit's page is there and names nobody. It is still being drawn, so whether somebody is signed in is not known yet. */
+    var open by mutableStateOf(false)
+        private set
     /** Reddit's page says that someone is signed in. */
     private var here = false
     private var slow: Job? = null
@@ -91,6 +94,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                             if (document != mark && phase == Phase.GUEST) generation++
                             document = mark
                             signedOut = status == "signin" && !visiting
+                            open = status == "public"
                             onPopular = page.optBoolean("popular")
                             popularNotice = page.optString("notice")
                             if (status == "pending") return@collectLatest
@@ -102,7 +106,6 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                                     else {
                                         here = false
                                         reader.value = ReaderState.CONNECTED
-                                        if (phase != Phase.GUEST) phase = Phase.SIGN_IN
                                     }
                                 }
                                 "ready" -> {
@@ -170,6 +173,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         reader.value = ReaderState.WAITING
         here = false
         signedOut = false
+        open = false
         limit()
         val attempt = generation
         scope.launch {

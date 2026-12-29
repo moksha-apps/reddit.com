@@ -25,22 +25,22 @@ fun Shell(app: App, reconnect: () -> Unit) {
         val reading = live != null && live.account.phase in setOf(Phase.READY, Phase.GUEST)
         val modal = live?.account?.covered != true && (app.sheet != null || app.question != null)
         if (live != null && reading) Pages(app, live)
-        else Box(Modifier.fillMaxSize().leaves { modal }) {
+        else if (!app.connecting) Box(Modifier.fillMaxSize().leaves { modal }) {
             Welcome(app, live, reconnect)
         }
-        if ((!reading || live.account.covered) && !modal) {
+        // It fades away from the feed that has taken its place below.
+        androidx.compose.animation.AnimatedVisibility(app.connecting, enter = androidx.compose.animation.EnterTransition.None, exit = androidx.compose.animation.fadeOut(Motion.fade())) { Connecting(app, reconnect) }
+        if ((if (reading) live.account.covered else !app.connecting) && !modal) {
             Tap(Icons.Settings, "Moksha Settings", Modifier.align(Alignment.TopEnd).statusBarsPadding()
                 .padding(4.dp).background(colors.card, androidx.compose.foundation.shape.CircleShape)) {
                 computer.nirvana.moksha.runtime.MokshaSettings.show(app.context)
             }
         }
-        if (!reading && live?.account?.covered != true) {
+        if (!reading && live?.account?.covered != true && !app.profiles.switching) {
             SheetHost(app)
             AskHost(app)
         }
         if (!app.ended && live?.account?.covered != true) ToastHost(app)
-        if (app.profiles.switching) Box(Modifier.fillMaxSize().background(colors.ground)
-            .pointerInput(Unit) { detectTapGestures { } }, Alignment.TopCenter) { Column(Modifier.statusBarsPadding().padding(top = BarHeight + TabsHeight).semantics(mergeDescendants = true) { contentDescription = "Switching accounts" }) { Bones(count = 6, posts = false) } }
     }
 }
 
@@ -121,7 +121,7 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
     val account = live?.account
     val stuck = account?.phase == Phase.STUCK
     val choosing = app.profiles.choosing
-    val waiting = account == null || account.phase == Phase.STARTING
+    val waiting = account == null || account.phase == Phase.STARTING && !account.open
     val hidden = account?.covered == true || account?.self != null
     val attempt = app.profiles.attempt
     val connection = account?.connection?.collectAsState()?.value

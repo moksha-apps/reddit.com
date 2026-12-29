@@ -91,6 +91,12 @@ class Profiles(private val context: Context) {
 
     private var own by mutableStateOf(text("face.$current")?.let { runCatching { JSONObject(it) }.getOrNull() }
         ?.let { Face(it.optString("name"), it.optString("icon"), it.optLong("karma", -1)) })
+    /** Somebody was signed in here the last time. Who that is stays unsaid until it is proven again. */
+    val met get() = own != null
+    /** This account was chosen in place of another one just now, and its first feed has not come yet. */
+    var moved by mutableStateOf(text("left") != null)
+        private set
+    fun arrived() { moved = false }
     /** Somebody is proven to be here, so their own name may be read. */
     var known by mutableStateOf(false)
     /** Only the account in use is ever shown by name. Whoever that is may not be the owner of the others. */

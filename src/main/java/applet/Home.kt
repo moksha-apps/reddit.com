@@ -96,6 +96,7 @@ class HomeScreen : Screen {
                 val one = choices[at]
                 val (listing, state) = held(live, one)
                 val viewKey = "home.${one.name}"
+                LaunchedEffect(listing.loaded, listing.failed) { if (listing.loaded || listing.failed) app.profiles.arrived() }
                 if (one == Feed.LATEST) LaunchedEffect(listing.came) {
                     if (listing.came == 0L) return@LaunchedEffect
                     met = live.data.read("latest")?.toLongOrNull() ?: 0L

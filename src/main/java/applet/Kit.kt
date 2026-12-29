@@ -255,17 +255,14 @@ fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = tru
                 Spacer(Modifier.padding(end = 11.dp).size(37.dp).background(fill, CircleShape))
                 Column(Modifier.weight(1f)) { bar(.55f, 11.dp, 0.dp); bar(.97f, 9.dp, 9.dp); bar(.68f, 9.dp, 9.dp) }
             }
-        } else repeat(count) { index ->
-            Column(Modifier.fillMaxWidth().background(colors.card)) { Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.padding(end = 10.dp).size(30.dp).background(fill, colors.box))
-                    bar(.4f, 12.dp, 0.dp)
+        } else repeat(count) {
+            Column(Modifier.fillMaxWidth().background(colors.card)) {
+                if (pictures) Spacer(Modifier.fillMaxWidth().height(212.dp).background(fill))
+                Row(Modifier.fillMaxWidth().padding(16.dp, 13.dp)) {
+                    Spacer(Modifier.padding(end = 11.dp).size(37.dp).background(fill, CircleShape))
+                    Column(Modifier.weight(1f)) { bar(.86f, 11.dp, 0.dp); bar(.54f, 9.dp, 10.dp) }
                 }
-                bar(.95f, 16.dp, 14.dp)
-                bar(.6f, 16.dp, 8.dp)
-                if (pictures && index % 2 == 0) Spacer(Modifier.padding(top = 12.dp).fillMaxWidth().height(206.dp).background(fill, colors.box))
-                bar(.5f, 42.dp, 14.dp)
-            }; Divider() }
+            }
         }
     }
 }

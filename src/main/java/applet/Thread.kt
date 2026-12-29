@@ -251,7 +251,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                         val post = post
                         if (missing) item { Blank("This post isn’t here", "It may have been deleted, or it is in a community you can’t see.", art = Art.STRATA, action = "Go back") { app.back() } }
                         else if (taken) item { Blank(Bare("This post isn’t shown anymore", post?.removed.orEmpty().trim().trimEnd('.').ifEmpty { "Reddit no longer shows what was here" } + ". The comments may still open.", Art.STRATA, other = "See comments", also = { anyway = true })) }
-                        else if (post == null && !failed && comment.isEmpty()) item { Bones(count = 1) }
+                        else if (post == null && !failed && comment.isEmpty()) item { Bones(count = 1, pictures = false) }
                         if (search) item("found") {
                             Wide { if (query.isNotBlank()) Eyebrow(counted(talk.shown.size.toLong(), "comment")) else Label("Type a word to find it in the comments that are loaded.", Modifier.padding(16.dp), 15, colors.quiet) }
                         } else if (!taken) {
