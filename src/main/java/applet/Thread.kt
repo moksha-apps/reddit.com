@@ -1,11 +1,13 @@
 package applet
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -62,7 +64,9 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private var asked by mutableStateOf(false)
     private var job: Job? = null
     private val branches = mutableSetOf<Job>()
-    private val state = LazyListState()
+    /** Comments just outside the screen are built between frames, and those just left stay built. */
+    @OptIn(ExperimentalFoundationApi::class)
+    private val state = LazyListState(cacheWindow = LazyLayoutCacheWindow(aheadFraction = .6f, behindFraction = .3f))
     /** What the reader wrote here since the thread was read. */
 
     private val parents by derivedStateOf { rows.filterIsInstance<Remark>().associateBy { it.id } }
@@ -106,6 +110,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                         if (post?.body != null && !again) return@async true
                         val answer = live.reader.read("post", "id" to id)
                         val found = answer.rows.firstOrNull { it.id == id } as? Post
+                        live.rest()
                         Snapshot.withMutableSnapshot {
                             if (found != null) { live.marks.take(listOf(found)); hold(); post = found; sub = found.sub } else if (post == null) { if (answer.good || answer.status == "gate") missing = true else failed = true }
                             asked = true
@@ -114,7 +119,12 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                     }
                     if (sub.isEmpty()) whole.await()
                     if (sub.isEmpty()) return@coroutineScope
-                    val answer = live.reader.read("thread", "at" to if (comment.isEmpty()) Site.thread(sub, id, order?.name.orEmpty()) else Site.branch(sub, id, comment)) { if (!loaded || again) put(live, it) }
+                    var first: Job? = null
+                    val answer = live.reader.read("thread", "at" to if (comment.isEmpty()) Site.thread(sub, id, order?.name.orEmpty()) else Site.branch(sub, id, comment)) { part ->
+                        first = launch { live.rest(); if (!loaded || again) put(live, part) }
+                    }
+                    live.rest()
+                    first?.cancel()
                     if (answer.good) put(live, answer) else if (answer.status == "gate" || answer.code == 404) {
                         if (post == null) missing = true else failed = true
                     } else failed = true
@@ -200,6 +210,8 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         }
         val warned = post?.let { live.marks.of(it.id) }
         LaunchedEffect(post?.id, warned?.nsfw, warned?.spoiler, live.account.covered) {
+            // It reads and stores the whole history, so the page comes in first.
+            live.rest()
             if (!live.account.covered) post?.let { live.data.opened(it, live.marks.of(it.id)) }
         }
         val visible = LocalFront.current && app.front && !app.away && !live.account.covered
@@ -453,7 +465,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                         else { name(Modifier.weight(1f, false)); tags(Modifier.weight(1f, false)) }
                     }
                     // A folded comment keeps its first words, so one that Reddit folds itself is not a mystery.
-                    AnimatedVisibility(shut, enter = Motion.unfold(), exit = Motion.fold()) {
+                    val brief: @Composable () -> Unit = {
                         val first = if (gone) "" else glance(row.body).replace('\n', ' ').let { if (it.length > 90) it.take(90).trimEnd(' ', '.', ',', ';', ':', '…') + "…" else it }
                         val low = row.folded && !row.mod && held.score < -5
                         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open thread", onClick = turn).padding(start = (start + if (row.depth > 0) 31 else 31).dp, end = 16.dp, bottom = 10.dp)) {
@@ -461,7 +473,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                             if (low) Label("Show anyway", Modifier.padding(top = 6.dp), 14, colors.accent, FontWeight.Bold)
                         }
                     }
-                    AnimatedVisibility(!shut, enter = Motion.unfold(), exit = Motion.fold()) {
+                    val whole: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth().padding(start = start.dp)) {
                             val find = if (search) query.trim() else ""
                             when {
@@ -479,6 +491,15 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                                 Votes(held, row.hidden, { app.vote(live, row.id, it, post?.archived == true) }, height = 36.dp, shut = post?.archived == true)
                             }
                         }
+                    }
+                    // Only a comment that was folded or opened here needs something to move. The rest are built without it.
+                    val began = remember { shut }
+                    var moves by remember { mutableStateOf(false) }
+                    if (shut != began) moves = true
+                    if (!moves) { if (shut) brief() else whole() }
+                    else {
+                        AnimatedVisibility(remember { MutableTransitionState(began) }.apply { targetState = shut }, enter = Motion.unfold(), exit = Motion.fold()) { brief() }
+                        AnimatedVisibility(remember { MutableTransitionState(!began) }.apply { targetState = !shut }, enter = Motion.unfold(), exit = Motion.fold()) { whole() }
                     }
                 }
                 // Each line at the side belongs to one comment above, and a tap on it folds that one.

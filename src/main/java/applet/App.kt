@@ -11,6 +11,7 @@ import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 /**
  * One visited page. A new screen is a class with its own file: open it with [App.open].
@@ -47,7 +48,7 @@ class Toast(val text: String, val action: String?, val glyph: Glyph?, val run: (
 
 /** What the applet holds while one session is open. */
 @Stable
-class Live(app: App, val session: Session, val scope: CoroutineScope, mountAction: suspend () -> Unit) {
+class Live(private val app: App, val session: Session, val scope: CoroutineScope, mountAction: suspend () -> Unit) {
     // Mounting starts a second home page. Guest startup needs only the main one.
     val actionPage = scope.async(start = CoroutineStart.LAZY) {
         try { mountAction(); true }
@@ -66,6 +67,8 @@ class Live(app: App, val session: Session, val scope: CoroutineScope, mountActio
     val data = LocalData(app.profiles.local(), account)
     val recents = Recents(this, app.profiles.handle == null)
     val drafts get() = data
+    /** Waits until no page moves. */
+    suspend fun rest() = app.visits.rest()
 }
 
 /** The page that opens at real addresses: for a comment, a new post, and Reddit itself. One use at a time. */
@@ -377,6 +380,12 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
     private var motion: Job? = null
     private var peeking = false
 
+    /** Waits for the frame that builds a new page. A movement that starts together with it would lose its first part to that long frame. */
+    private suspend fun built() { androidx.compose.runtime.withFrameNanos { } }
+
+    /** Waits until no page moves, so what arrives meanwhile is not built in the middle of a movement. It never waits for long. */
+    suspend fun rest() { withTimeoutOrNull(600) { snapshotFlow { leaving == null && cover.value == 1f && entry.value == 1f }.first { it } } }
+
     fun push(screen: Screen) {
         motion?.cancel()
         peeking = false
@@ -384,6 +393,7 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             cover.snapTo(0f)
             stack.add(screen)
+            built()
             cover.animateTo(1f, if (screen.rises) Motion.rise() else Motion.page())
         }
     }
@@ -403,6 +413,7 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
         peeking = false
         leaving = stack.removeAt(stack.lastIndex).also(close)
         motion = scope.launch {
+            built()
             cover.animateTo(0f, if (leaving?.rises == true) Motion.fall() else Motion.pageAway())
             leaving = null
             cover.snapTo(1f)
@@ -442,6 +453,7 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
             cover.snapTo(1f)
             entry.snapTo(0f)
             tab = next
+            built()
             entry.animateTo(1f, Motion.tab())
         }
     }

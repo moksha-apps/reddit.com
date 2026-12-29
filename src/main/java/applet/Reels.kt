@@ -16,8 +16,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 val LocalReels = staticCompositionLocalOf<Reels?> { null }
-/** The page is the one on top, so its videos may play. */
-val LocalFront = staticCompositionLocalOf { true }
+/** The page is the one on top, so its videos may play. Only what asks for it is drawn again when that changes, not the whole page. */
+val LocalFront = compositionLocalOf { true }
 
 /** Which video of a list is in view. One plays at a time: the one that shows most, once the list has rested on it. */
 class Reels {

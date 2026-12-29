@@ -109,6 +109,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                     if (!sameOwner() || live.account.covered) return@launch
                     answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields)
                 }
+                if (from.isEmpty()) live.rest()
                 if (!sameOwner()) return@launch
                 Snapshot.withMutableSnapshot {
                     val notice = if (guestPage != null) guestRefusal(answer.status, answer.code) else null

@@ -81,7 +81,7 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                                 alpha = (visits.cover.value / .6f).coerceAtMost(1f)
                             } else if (under && !pages.last().rises && !pages.last().clear) translationX = -visits.cover.value * size.width * Motion.step / 3
                         }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.leaves { visits.leaving === page }.then(if (under && visits.leaving == null) Modifier.clearAndSetSemantics { } else Modifier).drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f)) drawRect(paper) }
-                            .pointerInput(Unit) { detectTapGestures { } }) { CompositionLocalProvider(LocalFront provides (page === visits.top)) { page.Draw(app, live) } }
+                            .pointerInput(Unit) { detectTapGestures { } }) { CompositionLocalProvider(LocalFront provides (page === visits.top)) { Page(page, app, live) } }
                     }
                 }
             }
@@ -99,6 +99,10 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
         if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.ground).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
     }
 }
+
+/** A page of its own to Compose, so one page coming or going leaves the others alone. */
+@Composable
+private fun Page(page: Screen, app: App, live: Live) { page.Draw(app, live) }
 
 /** What a sheet, a question or an account that is not proven covers. A screen reader cannot reach it until then. */
 @Composable

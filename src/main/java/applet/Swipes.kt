@@ -58,7 +58,9 @@ fun Swipes(app: App, live: Live, id: String, act: (Swipe) -> Unit, content: @Com
     val chosen = if (right) look.swipeRight else look.swipeLeft
     val (rest, lit) = colors.field to when (chosen) { Swipe.UPVOTE -> colors.up; Swipe.DOWNVOTE -> colors.down; else -> colors.strong }
     Box(Modifier.drawBehind { if (shift.value != 0f) drawRect(lerp(rest, lit, near().let { it * it })) }) {
-        Row(Modifier.matchParentSize().graphicsLayer { alpha = (abs(shift.value) / end).coerceIn(0f, 1f) }.padding(horizontal = 22.dp),
+        // Most rows are never swiped, so what is behind one is only made when it moves.
+        val moves by remember { derivedStateOf { shift.value != 0f } }
+        if (moves) Row(Modifier.matchParentSize().graphicsLayer { alpha = (abs(shift.value) / end).coerceIn(0f, 1f) }.padding(horizontal = 22.dp),
             if (right) Arrangement.Start else Arrangement.End, Alignment.CenterVertically) {
             val ink = if (armed) colors.onStrong else colors.text
             Icon(chosen.glyph, ink, Modifier.padding(end = 8.dp), 22.dp)
