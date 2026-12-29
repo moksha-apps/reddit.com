@@ -129,7 +129,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                     include = if (shown != Part.SAVED || kept == Kept.ALL) null else ({ (it is Said) == (kept == Kept.COMMENTS) }),
                     none = Bare(if (kept == Kept.COMMENTS) "No saved comments" else "No saved posts", "None of what loaded so far is one.")) { row ->
                     when {
-                        row is Said -> { SaidCard(app, live, row, by = false); true }
+                        row is Said -> { SaidCard(app, live, row); true }
                         shown == Part.HIDDEN && row is Post -> { HiddenRow(app, live, row); true }
                         else -> false
                     }
@@ -247,7 +247,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     }
 
     private fun gone(app: App, why: String) = when (why) {
-        "suspended" -> Bare("This account is suspended", "Reddit has stopped it from posting.", Art.STRATA)
+        "suspended" -> Bare("This account is suspended", "Reddit has stopped it from posting.", Art.EMBER)
         "missing" -> Bare("Nobody goes by that name", "The account may have been deleted.", Art.DUNES)
         else -> Bare("Reddit won’t show this profile", "Its own page may say why.", Art.PEAK, "Open original page") { app.reveal(address, "u/$name") }
     }

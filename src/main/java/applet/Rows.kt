@@ -67,9 +67,9 @@ fun Line(title: String, detail: String = "", icon: String = "", glyph: Glyph? = 
     if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 3)
 }
 
-/** A comment on its own: where it was said, what it says, and how it was received. [by] names its writer, which a profile already does. */
+/** A comment on its own: where it was said, what it says, and how it was received. */
 @Composable
-fun SaidCard(app: App, live: Live, row: Said, by: Boolean = true) {
+fun SaidCard(app: App, live: Live, row: Said) {
     val held = live.marks.of(row.id)
     if (held.gone) return
     val place = row.sub.let { if (it.isEmpty() || it.startsWith("r/") || it.startsWith("u/")) it else "r/$it" }
@@ -79,7 +79,7 @@ fun SaidCard(app: App, live: Live, row: Said, by: Boolean = true) {
             Label(listOf(place, row.title).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f), 13, colors.quiet, lines = if (largeText) 3 else 1)
         }
         Label(row.text, Modifier.padding(vertical = 4.dp), 15, lines = 3, height = 23f)
-        Label(listOf(if (!by || row.author.isEmpty()) "" else "u/${row.author.removePrefix("u/")}", counted(held.score, "vote"), ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = if (largeText) 3 else 1)
+        Label(listOf(counted(held.score, "vote"), ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = if (largeText) 3 else 1)
     }
 }
 

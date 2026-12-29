@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 private val dawn = listOf(Color(0xfff6ebe0), Color(0xffeba985), Color(0xffd8673f), Color(0xffa0322f), Color(0xff4e1430))
 private val sand = listOf(Color(0xfff7f1e6), Color(0xffecc6a0), Color(0xffd9a443), Color(0xff8a3a22), Color(0xff3b2116))
 private val stone = listOf(Color(0xfffbf7ef), Color(0xffe4d9c7), Color(0xffa47f70), Color(0xff5e1a14), Color(0xff231a1d))
+private val ember = listOf(Color(0xfff3d58e), Color(0xffd9a443), Color(0xffb4491f), Color(0xff7a2a1e), Color(0xff45130f))
 private val clay = listOf(Color(0xffe9e1d1), Color(0xffc9b79a), Color(0xff80540f), Color(0xff4a1a16), Color(0xff231a1d))
 
 /** The small pictures over a screen that has nothing else to show. Each one stands for a kind of nothing. */
@@ -33,6 +34,8 @@ enum class Art(val ink: List<Color>) {
     STILL(clay),
     /** Closed or gone. */
     STRATA(dawn),
+    /** An account that Reddit stopped. */
+    EMBER(ember),
     /** Nobody and nothing by that name. */
     DUNES(clay),
     /** Something to put together. */
@@ -72,9 +75,11 @@ private fun DrawScope.paint(art: Art) {
             }
             drawCircle(ink[3], 18f, Offset(148f, 124f))
         }
-        Art.STRATA -> {
+        Art.STRATA, Art.EMBER -> {
             var top = 0f
-            listOf(22f to 2, 14f to 4, 31f to 1, 18f to 3, 27f to 2, 16f to 4, 30f to 3, 42f to 1).forEach { (tall, tone) -> drawRect(ink[tone], Offset(0f, top), Size(200f, tall)); top += tall }
+            val bands = if (art == Art.STRATA) listOf(22f to 2, 14f to 4, 31f to 1, 18f to 3, 27f to 2, 16f to 4, 30f to 3, 42f to 1)
+                else listOf(14f to 3, 16f to 4, 22f to 3, 15f to 3, 26f to 3, 31f to 3, 30f to 3, 27f to 0, 19f to 1)
+            bands.forEach { (tall, tone) -> drawRect(ink[tone], Offset(0f, top), Size(200f, tall)); top += tall }
             drawCircle(ink[0], 38f, Offset(100f, 100f))
         }
         Art.DUNES -> {
