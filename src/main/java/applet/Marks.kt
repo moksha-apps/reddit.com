@@ -2,6 +2,8 @@ package applet
 
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -39,9 +41,10 @@ class Held(val id: String) {
 
 /** What the reader has with the community or person [id]. A name can pass to somebody else, and then this starts anew. */
 @Stable
-class Tie(val name: String, internal var id: String) {
+class Tie(val name: String, internal var id: String, private val scope: CoroutineScope) {
     private data class Facts(val joined: Boolean? = null, val favorite: Boolean? = null, val muted: Boolean? = null, val blocked: Boolean? = null, val level: String = "", val at: Long = 0)
     private var facts by mutableStateOf(Facts())
+    private var expiry: Job? = null
     /** What Reddit said counts for a while. After that nothing is known until it is read again. */
     private val now get() = if (System.currentTimeMillis() - facts.at < LIFE) facts else NOTHING
     val joined get() = now.joined
@@ -50,11 +53,14 @@ class Tie(val name: String, internal var id: String) {
     val blocked get() = now.blocked
     val level get() = now.level
 
-    /** Takes over what an answer says. What it leaves out stays as it was. */
+    /** Takes over what an answer says. What it leaves out is not known any more. */
     internal fun take(joined: Boolean? = null, favorite: Boolean? = null, muted: Boolean? = null, blocked: Boolean? = null, level: String = "") {
-        val old = now
-        facts = Facts(joined ?: old.joined, favorite ?: old.favorite, muted ?: old.muted, blocked ?: old.blocked, level.ifEmpty { old.level }, System.currentTimeMillis())
+        facts = Facts(joined, favorite, muted, blocked, level, System.currentTimeMillis())
+        expiry?.cancel()
+        expiry = scope.launch { delay(LIFE); forget() }
     }
+    /** The clock above stands still while the phone sleeps. */
+    internal fun check() { if (facts.at > 0 && now === NOTHING) forget() }
     /** Something may have changed on Reddit's own page. */
     internal fun forget() { facts = NOTHING }
 
@@ -81,8 +87,10 @@ class Marks(private val app: App, private val live: Live) {
     private fun tie(key: String, name: String, id: String, start: (Tie) -> Unit): Tie {
         val old = ties[key]
         if (old != null && (id.isEmpty() || old.id.isEmpty() || old.id == id)) return old.also { if (id.isNotEmpty()) it.id = id }
-        return Tie(name, id).also { start(it); ties[key] = it }
+        return Tie(name, id, live.scope).also { start(it); ties[key] = it }
     }
+    /** The reader is back in the applet, and some of this may have grown old meanwhile. */
+    fun check() = ties.values.forEach { it.check() }
     fun clear() { asks.stop(); held.clear(); ties.clear(); member = null; review = null }
 
     /** Takes over what Reddit says now, but not over what the reader changed a moment ago, unless it is [sure] to be newer. */
@@ -98,8 +106,12 @@ class Marks(private val app: App, private val live: Live) {
             }
             is Remark -> of(row.id).let { it.path = row.path; if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false } }
             is Said -> of(row.id).let { it.path = row.path; if (fresh(it)) { it.vote = row.vote; it.score = row.score } }
-            // Search does not say how the reader voted, and shows warnings only as icons, so what is already known stays.
-            is Found -> of(row.id).let { it.path = row.path; it.warned(row.nsfw, row.spoiler, fresh(it)); if (fresh(it)) it.score = row.score }
+            // Search does not say how the reader stands to a post, so that is not known any more. A known warning stays.
+            is Found -> of(row.id).let {
+                it.path = row.path
+                it.warned(row.nsfw, row.spoiler, fresh(it))
+                if (fresh(it)) { it.vote = null; it.score = row.score; it.saved = false; it.followed = false; it.replies = false; it.touched = false }
+            }
             is About -> community(row.name, row.id).take(row.joined, row.favorite, row.muted, level = row.level)
             // A list that does not say whether the reader is a member changes nothing here.
             is Community -> if (row.joined != null) community(row.name, row.id).take(row.joined, row.favorite)
@@ -130,7 +142,8 @@ class Marks(private val app: App, private val live: Live) {
 
     /**
      * [way] is 1 for up and -1 for down. The same arrow again takes the vote back. When the vote is not known, it is read
-     * first, and the tap then only means the arrow itself, never taking it back.
+     * first, and the tap then only means the arrow itself, never taking it back. After a vote that Reddit did not confirm
+     * a tap only reads, and voting again is a choice of its own.
      */
     fun vote(id: String, way: Int) = app.member("vote") {
         val one = of(id)
@@ -139,6 +152,7 @@ class Marks(private val app: App, private val live: Live) {
         one.waiting++
         live.actions.go {
             try {
+                if (live.actions.doubt(Actions.target("votePost", id)) != null) return@go check(one, way)
                 val seen = one.vote
                 val from = seen ?: run { reread(id); one.vote }
                 if (from == null) return@go item(id, "vote", "Vote on Reddit")
@@ -148,19 +162,33 @@ class Marks(private val app: App, private val live: Live) {
         }
     }
 
+    /** Reads how a vote stands that Reddit did not confirm. Nothing is sent before the reader answers. */
+    private suspend fun check(one: Held, way: Int) {
+        reread(one.id)
+        val now = one.vote ?: return app.tell("Couldn’t read your vote. Nothing was sent.", "Open Reddit") { item(one.id, "vote", "Vote on Reddit") }
+        val change = Change("votePost", now, if (now == way) 0 else way)
+        val shows = "Reddit didn’t confirm your last vote. It shows ${when (now) { 1 -> "an upvote"; -1 -> "a downvote"; else -> "no vote" }} from you now."
+        if (!Actions.on(change)) return app.tell(shows, "Open Reddit") { item(one.id, "vote", "Vote on Reddit") }
+        app.ask(if (change.to > 0) "Vote again?" else "Take back your vote?", shows, if (change.to > 0) "Upvote" else "Take back", no = "Leave it") {
+            if (one.waiting > 0) return@ask
+            one.waiting++
+            live.actions.go { try { press(one, change) } finally { one.waiting-- } }
+        }
+    }
+
     private suspend fun press(one: Held, change: Change) {
         if (!Actions.on(change)) return item(one.id, "vote", "Vote on Reddit")
         val score = one.score
         fun show(vote: Int?) { one.vote = vote; one.score = if (vote == change.to) score + change.to - change.from else score; one.at = System.currentTimeMillis() }
         one.touched = true
         show(change.to)
-        val ended = try { live.actions.turn(change, one.id) } catch (stopped: CancellationException) { show(null); throw stopped }
+        val ended = try { live.actions.press(change, one.id) } catch (stopped: CancellationException) { show(null); throw stopped }
         when (ended.outcome) {
-            Outcome.DONE, Outcome.SEEN -> show(change.to)
+            Outcome.DONE -> show(change.to)
             Outcome.SAME -> { show(change.to); one.score = score; app.tell(if (change.to > 0) "You already upvoted this" else "This vote was already taken back") }
             Outcome.CHANGED -> { show(change.from); one.vote = ended.now; app.tell("Your vote was different on Reddit. Choose again.") }
             Outcome.FAILED -> { show(change.from); app.tell(ended.message.ifEmpty { "Couldn’t vote from here. Nothing was changed." }, "Open Reddit") { item(one.id, "vote", "Vote on Reddit") } }
-            // Nobody knows how it stands, so neither arrow is lit. The next tap reads it first.
+            // Nobody knows how it stands, so neither arrow is lit. The next tap only reads it.
             Outcome.UNSURE -> { show(null); app.tell("Reddit didn’t confirm your vote. Tap the arrow again to check it.") }
         }
     }

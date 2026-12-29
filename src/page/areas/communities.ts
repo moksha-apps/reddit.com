@@ -41,7 +41,7 @@ export const communities: Area = {
         return { rows: [{
           k: "about", id: data.name, name: data.display_name, title: plain(data.title), text: plain(data.public_description), members: data.subscribers ?? 0, here: data.accounts_active ?? data.active_user_count ?? 0, at: (data.created_utc ?? 0) * 1000,
           icon: link(plain(data.community_icon) || plain(data.icon_img)), banner: link(plain(data.banner_background_image) || plain(data.mobile_banner_image) || plain(data.banner_img)), color: data.primary_color || data.key_color || "",
-          type: data.subreddit_type, nsfw: !!data.over18, quarantine: !!data.quarantine, joined: data.user_is_subscriber ?? null, favorite: !!data.user_has_favorited, muted: !!data.user_is_muted,
+          type: data.subreddit_type, nsfw: !!data.over18, quarantine: !!data.quarantine, joined: data.user_is_subscriber ?? null, favorite: data.user_has_favorited ?? null, muted: data.user_is_muted ?? null,
           level: String(data.notification_level ?? "").toUpperCase(), banned: !!data.user_is_banned, moderator: !!data.user_is_moderator, closed: !!data.restrict_posting && data.subreddit_type === "restricted" && !data.user_is_contributor,
           allows: data.submission_type ?? "any", images: !!data.allow_images, videos: !!data.allow_videos, polls: !!data.allow_polls, galleries: !!data.allow_galleries, flairs: !!data.link_flair_enabled, spoilers: !!data.spoilers_enabled,
           note: plain(data.submit_text).slice(0, 4000), wiki: data.wiki_enabled !== false,

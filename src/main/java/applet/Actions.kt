@@ -24,10 +24,10 @@ object Json : Codec<JSONObject> {
 
 /**
  * [DONE] is a change that Reddit's reply to this very press proved. [SAME] means that nothing was pressed, because it
- * already stood so. [SEEN] means that the reply was lost and a later look found it as asked for. [CHANGED] means that
- * nothing was pressed, because it did not stand as the reader saw it. [FAILED] means that Reddit has nothing of it.
+ * already stood so. [CHANGED] means that nothing was pressed, because it did not stand as the reader saw it. [FAILED]
+ * means that Reddit has nothing of it.
  */
-enum class Outcome { DONE, SAME, SEEN, CHANGED, FAILED, UNSURE }
+enum class Outcome { DONE, SAME, CHANGED, FAILED, UNSURE }
 
 /** How a press ended. [message] is Reddit's own reason, and [now] is how it stands when that is not what the reader saw. */
 class Ended(val outcome: Outcome, val message: String = "", val now: Int? = null)
@@ -90,7 +90,7 @@ class Actions(private val session: Session, private val account: Account, privat
                                     else -> Ended(sent.outcome)
                                 }
                                 ended = result
-                                finish(owner, sent.identity)
+                                if (result.outcome == Outcome.UNSURE) keep(sent.identity) else finish(owner, sent.identity)
                                 result
                             }
                             // Nothing was pressed, so preparing it again is safe.
@@ -129,16 +129,6 @@ class Actions(private val session: Session, private val account: Account, privat
 
     /** Whether [owner] is signed in right now, as soon as that is proven. */
     private suspend fun still(owner: String) = account.self?.id == owner && withTimeoutOrNull(20_000) { account.proof.first { it > 0 } } != null && account.self?.id == owner
-
-    /** Presses once, and when the answer was lost looks once at how it stands. Anything but the wish stays unsure. */
-    suspend fun turn(change: Change, id: String): Ended {
-        val ended = press(change, id)
-        if (ended.outcome != Outcome.UNSURE) return ended
-        val stands = lane.withLock {
-            try { prepared(change.copy(from = change.to), id) { _, ready, _ -> ready?.optString("phase") == "already" } } catch (_: ClientFailure) { false }
-        }
-        return if (stands) Ended(Outcome.SEEN) else ended
-    }
 
     /** The attempt for [target] that Reddit neither took nor refused, until the reader looked for it. */
     fun doubt(target: String): String? = unsure[target]?.attemptId
@@ -184,6 +174,12 @@ class Actions(private val session: Session, private val account: Account, privat
         return Sent(identity, outcome)
     }
 
+    /** No answer named this write, so it stays stored as not confirmed until the reader chooses again. */
+    private fun keep(identity: Submission) {
+        unsure[identity.target] = identity
+        flying.remove(identity.submissionId)
+    }
+
     /** Clears an answered write. That may have to wait for the account to be proven again, which nobody should have to watch. */
     private fun finish(owner: String, identity: Submission) {
         val job = scope.launch { try { journal.know(owner, identity); if (reviewed(identity)) journal.close(owner, identity) } finally { flying.remove(identity.submissionId) } }
@@ -213,6 +209,7 @@ class Actions(private val session: Session, private val account: Account, privat
             val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) { return false }
             if (status == null || reviewed(identity)) journal.close(owner, identity) else return false
         }
+        unsure.remove(target)
         return true
     }
 
@@ -227,7 +224,7 @@ class Actions(private val session: Session, private val account: Account, privat
                 val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) { continue }
                 if (account.self?.id != owner) return@launch
                 if (status == "uncertain" && !known && !told) unknown++
-                if (status == "uncertain" && !known && identity.target.substringBefore(' ') in ONCE) {
+                if (status == "uncertain" && !known && identity.target.substringBefore(' ').lowercase() in KEPT) {
                     unsure[identity.target] = identity
                     if (!told) journal.told(owner, identity)
                 } else if (status == null || reviewed(identity)) journal.close(owner, identity)
@@ -252,8 +249,8 @@ class Actions(private val session: Session, private val account: Account, privat
          */
         private val ENABLED = setOf(Change("votePost", 0, 1), Change("votePost", 1, 0))
         private const val TURN = "turn"
-        /** What would exist twice when it is sent twice. An earlier version sent these, and one may still be unsure. */
-        private val ONCE = setOf("comment", "post", "message", "makeFolder")
+        /** What stays unsure until the reader looks: a vote, and what an earlier version sent that would exist twice when sent twice. */
+        private val KEPT = setOf("votepost", "comment", "post", "message", "makefolder")
         fun on(change: Change) = change in ENABLED
         /** What a write is for: its kind, and the thing or place on Reddit. */
         fun target(kind: String, id: String) = "$kind $id".trim().lowercase()

@@ -74,7 +74,7 @@ data class Remark(override val id: String, override val parent: String, val post
 
 @Immutable
 data class About(override val id: String, val name: String, val title: String, val text: String, val members: Long, val here: Long, val at: Long, val icon: String, val banner: String,
-                 val type: String, val nsfw: Boolean, val quarantine: Boolean, val joined: Boolean?, val favorite: Boolean, val muted: Boolean, val level: String,
+                 val type: String, val nsfw: Boolean, val quarantine: Boolean, val joined: Boolean?, val favorite: Boolean?, val muted: Boolean?, val level: String,
                  val banned: Boolean, val moderator: Boolean, val closed: Boolean, val note: String, val wiki: Boolean) : Row
 @Immutable data class Body(override val id: String, val body: List<Block>) : Row
 @Immutable data class Rule(override val id: String, val title: String, val body: List<Block>) : Row
@@ -149,8 +149,8 @@ fun row(o: JSONObject): Row? {
             b("admin"), b("pinned"), b("locked"), s("flair"), s("path"), b("saved"), b("followed"), b("replies"), b("folded"), b("gone"), blocks(o.optJSONArray("body")), b("cut"))
         "more" -> More(id, s("parent"), o.optInt("depth"), s("at"), o.optJSONObject("form")?.toString() ?: "{}", o.optInt("count"))
         "deeper" -> Deeper(id, s("parent"), o.optInt("depth"), s("path"))
-        "about" -> About(id, s("name"), s("title"), s("text"), n("members"), n("here"), n("at"), s("icon"), s("banner"), s("type"), b("nsfw"), b("quarantine"), maybe("joined"), b("favorite"),
-            b("muted"), s("level"), b("banned"), b("moderator"), b("closed"), s("note"), b("wiki"))
+        "about" -> About(id, s("name"), s("title"), s("text"), n("members"), n("here"), n("at"), s("icon"), s("banner"), s("type"), b("nsfw"), b("quarantine"), maybe("joined"), maybe("favorite"),
+            maybe("muted"), s("level"), b("banned"), b("moderator"), b("closed"), s("note"), b("wiki"))
         "text" -> Body(id, blocks(o.optJSONArray("body")))
         "rule" -> Rule(id, s("title"), blocks(o.optJSONArray("body")))
         "person" -> Person(id, s("name"), s("icon"), n("karma"), s("role"))
