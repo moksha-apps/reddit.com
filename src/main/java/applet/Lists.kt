@@ -72,11 +72,14 @@ class Listing(private val live: Live, private val kind: String, private val at: 
     private var job: Job? = null
     private var lastRequest by mutableStateOf("")
     private var reconnect = false
+    /** The last read ended because the account was not proven, not because of Reddit. It says nothing about the list, so it is done again. */
+    var interrupted by mutableStateOf(false)
+        private set
     private val owner = live.account.ownerScope
     private val guest = live.account.phase == Phase.GUEST
     private fun sameOwner() = live.account.ownerScope == owner && guest == (live.account.phase == Phase.GUEST)
 
-    fun start() { if (!failed && !loaded && job?.isActive != true) load("") }
+    fun start() { if (!failed && !loaded && !interrupted && job?.isActive != true) load("") }
     fun more() { if (loaded && next.isNotEmpty() && job?.isActive != true && (!failed || old)) load(next) }
     fun retry(onReturn: Boolean = false) {
         if (job?.isActive == true) return
@@ -87,6 +90,11 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         failed = false
         closed = null
         load(lastRequest)
+    }
+    /** Does an interrupted read again once the same person is proven. For somebody else this list is over. */
+    suspend fun resume() {
+        live.account.proof.first { it > 0L }
+        if (interrupted && job?.isActive != true && sameOwner()) load(lastRequest)
     }
     suspend fun refresh(): Boolean {
         job?.cancelAndJoin()
@@ -101,6 +109,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
 
     private fun load(from: String) {
         lastRequest = from
+        interrupted = false
         job = live.scope.launch {
             loading = true
             try {
@@ -109,9 +118,10 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                 // One slow or dropped answer is common on a phone. The reader hears about it only when it happens twice.
                 if (!guest && answer.status == "error" && answer.code >= 500) {
                     delay(800)
-                    if (!sameOwner() || live.account.covered) return@launch
+                    if (!sameOwner()) return@launch
                     answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields)
                 }
+                if (!guest && answer === Reader.FAILED && live.account.owner == null) { interrupted = sameOwner(); return@launch }
                 if (from.isEmpty()) live.rest()
                 if (!sameOwner()) return@launch
                 Snapshot.withMutableSnapshot {
@@ -252,6 +262,7 @@ private fun InFront(app: App, listing: Listing) {
             listing.retry(onReturn = true)
         }
     }
+    LaunchedEffect(listing, front, listing.interrupted) { if (front && listing.interrupted) listing.resume() }
     LaunchedEffect(listing, front, listing.loaded, listing.loading) { if (front && !listing.loading) listing.fill() }
     // A short message cannot be scrolled, so bars that slid away over the loading shapes would never come back.
     val short = front && (listing.loaded || listing.failed) && listing.rows.isEmpty()
