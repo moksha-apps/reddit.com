@@ -139,7 +139,8 @@ class MainActivity : ComponentActivity() {
         }
         scope.launch {
             try {
-                app.profiles.clean()
+                if (!app.profiles.clean()) app.tell("Some data of the removed account is still here. Close the applet fully, then finish it in Accounts.")
+                if (app.profiles.choosing) return@launch
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.profiles.handle)
                 session = opened
                 root.removeAllViews()

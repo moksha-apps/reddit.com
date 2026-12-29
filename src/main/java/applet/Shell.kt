@@ -108,14 +108,16 @@ private fun Beneath(app: App, content: @Composable RowScope.() -> Unit) =
 private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
     val account = live?.account
     val stuck = account?.phase == Phase.STUCK
+    val choosing = app.profiles.choosing
     val waiting = account == null || account.phase == Phase.STARTING
     val hidden = account?.covered == true || account?.self != null
     val attempt = app.profiles.attempt
     val connection = account?.connection?.collectAsState()?.value
     var slow by remember(live) { mutableStateOf(false) }
-    LaunchedEffect(live) { if (live == null && !app.ended) { kotlinx.coroutines.delay(8_000); slow = true } }
+    LaunchedEffect(live) { if (live == null && !app.ended && !choosing) { kotlinx.coroutines.delay(8_000); slow = true } }
     val detail = when {
         app.ended -> "The browser disconnected. Reconnect or choose a browser in Moksha Settings."
+        choosing -> "Nothing opens until you choose which one to use."
         app.opening -> "Opening Reddit…"
         stuck && connection == ReaderState.TIMEOUT -> "Reddit hasn’t answered yet. Check your connection or open Reddit to look for a notice."
         stuck -> "The browser couldn’t read Reddit. Check the website or choose a browser in Moksha Settings."
@@ -125,7 +127,7 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
         app.profiles.lapsed -> "Reddit signed this account out. Sign in again to see your feeds, drafts and inbox."
         else -> "Read Popular and explore communities, or sign in for your own feed."
     }
-    val title = if (attempt == null) "Look around first" else if (attempt.made) "Add an account" else "Sign in again"
+    val title = if (choosing) "Choose an account" else if (attempt == null) "Look around first" else if (attempt.made) "Add an account" else "Sign in again"
     // Signing in and browsing live in a bar pinned to the foot, so they never need a scroll to reach.
     val signs = live != null && !hidden
     val footer = signs || attempt != null
@@ -137,6 +139,7 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
                     WelcomeFace(title, detail, artHeight, Modifier.fillMaxWidth())
                     Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (choosing) Choices(app)
                         if (app.ended || slow) Pill("Restart browser", wide = true, action = restart)
                         if (live != null) {
                             if (stuck) Pill("Reconnect", wide = true, enabled = !app.opening) { live.account.reconnect() }

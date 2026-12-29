@@ -21,8 +21,16 @@ import kotlinx.coroutines.launch
 /** Every account on this phone, with the one in use marked. */
 @Composable
 fun Accounts(app: App) {
-    val profiles = app.profiles
     SheetTitle("Accounts")
+    Choices(app)
+    if (app.live != null) SheetRow("Manage accounts", Icons.Settings) { app.open(AccountsScreen()) }
+    Label("Each account keeps its own sign-in, drafts and settings inside the Reddit applet.", Modifier.padding(16.dp), 13, colors.quiet)
+}
+
+/** The accounts to open, a way to add one, and what is still left of others. */
+@Composable
+fun Choices(app: App) {
+    val profiles = app.profiles
     for (id in profiles.order) {
         val active = id == profiles.current
         if (!active && profiles.unfinished(id)) ListRow(null, lead = { Portrait(profiles, id) }) {
@@ -36,8 +44,27 @@ fun Accounts(app: App) {
             lead = { Portrait(profiles, id) }, trail = if (active) ({ Icon(Icons.Check, colors.danger, Modifier.padding(end = 8.dp), 20.dp) }) else null) { Names(profiles, id) }
     }
     AddRow(app)
-    if (app.live != null) SheetRow("Manage accounts", Icons.Settings) { app.open(AccountsScreen()) }
-    Label("Each account keeps its own sign-in, drafts and settings inside the Reddit applet.", Modifier.padding(16.dp), 13, colors.quiet)
+    Leftovers(app)
+}
+
+/** What was taken off the list and still has data here. None of it can be opened. */
+@Composable
+private fun Leftovers(app: App) {
+    val profiles = app.profiles
+    for (id in profiles.unclear) Leftover(profiles.label(id), "An earlier version took this off your list. You may have removed it, or only cancelled a sign-in.") {
+        Pill("Keep") { profiles.bring(id) }
+        Pill("Remove", quiet = true) { removal(app, id) }
+    }
+    for (id in profiles.leaving) Leftover(profiles.label(id), "You removed this, but some of its data is still on this phone.") {
+        Pill("Finish removing", quiet = true) { removal(app, id) }
+    }
+}
+
+@Composable
+private fun Leftover(name: String, detail: String, acts: @Composable () -> Unit) = ListRow(null, lead = { Icon(Icons.Warn, colors.quiet, size = 24.dp) }) {
+    Label(name, size = 15, weight = FontWeight.Medium, lines = 1)
+    Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, height = 19f)
+    FlowRow(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) { acts() }
 }
 
 /** Starts another account, or goes on with the one that was started. That one can be cancelled for as long as it is not finished. */
@@ -64,7 +91,7 @@ class AccountsScreen : SettingsPage("Manage accounts", "", { app, _ ->
     Eyebrow("On this phone")
     Order(app)
     AddRow(app)
-    if (profiles.pending) Banner("Some browser data still needs removal. Reopen the applet to finish.", glyph = Icons.Warn)
+    Leftovers(app)
     Eyebrow("When you switch")
     Toggle("Ask which account opens links", on = profiles.asks) { profiles.ask(it) }
     Label("The applet looks for new activity only in the account that is open.", Modifier.padding(16.dp), 13, colors.quiet)
