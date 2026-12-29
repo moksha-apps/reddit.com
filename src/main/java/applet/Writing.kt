@@ -163,6 +163,7 @@ fun Trouble(app: App, words: String, target: String = "", modifier: Modifier = M
     val text = if (attempt != null) "Reddit did not confirm the last one you sent here. Look for it before you send this." else words
     var last by remember { mutableStateOf(heading to text) }
     if (text.isNotEmpty()) last = (if (attempt != null) "Reddit didn’t confirm this" else heading) to text
+    if (attempt == null && live?.actions?.aside(target) == true) Label("Reddit never confirmed an earlier one you sent from here.", modifier.padding(bottom = 12.dp), 13, colors.quiet, height = 19f)
     AnimatedVisibility(text.isNotEmpty(), enter = Motion.unfold(), exit = Motion.fold()) {
         Column(modifier.padding(bottom = 12.dp).fillMaxWidth().border(1.dp, colors.danger, colors.box).background(colors.card, colors.box).padding(horizontal = 14.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
             if (last.first.isNotEmpty()) Label(last.first, Modifier.padding(bottom = 2.dp), 15, colors.danger, FontWeight.Bold)
@@ -215,8 +216,8 @@ private fun Review(app: App, live: Live, target: String, attempt: String) {
     }
     Label("A new one can take a minute to show up. Is the one you sent here?", Modifier.padding(16.dp), 14, colors.text, height = 21f)
     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
-        Pill("It’s there", wide = true) { app.hide(); live.actions.looked(target, attempt) { app.tell("Good. Your draft stays until you discard it.") } }
-        Pill("It isn’t", quiet = true, wide = true) { app.hide(); live.actions.looked(target, attempt) { app.tell("Your draft is still here.") } }
+        Pill("It’s there", wide = true) { app.hide(); live.actions.looked(target, attempt) { app.tell("Put aside as not confirmed. Your draft stays until you discard it.") } }
+        Pill("It isn’t", quiet = true, wide = true) { app.hide(); live.actions.looked(target, attempt) { app.tell("Put aside as not confirmed. Your draft is still here.") } }
         TextButton("Look again") { round++ }
     }
 }

@@ -143,14 +143,20 @@ class Actions(private val session: Session, private val account: Account, privat
     /** The attempt for [target] that Reddit neither took nor refused, until the reader looked for it. */
     fun doubt(target: String): String? = unsure[target]?.attemptId
 
-    /** The reader found out what became of [attempt]. Only the prompt for that one goes away, and a later one stays. */
+    /** Attempts for a target that the reader put aside. Reddit confirmed none of them. */
+    private val aside = mutableStateMapOf<String, Unit>()
+    fun aside(target: String) = target in aside
+
+    /**
+     * The reader looked for [attempt] and puts it aside. Their answer proves nothing: the attempt stays stored as not
+     * confirmed, and the host goes on refusing another write for it. Only this prompt goes away, and a later one stays.
+     */
     fun looked(target: String, attempt: String, done: () -> Unit) {
         val owner = account.self?.id ?: return
         val identity = unsure[target]?.takeIf { it.attemptId == attempt } ?: return
         go {
-            if (!still(owner) || !reviewed(identity)) return@go tell("Couldn’t clear this yet. Try again in a moment.")
-            journal.close(owner, identity)
-            if (unsure[target] == identity) { unsure.remove(target); done() }
+            if (!still(owner) || !journal.aside(owner, identity)) return@go tell("Couldn’t save this yet. Try again in a moment.")
+            if (unsure[target] == identity) { unsure.remove(target); aside[target] = Unit; done() }
         }
     }
 
@@ -215,7 +221,8 @@ class Actions(private val session: Session, private val account: Account, privat
         val owner = account.self?.id ?: return
         scope.launch {
             var unknown = 0
-            for ((identity, told, known) in journal.left(owner)) {
+            for ((identity, told, known, put) in journal.left(owner)) {
+                if (put) { aside[identity.target] = Unit; continue }
                 if (identity.submissionId in flying) continue
                 val status = try { session.lookup(identity)?.status } catch (_: ClientFailure) { continue }
                 if (account.self?.id != owner) return@launch
@@ -234,6 +241,7 @@ class Actions(private val session: Session, private val account: Account, privat
     fun stop() {
         writes.toList().forEach { it.cancel() }
         unsure.clear()
+        aside.clear()
         flying.clear()
     }
 
