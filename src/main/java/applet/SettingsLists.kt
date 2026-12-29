@@ -26,14 +26,15 @@ class HiddenWordsScreen : Screen {
 
     @Composable
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card)) {
-        val words = live.data.list("hiddenWords")
+        val stored = live.data.lists("hiddenWords")
+        val words = stored.orEmpty()
         fun add() {
             val word = text.trim()
             if (word.isEmpty()) return
-            if (words.none { it.equals(word, true) }) live.data.save("hiddenWords", words + word)
-            text = ""
+            app.keep(live, "hiddenWords", { list -> if (list.any { it.equals(word, true) }) list else list + word }) { if (text.trim() == word) text = "" }
         }
         TopBar(app, "Hidden words")
+        if (stored == null) return Blank("Couldn’t read your hidden words", "They’re kept as they are, and can’t be changed. Posts aren’t hidden by them until they can be read.", art = Art.STRATA)
         Rows(state) {
             item("field") {
                 Entry("Hide posts containing", modifier = wide.padding(16.dp)) {
@@ -45,7 +46,7 @@ class HiddenWordsScreen : Screen {
             items(words, { it.lowercase() }) { word ->
                 Row(Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.fade()).then(wide).ruled().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label(word, Modifier.weight(1f), 15, weight = FontWeight.Medium)
-                    Tap(Icons.Close, "Stop hiding $word", tint = colors.danger, size = 20.dp) { live.data.save("hiddenWords", words - word) }
+                    Tap(Icons.Close, "Stop hiding $word", tint = colors.danger, size = 20.dp) { app.keep(live, "hiddenWords", { it - word }) }
                 }
             }
         }

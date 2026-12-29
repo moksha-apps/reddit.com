@@ -39,15 +39,36 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
         changes++
     }
 
-    private fun decodeList(value: String?) = value?.let { runCatching { JSONArray(it).words() }.getOrNull() }.orEmpty()
-    fun list(key: String) = decodeList(read(key))
+    /** The list [key], or null when something is stored that is not a list of words. Nothing here replaces such a list. */
+    fun lists(key: String) = decodeList(read(key))
+    fun list(key: String) = lists(key).orEmpty()
+    private fun decodeList(value: String?): List<String>? {
+        if (value == null) return emptyList()
+        val stored = runCatching { JSONArray(value) }.getOrNull() ?: return null
+        return List(stored.length()) { stored.opt(it) as? String ?: return null }
+    }
 
     // Editing a draft also updates changes. Only parse the history again when its stored text changes.
     private val openedRows by derivedStateOf(structuralEqualityPolicy()) { read("opened") }
-    internal val history by derivedStateOf { parseHistory(decodeList(openedRows)) }
+    /** The posts opened here, or null when a part of the list can't be read. */
+    internal val openedPosts by derivedStateOf { decodeList(openedRows)?.let(::parseHistory) }
+    internal val history get() = openedPosts.orEmpty()
     val openedIds by derivedStateOf { history.mapTo(HashSet()) { it.id } }
 
-    fun save(key: String, list: List<String>) = write(key, JSONArray(list).toString())
+    fun save(key: String, list: List<String>) { if (lists(key) != null) write(key, JSONArray(list).toString()) }
+
+    /** Changes the list [key], and is true once that is on the disk. When it is not, the list is as it was before. */
+    suspend fun change(key: String, next: (List<String>) -> List<String>): Boolean = withContext(NonCancellable) {
+        val owner = prefix ?: return@withContext false
+        val before = read(key)
+        save(key, next(lists(key) ?: return@withContext false))
+        val now = read(key)
+        // Everything that is not on the disk yet goes there with this, and the answer covers all of it.
+        val done = withContext(Dispatchers.IO) { prefs.edit().commit() }
+        if (!done && prefs.getString(owner + key, null) == now) { prefs.edit().putString(owner + key, before).apply(); changes++ }
+        done
+    }
+
     fun remember(key: String, value: String, limit: Int = 20) {
         val next = listOf(value) + list(key).filterNot { it.equals(value, true) }
         save(key, next.take(limit))

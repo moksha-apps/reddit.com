@@ -32,7 +32,7 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 enum class Order(val label: String, val detail: String = "") {
-    CONFIDENCE("Best"), TOP("Top"), NEW("New"), CONTROVERSIAL("Controversial"), OLD("Old"), QA("Q&A", "Replies from the author first"), LIVE("Live", "New comments appear as they’re written")
+    CONFIDENCE("Best"), TOP("Top"), NEW("New"), CONTROVERSIAL("Controversial"), OLD("Old"), QA("Q&A", "Replies from the author first"), LIVE("Live", "Refreshes every 30 seconds while you’re at the top")
 }
 
 /** A post with its conversation. [comment] shows only one comment and what is under it. */
@@ -112,7 +112,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                         val found = answer.rows.firstOrNull { it.id == id } as? Post
                         live.rest()
                         Snapshot.withMutableSnapshot {
-                            if (found != null) { live.marks.take(listOf(found)); hold(); post = found; sub = found.sub } else if (post == null) { if (answer.good || answer.status == "gate") missing = true else failed = true }
+                            if (found != null) { live.marks.take(listOf(found)); hold { post = found; sub = found.sub } } else if (post == null) { if (answer.good || answer.status == "gate") missing = true else failed = true }
                             asked = true
                         }
                         found != null
@@ -133,17 +133,30 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         }.also { job = it }
     }
 
+    /** How many rows of the list come before the first comment. */
+    private fun above() = if (search) 1 else (if (post == null) 0 else 2) + if (comment.isEmpty()) 0 else 1
+
+    /** The place in the list of the comment, the sort bar or the foot with this [key], or -1. */
+    private fun place(key: Any): Int = when (key) {
+        "sort" -> if (search || post == null) -1 else above() - 1
+        "foot" -> above() + shown.size
+        else -> shown.indexOfFirst { it.row.id == key }.let { if (it < 0) -1 else it + above() }
+    }
+
     /**
-     * Keeps the first comment on the screen where it is while the post above it changes its height. A reader at the very top
-     * looks at the post, so there it grows downward.
+     * Runs [change] to the post and keeps the first comment on the screen where it is. Without one the sort bar or the foot
+     * is kept. Rows can come in above it, so it is looked up again after the change. A reader at the very top, or one who
+     * sees only the post, looks at the post, so there it grows downward.
      */
-    private fun hold() {
-        if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) return
-        val seen = state.layoutInfo.visibleItemsInfo
+    private fun hold(change: () -> Unit) {
+        val seen = if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) emptyList() else state.layoutInfo.visibleItemsInfo
         val ids = rows.mapTo(HashSet<Any>()) { it.id }
-        val first = seen.firstOrNull { it.key in ids } ?: return
-        // A comment at the very top is kept there by the list itself.
-        if (first !== seen.first()) state.requestScrollToItem(first.index, -first.offset)
+        val marks = seen.filter { it.key in ids } + seen.filter { it.key == "sort" || it.key == "foot" }
+        change()
+        val kept = marks.firstOrNull { place(it.key) >= 0 } ?: return
+        val at = place(kept.key)
+        // A row at the very top that stays the same row in the list is kept there by the list itself.
+        if (kept !== seen.first() || at != kept.index) state.requestScrollToItem(at, -kept.offset)
     }
 
     private fun put(live: Live, answer: Answer) = Snapshot.withMutableSnapshot {
@@ -243,7 +256,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                     LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         val post = post
                         if (missing) item { Blank("This post isn’t here", "It may have been deleted, or it is in a community you can’t see.", art = Art.STRATA, action = "Go back") { app.back() } }
-                        else if (taken) item { Blank(Bare("This post was deleted", "Its author took it down. The comments may still open.", Art.STRATA, other = "See comments", also = { anyway = true })) }
+                        else if (taken) item { Blank(Bare("This post isn’t shown anymore", "Reddit no longer shows what was here. The comments may still open.", Art.STRATA, other = "See comments", also = { anyway = true })) }
                         else if (post == null && !failed) item { Bones(count = 1) }
                         if (search) item("found") {
                             Wide { if (query.isNotBlank()) Eyebrow(counted(shown.size.toLong(), "comment")) else Label("Type a word to find it in the comments that are loaded.", Modifier.padding(16.dp), 15, colors.quiet) }
@@ -329,7 +342,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
 
     /** Moves to the next comment that answers the post itself, or back to the one before. */
     private suspend fun next(way: Int) {
-        val before = (if (post == null) 0 else 2) + if (comment.isEmpty()) 0 else 1
+        val before = above()
         // The first row under the bar is where the reader is now.
         val now = state.layoutInfo.visibleItemsInfo.firstOrNull { it.offset + it.size > 4 }
         val index = now?.index ?: 0
@@ -341,8 +354,8 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     /** Folds a comment. One that starts above the screen comes into view, so the reader sees what closed. */
     private fun fold(app: App, id: String) {
         folded[id] = true
-        val at = shown.indexOfFirst { it.row.id == id } + (if (post == null) 0 else 2) + if (comment.isEmpty()) 0 else 1
-        if (at <= state.firstVisibleItemIndex) app.scope.launch { state.animateScrollToItem(at) }
+        val at = place(id)
+        if (at in 0..state.firstVisibleItemIndex) app.scope.launch { state.animateScrollToItem(at) }
     }
 
     @Composable
@@ -391,7 +404,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         if (authorOnly) Banner("Only u/${post.author}’s comments", glyph = Icons.Person, action = "Show all") { authorOnly = false }
         if (order == applet.Order.LIVE) Row(Modifier.fillMaxWidth().background(colors.unread).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(9.dp).background(colors.danger, CircleShape))
-            Label("Live · checks for new comments near the top", Modifier.padding(start = 8.dp), 14, weight = FontWeight.Bold)
+            Label("Live · refreshes every 30 seconds while you’re at the top", Modifier.padding(start = 8.dp), 14, weight = FontWeight.Bold)
         }
     }
 
@@ -466,7 +479,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                     }
                     // A folded comment keeps its first words, so one that Reddit folds itself is not a mystery.
                     val brief: @Composable () -> Unit = {
-                        val first = if (gone) "" else glance(row.body).replace('\n', ' ').let { if (it.length > 90) it.take(90).trimEnd(' ', '.', ',', ';', ':', '…') + "…" else it }
+                        val first = if (gone) "" else glance(row.body).replace('\n', ' ').let { if (it.length > 90) it.take(90).ending() else it }
                         val low = row.folded && !row.mod && held.score < -5
                         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open thread", onClick = turn).padding(start = (start + if (row.depth > 0) 31 else 31).dp, end = 16.dp, bottom = 10.dp)) {
                             Label(listOfNotNull(if (first.isEmpty()) null else "“$first”", if (under > 0) "$under ${if (under == 1) "reply" else "replies"} folded" else null).joinToString(" · ").ifEmpty { "Folded" }, size = 14, color = colors.quiet, lines = 2)

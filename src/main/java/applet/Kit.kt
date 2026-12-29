@@ -78,7 +78,26 @@ private class PressNode(private val source: InteractionSource) : Modifier.Node()
 @Composable
 fun Label(text: String, modifier: Modifier = Modifier, size: Int = 16, color: Color = colors.text, weight: FontWeight = FontWeight.Normal,
           lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified, height: Float = size * 1.3f, mono: Boolean = false, spacing: TextUnit = TextUnit.Unspecified) =
-    BasicText(text, modifier, maxLines = lines, overflow = TextOverflow.Ellipsis, style = style(size, color, weight, align, height, mono, spacing))
+    style(size, color, weight, align, height, mono, spacing).let {
+        if (lines in 2..99 && text.length > lines * 20 && text.any(STOPS::contains)) Shortened(text, modifier, lines, it)
+        else BasicText(text, modifier, maxLines = lines, overflow = TextOverflow.Ellipsis, style = it)
+    }
+
+private const val STOPS = " .,;:…"
+/** The start of a longer text, without a stop or comma right before the dots. */
+fun String.ending() = trimEnd { it in STOPS || it == '\n' } + "…"
+
+/** Where its last line is cut decides which words end it, so stops and commas before the dots go once that is known. */
+@Composable
+private fun Shortened(text: String, modifier: Modifier, lines: Int, style: TextStyle) {
+    var end by remember(text, lines, style) { mutableIntStateOf(0) }
+    BasicText(if (end > 0) text.take(end).ending() else text, modifier, maxLines = lines, overflow = TextOverflow.Ellipsis, style = style, onTextLayout = { drawn ->
+        if (end == 0 && drawn.hasVisualOverflow && drawn.lineCount > 0) {
+            val cut = drawn.getLineEnd(drawn.lineCount - 1, visibleEnd = true).coerceAtMost(text.length)
+            if (cut in 2 until text.length && (text[cut - 1] in STOPS || text[cut - 1] == '\n')) end = cut
+        }
+    })
+}
 
 /** Text large enough that a row has to give it more room. */
 val largeText @Composable get() = LocalDensity.current.fontScale > 1.3f

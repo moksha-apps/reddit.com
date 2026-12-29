@@ -248,6 +248,15 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     fun answered() { question = null }
 
     fun tell(text: String, action: String? = null, glyph: Glyph? = null, run: () -> Unit = {}) { toast = Toast(text, action, glyph, run) }
+    /** Changes the list [key] that this phone keeps, and goes on with [done] once that is saved. Otherwise it says why nothing changed. */
+    fun keep(live: Live, key: String, next: (List<String>) -> List<String>, done: () -> Unit = {}) {
+        val owner = live.account.ownerScope
+        live.scope.launch {
+            val saved = live.data.change(key, next)
+            if (live.account.ownerScope != owner) return@launch
+            if (saved) done() else tell(if (live.data.lists(key) == null) "This list couldn’t be read, so nothing was changed" else "Couldn’t save that on this phone. Nothing was changed")
+        }
+    }
     fun quiet(which: Toast) { if (toast === which) toast = null }
 
     /** Runs [act] for somebody who is signed in. Anybody else is offered to sign in first. */

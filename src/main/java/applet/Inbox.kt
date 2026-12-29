@@ -55,10 +55,11 @@ class InboxScreen : Screen {
             Rows(app, live, listing, state, topInset(BarHeight + TabsHeight),
                 empty = if (notices) Bare("You don’t have any activity yet", "Replies, votes and mentions show here.", Art.BLOOM, "Find a community") { app.choose(Tab.DISCOVER) }
                     else Bare(if (folder == Folder.UNREAD) "No unread messages" else "No messages yet", "Messages from people and moderators show here.", Art.STILL, "New message") { app.open(MessageScreen()) },
-                none = Bare("Everything here is hidden", "You hid these notifications on this phone.", Art.STILL, "Show them again") { live.data.save(HIDDEN, emptyList()) },
+                none = Bare("Everything here is hidden", "You hid these notifications on this phone.", Art.STILL, "Show them again") { app.keep(live, HIDDEN, { emptyList() }) },
                 refresh = { live.inbox.clear(); live.inbox.look() },
                 include = if (notices && hidden.isNotEmpty()) ({ it.id !in hidden }) else null,
-                header = if (!notices && folder != Folder.ALL) ({ item("folder") { Chip(folder.label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), on = true, close = true) { folder = Folder.ALL } } }) else null,
+                header = if (notices && live.data.lists(HIDDEN) == null) ({ item("unread list") { Banner("The notifications you hid couldn’t be read, so all of them show.", glyph = Icons.Warn) } })
+                    else if (!notices && folder != Folder.ALL) ({ item("folder") { Chip(folder.label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), on = true, close = true) { folder = Folder.ALL } } }) else null,
                 group = if (notices) byDay else null,
                 // Only the first heading offers to read everything, and only while something is new.
                 row = { row ->

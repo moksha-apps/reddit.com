@@ -58,7 +58,7 @@ private fun PictureOf(app: App, live: Live, post: Post) {
         Label(post.title, size = 18, weight = FontWeight.Bold, lines = 6, height = 24f)
         val warned = held.nsfw != false || held.spoiler != false
         val still = (post.media as? Stills)?.items?.firstOrNull()?.takeUnless { warned }
-        if (still != null) Picture(still.url, 1080, Modifier.fillMaxWidth().aspectRatio(still.ratio.takeIf { it > 0f }?.coerceIn(.75f, 2f) ?: 1.5f), label = "")
+        if (still != null) Picture(still.url, 1080, Modifier.fillMaxWidth().aspectRatio(still.ratio.takeIf { it > 0f }?.coerceIn(.75f, 2f) ?: 1.5f), label = "", also = still.also)
         else if (!warned && post.text.isNotEmpty()) Label(post.text, size = 15, color = colors.quiet, lines = 8, height = 23f)
         Label(listOfNotNull(if (post.hidden) null else "${short(held.score)} votes", counted(post.comments, "comment"), "reddit.com").joinToString(" · "), size = 13, color = colors.quiet)
     }

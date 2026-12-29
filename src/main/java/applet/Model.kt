@@ -9,7 +9,7 @@ sealed interface Row { val id: String }
 
 /** A picture in the sizes Reddit offers. Its addresses are signed, so no other size can be asked for. */
 @Immutable
-data class Still(val url: String, val small: String, val full: String, val width: Int, val height: Int, val text: String = "", val link: String = "") {
+data class Still(val url: String, val small: String, val full: String, val width: Int, val height: Int, val text: String = "", val link: String = "", val also: List<String> = emptyList()) {
     val ratio get() = if (width > 0 && height > 0) width.toFloat() / height else 0f
     /** Its address says it is too small to fill a card. */
     val tiny = Regex("[?&]width=(\\d+)").find(url)?.let { it.groupValues[1].toInt() < 400 } ?: false
@@ -112,7 +112,7 @@ fun JSONArray?.words(): List<String> = if (this == null) emptyList() else (0 unt
 /** A new video that Reddit has not finished yet. Until then Reddit gives it out as a link. */
 val Post.waits get() = domain == "v.redd.it" && media is Preview
 
-private fun still(from: JSONObject) = Still(from.text("u"), from.text("s"), from.text("full").ifEmpty { from.text("u") }, from.optInt("w"), from.optInt("h"), from.text("text"), from.text("link"))
+private fun still(from: JSONObject) = Still(from.text("u"), from.text("s"), from.text("full").ifEmpty { from.text("u") }, from.optInt("w"), from.optInt("h"), from.text("text"), from.text("link"), from.optJSONArray("also").words())
 
 private fun media(from: JSONObject): Media? {
     val items = from.optJSONArray("items").each(::still).filter { it.url.isNotEmpty() }

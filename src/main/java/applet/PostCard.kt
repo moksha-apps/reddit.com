@@ -359,13 +359,13 @@ private fun LinkBox(app: App, post: Post, media: Preview, wide: Int) {
     // Reddit often has only a tiny picture of a page, which would blur when it fills the card.
     if (still != null && still.tiny) {
         Row(Modifier.fillMaxWidth().clip(Corner).background(colors.field).clickable(role = Role.Button, onClickLabel = "Open link") { app.article(post) }, verticalAlignment = Alignment.CenterVertically) {
-            Picture(still.url, 320, Modifier.size(96.dp, 64.dp))
+            Picture(still.url, 320, Modifier.size(96.dp, 64.dp), also = still.also)
             LinkName(media, post)
         }
         return
     }
     Column(Modifier.fillMaxWidth().clip(Corner).background(colors.field).clickable(role = Role.Button, onClickLabel = "Open link") { app.article(post) }) {
-        still?.let { Picture(it.url, wide, Modifier.fillMaxWidth().aspectRatio(1.91f), before = it.small) }
+        still?.let { Picture(it.url, wide, Modifier.fillMaxWidth().aspectRatio(1.91f), before = it.small, also = it.also) }
         LinkName(media, post)
     }
 }

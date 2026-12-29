@@ -19,20 +19,25 @@ private val INTERESTS = listOf(
 /** What the reader likes. It stays on this phone and only decides which communities are searched for. */
 class InterestsScreen : Screen {
     override val key = "interests"
+    /** What was picked here while the stored list can't be read. */
+    private var picked by mutableStateOf(emptyList<String>())
     override val bare = true
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        val chosen = live.data.list("interests")
+        val stored = live.data.lists("interests")
+        val chosen = stored ?: picked
         Column(Modifier.fillMaxSize().background(colors.card)) {
             TopBar(app, "What are you into?") { TextButton("Skip") { app.leave() } }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Label("Pick a few, then see communities to join. What you join shapes For you.", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp), 15, colors.quiet, height = 22f)
+                if (stored == null) Label("What you picked before couldn’t be read. It’s kept as it is, and what you pick now counts only here.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 14, colors.danger, height = 21f)
                 for ((group, topics) in INTERESTS) {
                     Eyebrow(group)
                     FlowRow(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                         for (topic in topics) Chip(topic, on = topic in chosen) {
-                            live.data.save("interests", if (topic in chosen) chosen - topic else chosen + topic)
+                            val next = { list: List<String> -> if (topic in chosen) list - topic else list + topic }
+                            if (stored == null) picked = next(picked) else app.keep(live, "interests", next)
                         }
                     }
                 }

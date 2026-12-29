@@ -108,7 +108,7 @@ private fun preferences(prefs: Prefs = Prefs("preferences")) = SettingsPage("Pre
     Toggle("Blur 18+ pictures", on = app.appearance.blur) { app.appearance.blur = it }
     if (member) Way("Suggestions in Home", detail = "Opens on Reddit") { app.reveal(prefs.address, "Preferences") }
     if (member) Way("Muted communities") { app.open(MutedScreen()) }
-    Way("Hidden words", data.list("hiddenWords").size.toString()) { app.open(HiddenWordsScreen()) }
+    Way("Hidden words", data.lists("hiddenWords")?.size?.toString() ?: "Can’t be read") { app.open(HiddenWordsScreen()) }
     Eyebrow("Reading")
     val order = Order.entries.find { it.name == data.read("commentOrder") }
     Way("Default comment sort", order?.label ?: "Reddit’s choice") {

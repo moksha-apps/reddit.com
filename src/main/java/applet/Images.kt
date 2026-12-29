@@ -152,17 +152,18 @@ class Images(context: Context, private val scope: CoroutineScope) {
 
 val LocalImages = staticCompositionLocalOf<Images> { error("No image loader") }
 
-/** Draws a picture, [width] pixels wide. It fills its place and is cut at the edges, or shows whole when it should [fit].
+/** Draws a picture, [width] pixels wide. When [url] gives none, the next of [also] is tried. It fills its place and is cut at the edges, or shows whole when it should [fit].
  * Only drawing runs again when it arrives. Until then it shows [before], when a list already loaded that. */
 @Composable
-fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape = RectangleShape, label: String? = null, back: Color = colors.field, before: String = "", fit: Boolean = false, loaded: (Boolean) -> Unit = {}) {
+fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape = RectangleShape, label: String? = null, back: Color = colors.field, before: String = "", fit: Boolean = false, also: List<String> = emptyList(), loaded: (Boolean) -> Unit = {}) {
     val images = LocalImages.current
-    val picture = remember(url) { mutableStateOf(images.ready(url)) }
+    val picture = remember(url) { mutableStateOf(images.ready(url) ?: also.firstNotNullOfOrNull(images::ready)) }
     val small = remember(url) { if (before.isNotEmpty() && picture.value == null) images.ready(before) else null }
     val shown = remember(url) { androidx.compose.animation.core.Animatable(if (picture.value == null) 0f else 1f) }
     LaunchedEffect(url) {
         if (picture.value == null && url.isNotEmpty()) {
             picture.value = images.load(url, width)
+            for (next in also) if (picture.value == null && next != url && next.isNotEmpty()) picture.value = images.load(next, width)
             loaded(picture.value != null)
             shown.animateTo(1f, Motion.quick())
         }

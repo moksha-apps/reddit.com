@@ -26,13 +26,21 @@ function picture(image: Element | null, whole: Element | null = null) {
   return { u, s: sized(image, 320), full: link(attr(whole, "src") || attr(whole, "data-lazy-src")) || u, w: number(attr(image, "width")), h: number(attr(image, "height")) };
 }
 
-/** The first of these images that has an address to show. One that is empty or not loaded yet must not hide the next. */
+/**
+ * The first of these images that has an address to show. One that is empty or not loaded yet must not hide the next.
+ * An address can also turn out to give no picture, so the next two go along as `also`.
+ */
 function usable(images: Iterable<Element>, whole: Element | null = null) {
+  let first: ReturnType<typeof picture> = null;
+  const also: string[] = [];
   for (const image of images) {
     const found = picture(image, whole);
-    if (found) return found;
+    if (!found) continue;
+    first ??= found;
+    for (const one of [found.u, link(attr(image, "src"))]) if (one && one !== first.u && !also.includes(one)) also.push(one);
+    if (also.length > 1) break;
   }
-  return null;
+  return first && { ...first, ...(also.length ? { also: also.slice(0, 2) } : {}) };
 }
 
 /** Width over height, which the website works out for each post before its picture arrives. */

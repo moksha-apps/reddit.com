@@ -14,16 +14,17 @@ import org.json.JSONObject
 
 internal data class Opened(val id: String, val community: String, val title: String)
 
-internal fun parseHistory(entries: List<String>) = entries.mapNotNull {
-    runCatching { JSONObject(it) }.getOrNull()?.let { row ->
-        Opened(row.optString("id"), row.optString("sub"), row.optString("title"))
-    }
+/** Null when an entry can't be read, so that a list is never stored again without it. */
+internal fun parseHistory(entries: List<String>): List<Opened>? = entries.map {
+    val row = runCatching { JSONObject(it) }.getOrNull() ?: return null
+    Opened(row.optString("id"), row.optString("sub"), row.optString("title"))
 }
 
 fun LocalData.opened(post: Post, held: Held) {
     if (read("historyOff") == "true" || post.gone || post.removed.isNotEmpty()) return
+    val past = openedPosts ?: return
     val label = held.named(if (held.known) post.title.take(300) else "Post")
-    val entries = listOf(Opened(post.id, post.sub, label)) + history.filterNot { it.id == post.id }
+    val entries = listOf(Opened(post.id, post.sub, label)) + past.filterNot { it.id == post.id }
     save("opened", entries.take(100).map {
         JSONObject().put("id", it.id).put("sub", it.community).put("title", it.title).toString()
     })
@@ -37,6 +38,7 @@ fun LazyListScope.phoneHistory(app: App, live: Live) {
     val entries = live.data.history
     if (entries.isEmpty()) item("none") {
         if (live.data.read("historyOff") == "true") Blank("History is off", "Turn it on under Feeds on this phone in Settings.", art = Art.STILL, action = "Open settings") { app.open(SettingsScreen()) }
+        else if (live.data.openedPosts == null) Blank("Couldn’t read this list", "What’s stored is kept as it is. Posts you open now aren’t added.", art = Art.STRATA)
         else Blank("Nothing opened yet", "Posts you open show here.", art = Art.STILL)
     }
     items(entries, key = { it.id }) { entry ->

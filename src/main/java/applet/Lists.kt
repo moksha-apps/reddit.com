@@ -262,7 +262,8 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     }
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val reels = remember(listing) { Reels() }
-    val words = remember(live.data.read("hiddenWords")) { live.data.list("hiddenWords") }
+    val stored = remember(live.data.read("hiddenWords")) { live.data.lists("hiddenWords") }
+    val words = stored.orEmpty()
     // Worked out again only when the rows, the hidden words or the filter change, not each time the list is drawn.
     val filtered by remember(listing, words, include) { derivedStateOf {
         if (include == null && words.isEmpty()) listing.rows.toList() else listing.rows.filter { row ->
@@ -291,6 +292,9 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                         val shows = (if (listing.posts) "Showing posts from " else "Showing what loaded ") + listing.age + "."
                         Banner((if (listing.offline) "You’re offline. " else "Couldn’t refresh. ") + shows, glyph = if (listing.offline) Icons.Offline else Icons.Warn, action = "Try again") { pull.run() }
                     }
+                }
+                if (stored == null && listing.posts) item("unread words") {
+                    Banner("Your hidden words couldn’t be read, so no post is hidden by them.", glyph = Icons.Warn, action = "Details") { app.open(HiddenWordsScreen()) }
                 }
                 itemsIndexed(shown, { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
                     // Rows glide to a new place and fade when they go. New ones just appear, so scrolling stays calm.

@@ -38,8 +38,9 @@ private fun NoticeMenu(app: App, live: Live, row: Notice) {
     SheetTitle(row.title)
     SheetRow("Hide this notification", Icons.EyeOff, detail = "On this phone") {
         app.hide()
-        live.data.save(HIDDEN, (listOf(row.id) + live.data.list(HIDDEN)).take(300))
-        app.tell("Notification hidden", "Undo") { live.data.save(HIDDEN, live.data.list(HIDDEN) - row.id) }
+        app.keep(live, HIDDEN, { (listOf(row.id) + it).take(300) }) {
+            app.tell("Notification hidden", "Undo") { app.keep(live, HIDDEN, { it - row.id }) }
+        }
     }
     SheetRow("Turn off notifications like this", Icons.BellOff, detail = "In notification settings") { app.open(notificationSettings()) }
 }

@@ -224,17 +224,20 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
                 item("person") { ListRow({ visit(app, live, "u/$name") }, lead = { Avatar("", 36.dp, name = name) }) { Label("u/$name", size = 15, weight = FontWeight.Bold, lines = 1); Label("Go to this profile", Modifier.padding(top = 2.dp), 13, colors.quiet) } }
             }
         }
+        if (live.data.lists(past) == null) item("unread list") {
+            Label("Your recent searches couldn’t be read. They’re kept as they are, and new ones aren’t added.", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), 14, colors.quiet, height = 21f)
+        }
         if (kept.isNotEmpty()) {
             item("recent") {
                 Eyebrow(if (inside.isEmpty()) "Recent" else "Recent here", link = "Clear all") {
-                    app.ask("Clear all recent searches?", "They’re only on this phone.", "Clear all") { live.data.save(past, emptyList()) }
+                    app.ask("Clear all recent searches?", "They’re only on this phone.", "Clear all") { app.keep(live, past, { emptyList() }) }
                 }
             }
             items(kept, { "recent:$it" }) { one ->
                 val place = inside.isEmpty() && (one.startsWith("r/") || one.startsWith("u/")) && one.drop(2).matches(Regex("[A-Za-z0-9_-]+"))
                 ListRow({ if (place) visit(app, live, one) else go(one) }, Modifier.animateItem(null, Motion.grow(), Motion.fade()),
                     lead = { if (place) Avatar("", 30.dp, name = one, square = one.startsWith("r/")) else Icon(Icons.Clock, colors.quiet, size = 20.dp) },
-                    trail = { Tap(Icons.Close, "Forget $one", tint = colors.quiet, size = 18.dp) { live.data.save(past, live.data.list(past) - one) } }) { Label(one, size = 15, weight = FontWeight.Medium, lines = 1) }
+                    trail = { Tap(Icons.Close, "Forget $one", tint = colors.quiet, size = 18.dp) { app.keep(live, past, { it - one }) } }) { Label(one, size = 15, weight = FontWeight.Medium, lines = 1) }
             }
         } else if (words.isEmpty()) item("start") {
             Label(if (inside.isEmpty()) "Search for posts, communities, comments or people." else "Search the posts and comments of r/$inside.", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 30.dp), 15, colors.quiet, align = TextAlign.Center)
