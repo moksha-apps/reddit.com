@@ -163,8 +163,9 @@ class MainActivity : ComponentActivity() {
         root.addView(screen)
         val back = object : OnBackPressedCallback(true) {
             override fun handleOnBackProgressed(backEvent: BackEventCompat) = app.peek(backEvent.progress)
-            override fun handleOnBackCancelled() = app.settle()
-            override fun handleOnBackPressed() { if (!app.back()) moveTaskToBack(true); app.settle() }
+            override fun handleOnBackStarted(backEvent: BackEventCompat) = app.starting()
+            override fun handleOnBackCancelled() { app.counts(); app.settle() }
+            override fun handleOnBackPressed() { if (app.counts() && !app.back()) moveTaskToBack(true); app.settle() }
         }
         onBackPressedDispatcher.addCallback(this, back)
         // From Android 12 the system itself moves the applet aside, and it can show the home screen while the finger moves.

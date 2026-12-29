@@ -25,7 +25,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         // Somebody who was proven here keeps their pages while a check fails or starts over. They are covered, and only that person gets them back.
         val reading = live != null && (live.account.phase == Phase.READY || live.account.phase == Phase.GUEST || live.account.self != null)
-        val modal by remember(live) { derivedStateOf { live?.account?.covered != true && app.raised } }
+        val modal by remember(live) { derivedStateOf { app.raised && !app.unproven } }
         if (live != null && reading) Pages(app, live)
         else if (!app.connecting) Box(Modifier.fillMaxSize().leaves { modal }) {
             Welcome(app, live, reconnect)

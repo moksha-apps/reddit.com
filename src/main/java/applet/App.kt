@@ -242,10 +242,23 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** Somebody can see [page] and use it: it is in front, nothing covers it, and the applet itself is in front. */
     fun shows(page: Screen) = visits.ready(page) && !busy && !connecting && front && !away
 
-    /** Back closes the nearest layer first. False when nothing is left to close. */
+    /** Who could see the pages when a Back gesture began, or null without a gesture. */
+    private var began: Any? = null
+    private fun seer(): Any = if (unproven) false else live?.account?.run { losses to self?.id } ?: true
+    /** A finger starts to go back. */
+    fun starting() { began = seer() }
+    /** The gesture is over. False when the cover came or went meanwhile: it was meant for a page that is not the one in sight now. */
+    fun counts(): Boolean = (began == null || began == seer()).also { began = null }
+
+    /**
+     * Back closes the nearest layer first. False when nothing is left to close, and then the applet itself is left. That is
+     * also all it does while the owner is not proven: a page, a sheet or an editor that nobody can see is not touched.
+     */
     fun back(): Boolean = when {
+        profiles.switching -> true
+        unproven -> false
         // One movement is one Back. Another one meanwhile would close something that nobody has seen yet.
-        passing || profiles.switching -> true
+        passing -> true
         question != null -> { question = null; true }
         sheet != null -> { sheet = null; true }
         drawer -> { drawer = false; true }
@@ -266,7 +279,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     /** Shows what Back would leave behind while the finger still moves. */
     fun peek(progress: Float) {
-        if (question != null || unproven || passing) return
+        if (question != null || unproven || passing || began != null && began != seer()) return
         if (sheet != null || drawer) scope.launch { lean.snapTo(progress) } else if (!visits.top.steady) visits.peek(progress)
     }
 
