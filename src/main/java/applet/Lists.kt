@@ -241,6 +241,21 @@ fun BoxScope.PullRing(pull: Pull, top: Dp) {
         .background(colors.card, CircleShape).border(1.dp, colors.edge, CircleShape).padding(8.dp)) { Ring(size = 24.dp) }
 }
 
+/** What a list does only while its page is in front. One that is kept out of sight asks Reddit for nothing and moves no bars. */
+@Composable
+private fun InFront(app: App, listing: Listing) {
+    val front = LocalFront.current.value
+    LaunchedEffect(listing, front, app.returns, listing.failed, listing.loading) {
+        if (front && listing.tried != app.returns && !listing.loading && listing.canRetryOnReturn) {
+            listing.tried = app.returns
+            listing.retry(onReturn = true)
+        }
+    }
+    // A short message cannot be scrolled, so bars that slid away over the loading shapes would never come back.
+    val short = front && (listing.loaded || listing.failed) && listing.rows.isEmpty()
+    LaunchedEffect(short) { if (short) app.bars.show() }
+}
+
 /**
  * A list that fills the screen, with everything around it: the first shapes, an empty or closed list, a failure, the next
  * part ahead of the reader, pulling to refresh, and the video in view.
@@ -252,15 +267,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
         if (!listing.failed && !listing.loaded) listing.tried = app.returns
         listing.start()
     }
-    LaunchedEffect(listing, app.returns, listing.failed, listing.loading) {
-        if (listing.tried != app.returns && !listing.loading && listing.canRetryOnReturn) {
-            listing.tried = app.returns
-            listing.retry(onReturn = true)
-        }
-    }
-    // A short message cannot be scrolled, so bars that slid away over the loading shapes would never come back.
-    val short = (listing.loaded || listing.failed) && listing.rows.isEmpty()
-    LaunchedEffect(short) { if (short) app.bars.show() }
+    InFront(app, listing)
     var slow by remember(listing) { mutableStateOf(false) }
     LaunchedEffect(listing, listing.loading) {
         slow = false
@@ -294,9 +301,10 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     val whole by remember(listing, words, include, group) { derivedStateOf { listing.loaded && shown.size <= built } }
     // A group takes one place in the list, so counting places says nothing there about what a filter hid.
     val grouped = group != null && filtered.size == listing.rows.size
-    LaunchedEffect(listing, state, grouped, words, include, group) {
+    val front = LocalFront.current
+    LaunchedEffect(listing, state, grouped, words, include, group, front) {
         // While only the first rows are built, the end of the list says nothing about how far the reader has come.
-        snapshotFlow { whole && state.layoutInfo.totalItemsCount >= shown.size && (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 && (grouped || state.layoutInfo.totalItemsCount >= listing.rows.size) && listing.next.isNotEmpty() && !listing.loading }
+        snapshotFlow { front.value && whole && state.layoutInfo.totalItemsCount >= shown.size && (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 && (grouped || state.layoutInfo.totalItemsCount >= listing.rows.size) && listing.next.isNotEmpty() && !listing.loading }
             .distinctUntilChanged().collect { if (it) listing.more() }
     }
     SideEffect { reels.films = { shown.filterIsInstance<Post>().map { it.filled }.filter { it.media is Video && !app.covers(live, it) } } }

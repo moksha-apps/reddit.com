@@ -70,8 +70,14 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     private suspend fun earned(live: Live): List<Trophy>? { read(live); return trophies.takeIf { !failed } }
 
     @Composable
+    private fun Reads(app: App, live: Live) {
+        val front = LocalFront.current.value
+        LaunchedEffect(app.returns, front) { if (front && person == null && !app.away) read(live) }
+    }
+
+    @Composable
     override fun Draw(app: App, live: Live) {
-        LaunchedEffect(app.returns) { if (person == null && !app.away) read(live) }
+        Reads(app, live)
         val own = name.equals(live.account.self?.name, true)
         val parts = if (own) MINE else THEIRS
         val shown = part.takeIf { it in parts } ?: Part.ALL

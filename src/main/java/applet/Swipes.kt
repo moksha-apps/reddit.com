@@ -53,7 +53,7 @@ fun Swipes(app: App, live: Live, id: String, act: (Swipe) -> Unit, content: @Com
     var pull by remember { mutableStateOf<Float?>(null) }
     fun near() = (pull ?: shift.value).let { if (it * shift.value < 0f) 0f else (abs(it) / end).coerceIn(0f, 1f) }
     val doing by rememberUpdatedState(act)
-    val front by rememberUpdatedState(LocalFront.current)
+    val front = LocalFront.current
     val right by remember { derivedStateOf { shift.value >= 0f } }
     val chosen = if (right) look.swipeRight else look.swipeLeft
     val (rest, lit) = colors.field to when (chosen) { Swipe.UPVOTE -> colors.up; Swipe.DOWNVOTE -> colors.down; else -> colors.strong }
@@ -78,12 +78,12 @@ fun Swipes(app: App, live: Live, id: String, act: (Swipe) -> Unit, content: @Com
             }
             try {
                 detectHorizontalDragGestures(
-                    onDragStart = { at = 0f; caught = shift.value; pull = 0f; began = if (front) Began(app.visits.top, live.account.owner, look.swipeRight, look.swipeLeft) else null },
+                    onDragStart = { at = 0f; caught = shift.value; pull = 0f; began = if (front.value) Began(app.visits.top, live.account.owner, look.swipeRight, look.swipeLeft) else null },
                     onDragEnd = {
                         val from = began
                         val far = at
                         back()
-                        if (from != null && abs(far) > end && front && !app.unproven && app.live === live && app.visits.top === from.page &&
+                        if (from != null && abs(far) > end && front.value && !app.unproven && app.live === live && app.visits.top === from.page &&
                             live.account.owner == from.owner) doing(if (far >= 0f) from.right else from.left)
                     },
                     onDragCancel = ::back,

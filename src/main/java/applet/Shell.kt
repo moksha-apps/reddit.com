@@ -55,13 +55,16 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
     key(live.account.self?.id) {
         val visits = app.visits
         val pages = visits.pages
+        val resting = visits.resting
         val moved = visits.leaving ?: visits.top.takeIf { visits.stack.size > 1 }
         val below = if (visits.leaving != null) visits.top else visits.stack.getOrNull(visits.stack.size - 2)
         Beneath(app) {
             if (wide && !visits.top.bare) BottomBar(app, live, Modifier, rail = true)
             Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().onSizeChanged { app.pageWidth = it.width.toFloat() }.nestedScroll(app.bars)) {
-                pages.forEachIndexed { index, page ->
+                // Pages at rest are in the same row as the others, so one that comes back or goes is moved and never built again.
+                (resting + pages).forEachIndexed { index, page ->
                     key(page) {
+                        val rests = index < resting.size
                         // The page of the tab before fades out in place, below those of the open tab.
                         val old = page === visits.past
                         val upper = !old && page === moved
@@ -72,7 +75,9 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                         val paper = colors.ground
                         // Covered, it cannot be reached. It is still drawn when the page above lets it through.
                         val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
+                        val front = remember { derivedStateOf { page === visits.top } }
                         Box(Modifier.fillMaxSize().graphicsLayer {
+                            if (rests) { aside(); visits.drawn.remove(page); return@graphicsLayer }
                             val entry = visits.entry.value
                             val cover = visits.cover.value
                             var x = if (old) -entry * 28.dp.toPx() * visits.way else (1f - entry) * 28.dp.toPx() * visits.way
@@ -95,8 +100,8 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                             translationY = y
                             visits.drawn[page] = Visits.Place(x, y, solid, visits.come(page))
                         }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.leaves { !visits.ready(page) }
-                            .drawBehind { if (!page.clear && (upper && (visits.leaving != null || visits.cover.value < 1f) || index > 0 && visits.held.isNotEmpty())) drawRect(paper) }
-                            .pointerInput(Unit) { detectTapGestures { } }) { CompositionLocalProvider(LocalFront provides (page === visits.top)) { Page(page, app, live) } }
+                            .drawBehind { if (!page.clear && (upper && (visits.leaving != null || visits.cover.value < 1f) || index > resting.size && visits.held.isNotEmpty())) drawRect(paper) }
+                            .pointerInput(Unit) { detectTapGestures { } }) { CompositionLocalProvider(LocalFront provides front) { Page(page, app, live) } }
                     }
                 }
             }
@@ -114,6 +119,11 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
         if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.ground).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
     }
 }
+
+/**
+ * Keeps what was built and drawn, but out of sight and a long way off, where no finger finds it. Bringing it back only moves it.
+ */
+fun androidx.compose.ui.graphics.GraphicsLayerScope.aside() { alpha = 0f; translationX = -4f * size.width }
 
 /** A page of its own to Compose, so one page coming or going leaves the others alone. */
 @Composable

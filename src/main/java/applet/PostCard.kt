@@ -348,7 +348,7 @@ private fun VideoBox(app: App, post: Post, video: Video, wide: Int) {
             playback.want(post.id, rests = true)
             if (!video.silent) playback.hear(post.id)
         }.background(Color.Black).semantics { contentDescription = "Video: ${post.title}" }, Alignment.Center) {
-        if (playing && LocalFront.current) Reel(playback, post.id, video, Modifier.fillMaxSize())
+        if (playing && LocalFront.current.value) Reel(playback, post.id, video, Modifier.fillMaxSize())
         // The still picture stays until the first frame is really there.
         if (!playing || !playback.drawn) Picture(video.poster, wide, Modifier.fillMaxSize(), back = Color.Black)
         if (!playing) PlayMark()

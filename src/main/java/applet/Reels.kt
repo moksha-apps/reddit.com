@@ -16,8 +16,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 val LocalReels = staticCompositionLocalOf<Reels?> { null }
-/** The page is the one on top, so its videos may play. Only what asks for it is drawn again when that changes, not the whole page. */
-val LocalFront = compositionLocalOf { true }
+/** The page is the one on top, so its videos may play. It comes as a state, so only what reads it is drawn again when that changes, not every row. */
+val LocalFront = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(true) }
 
 /** Which video of a list is in view. One plays at a time: the one that shows most, once the list has rested on it. */
 class Reels {
@@ -33,7 +33,7 @@ class Reels {
 
     @Composable
     fun Watch(app: App, state: LazyListState) {
-        val front = LocalFront.current
+        val front = LocalFront.current.value
         LaunchedEffect(front, state, app.appearance.plays) {
             if (!front || !app.appearance.plays) return@LaunchedEffect
             snapshotFlow { listOf(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, count, app.playback.held, app.visits.moving, app.away || !app.front, app.sheet != null) }.collectLatest {

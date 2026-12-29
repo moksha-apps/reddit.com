@@ -275,7 +275,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         val scope = rememberCoroutineScope()
         fun name(at: Int) = queue[at].first?.id ?: queue[at].second.poster
         // It decides what plays only as the page in front. Leaving the applet or looking at Reddit itself lets go of the video.
-        val front = LocalFront.current && app.front && !app.away && live.account.covered != true
+        val front = LocalFront.current.value && app.front && !app.away && live.account.covered != true
         LaunchedEffect(front, pager.settledPage) {
             moved = pager.settledPage
             if (front && playback.failed != name(pager.settledPage)) playback.want(name(pager.settledPage), rests = true)

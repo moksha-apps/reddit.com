@@ -405,6 +405,8 @@ class Visits(private val scope: CoroutineScope, private val turning: () -> Unit,
     val cover = Part()
     private var motion: Job? = null
     private var peeking = false
+    /** The tabs that were open since the start, or since somebody else came. */
+    private var met by mutableStateOf(setOf(Tab.HOME))
 
     /** How far the page of a newly chosen tab has come in, and from which side. */
     val entry = Part()
@@ -448,6 +450,15 @@ class Visits(private val scope: CoroutineScope, private val turning: () -> Unit,
             else { below = (below + 1).coerceAtMost(list.lastIndex); list.add(below, page) }
         }
         return list
+    }
+
+    /**
+     * The pages the other tabs would show. They stay composed out of sight, so a tab that was open before comes back as it was
+     * with nothing to build. Only pages with the bottom bar are kept, because only from those can the reader change the tab.
+     */
+    val resting: List<Screen> get() {
+        val shown = pages
+        return met.filter { it != tab }.flatMap { stacks.getValue(it).takeLast(2) }.filter { !it.bare && it !in shown }
     }
 
     /** Pages are on their way. */
@@ -572,6 +583,7 @@ class Visits(private val scope: CoroutineScope, private val turning: () -> Unit,
         turn = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             cover.value = 1f
             tab = next
+            met += next
             if (still()) { past = null; held = emptyMap(); entry.value = 1f; return@launch }
             blend.value = 0f
             entry.value = 0f
@@ -592,6 +604,7 @@ class Visits(private val scope: CoroutineScope, private val turning: () -> Unit,
         leaving = null
         past = null
         tab = Tab.HOME
+        met = setOf(Tab.HOME)
         for ((tab, stack) in stacks) { stack.forEach(close); stack.clear(); tab.make?.let { stack.add(it()) } }
         cover.value = 1f
         entry.value = 1f

@@ -103,7 +103,8 @@ class HomeScreen : Screen {
                     listing.rows.filterIsInstance<Post>().maxOfOrNull { it.at }?.let { live.data.write("latest", maxOf(it, met).toString()) }
                 }
                 val seam = if (one != Feed.LATEST || met == 0L) null else listing.rows.indexOfFirst { it is Post && it.at in 1..met }.takeIf { it > 0 }?.let { listing.rows[it].id }
-                CompositionLocalProvider(LocalFront provides (LocalFront.current && one == feed)) {
+                val front = LocalFront.current
+                CompositionLocalProvider(LocalFront provides remember(front, one) { derivedStateOf { front.value && one == feed } }) {
                     Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), viewKey = viewKey, group = if (one == Feed.NEWS) ::stories else null,
                         empty = when (one) {
                             Feed.FOLLOWING -> Bare("Join a community to fill this", "Posts from places you join show here.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }

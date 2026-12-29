@@ -41,8 +41,7 @@ class InboxScreen : Screen {
         }
         val (listing, state) = held(live)
         val notices = side == Side.NOTICES
-        // Neither the number of new things nor anything else that is stored may draw the whole page again.
-        LaunchedEffect(live) { snapshotFlow { live.inbox.count }.collect { live.inbox.opened() } }
+        Seen(live)
         Framed(app, {
             Crown(app, "Inbox", lead = { Tap(Icons.Menu, "Your communities") { app.drawer = true } }) {
                 Tap(Icons.Edit, "New message") { app.open(MessageScreen()) }
@@ -71,6 +70,13 @@ class InboxScreen : Screen {
                 group = if (notices) byDay else null,
                 row = row)
         }
+    }
+
+    /** What is new counts as seen while this page is the one in front. It stands alone, so the number never draws the whole page again. */
+    @Composable
+    private fun Seen(live: Live) {
+        val front = LocalFront.current.value
+        LaunchedEffect(live, front) { if (front) snapshotFlow { live.inbox.count }.collect { live.inbox.opened() } }
     }
 
     @Composable

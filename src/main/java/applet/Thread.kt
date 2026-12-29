@@ -210,7 +210,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             }
             if (!loaded && !loading) load(live)
         }
-        val visible = LocalFront.current && app.front && !app.away && !live.account.covered
+        val visible = LocalFront.current.value && app.front && !app.away && !live.account.covered
         // It counts as opened once its title can be read in front with nothing over it. Back only shows it from below, and a
         // later clear is not undone by coming back to it.
         val open by remember { derivedStateOf { app.shows(this@ThreadScreen) } }
