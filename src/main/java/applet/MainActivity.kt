@@ -280,6 +280,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val app = app ?: return
         app.front = true
+        app.images.returns++
         scope.launch { app.exports.sweep() }
         val account = app.live?.account ?: return
         if (account.phase != Phase.READY || account.visiting) return

@@ -92,6 +92,9 @@ class Images(context: Context, private val scope: CoroutineScope) {
         memory.evictAll()
     }
 
+    /** How often the applet came to the screen. */
+    var returns by mutableIntStateOf(0)
+
     private class Holder(val hidden: () -> Boolean, val go: CancellableContinuation<Unit>)
     private val holders = LinkedHashSet<Holder>()
 
@@ -184,6 +187,7 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
     val seen = LocalSeen.current
     LaunchedEffect(url) {
         if (url.isEmpty()) return@LaunchedEffect
+        var dropped = false
         while (true) {
             if (picture.value == null) {
                 for (one in listOf(url) + also.filter { it != url }) if (picture.value == null && one.isNotEmpty()) {
@@ -193,8 +197,15 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
                 loaded(picture.value != null)
                 if (seen.value) shown.animateTo(1f, Motion.quick()) else shown.snapTo(1f)
             }
-            if (picture.value == null) return@LaunchedEffect
+            if (picture.value == null) {
+                if (!dropped) return@LaunchedEffect
+                // It was here until the phone ran short of memory. It is asked for once more each time the reader comes back to it.
+                val at = images.returns
+                snapshotFlow { !seen.value || images.returns != at }.first { it }
+                continue
+            }
             images.short { !seen.value }
+            dropped = true
             shown.snapTo(0f)
             small.value = null
             picture.value = null
