@@ -55,7 +55,7 @@ class MessageScreen(private val to: String = "", title: String = "", private val
                     Label("To $to", size = 15, weight = FontWeight.Bold)
                     Label("Subject: $title", Modifier.padding(top = 4.dp), 15, colors.quiet)
                     Entry("Why would you like to join?", "${text.length}/500", Modifier.padding(top = 16.dp)) { Field(text, { text = it.take(500) }, "", Modifier.heightIn(min = 120.dp), enabled = ready) }
-                    Label("All moderators can read this.", Modifier.padding(top = 8.dp), 13, colors.quiet)
+                    AllMods()
                     return@Column
                 }
                 if (to.isEmpty()) Entry("To") {
@@ -66,9 +66,14 @@ class MessageScreen(private val to: String = "", title: String = "", private val
                 } else Label("To $to", size = 15, weight = FontWeight.Bold)
                 Entry("Subject", modifier = Modifier.padding(top = 16.dp)) { Field(title, { title = it.replace('\n', ' ').take(100) }, "", one = true, enabled = ready) }
                 Entry("Message", modifier = Modifier.padding(top = 16.dp)) { Field(text, { text = it }, "", Modifier.heightIn(min = 140.dp), enabled = ready) }
+                if (whom().startsWith("r/")) AllMods()
             }
         }
     }
+
+    /** A message to a community reaches everyone who looks after it. */
+    @Composable
+    private fun AllMods() = Label("All moderators can read this.", Modifier.padding(top = 8.dp), 13, colors.quiet)
 
     /** A name without its first letters is a person's. */
     private fun whom() = name.trim('/', ' ').let { if (it.startsWith("u/") || it.startsWith("r/")) it else "u/$it" }
