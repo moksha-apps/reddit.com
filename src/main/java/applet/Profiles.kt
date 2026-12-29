@@ -128,6 +128,9 @@ class Profiles(private val context: Context) {
         return if (id == "default") "Main account" else if (id.isEmpty()) "your accounts" else if (number > 0) "Account $number" else "Unnamed account" + if (id in order) " " + order.indexOf(id) else ""
     }
 
+    /** Whether the account in use shares its slot with data that was not saved for its owner [scope]: of other accounts, and from signed out. */
+    fun shared(scope: String) = local().all.keys.filterNot { it.startsWith("$scope.") }.let { keys -> keys.any { !it.startsWith("guest.") } to keys.any { it.startsWith("guest.") } }
+
     fun local() = context.getSharedPreferences("local.$current", Context.MODE_PRIVATE)
 
     fun move(id: String, by: Int) {
@@ -139,18 +142,23 @@ class Profiles(private val context: Context) {
 
     /**
      * Erases what the reader agreed to in this very run of the applet, before a session opens. A stored record alone
-     * erases nothing. The sign-in goes first: when the browser keeps it, the drafts stay too. False when data is left.
+     * erases nothing. The sign-in goes first: when the browser keeps it, the drafts stay too. Only what was saved for
+     * the owner who agreed is deleted. False when some of that is left.
      */
     suspend fun clean(): Boolean {
-        val now = agreed.filter { it !in order }
+        val now = agreed.filter { it.key !in order }
         agreed.clear()
-        for (id in now) {
+        for ((id, scope) in now) {
+            val local = context.getSharedPreferences("local.$id", Context.MODE_PRIVATE)
             val done = erased(id) && withContext(Dispatchers.IO) {
-                context.getSharedPreferences("local.$id", Context.MODE_PRIVATE).edit().clear().commit() &&
-                    prefs.edit().putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() - id).remove("number.$id").remove("unfinished.$id").remove("unconfirmed.$id").commit()
+                local.edit().apply { local.all.keys.filter { it.startsWith("$scope.") }.forEach(::remove) }.commit() &&
+                    prefs.edit().apply {
+                        // What somebody else saved here stays, so this slot goes on being closed.
+                        if (local.all.isEmpty()) putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() - id)
+                    }.remove("number.$id").remove("unfinished.$id").remove("unconfirmed.$id").commit()
             }
             if (!done) return false
-            unmatched--
+            if (local.all.isEmpty()) unmatched--
         }
         return true
     }
@@ -239,7 +247,7 @@ class Profiles(private val context: Context) {
                     edit.putString("order", next.joinToString(",")).commit()
                 }
                 if (!saved) { app.tell("Couldn’t save the account choice."); return@launch }
-                if (owner != null) agreed.add(current)
+                if (owner != null) agreed[current] = owner
                 app.end()
                 live?.session?.close()
                 // A link goes along only with the change it was chosen for.
@@ -257,7 +265,7 @@ class Profiles(private val context: Context) {
     }
 
     private companion object {
-        /** What the reader agreed to erase since this process started. It is never stored. */
-        val agreed = mutableSetOf<String>()
+        /** What the reader agreed to erase since this process started, and the owner whose data that is. It is never stored. */
+        val agreed = mutableMapOf<String, String>()
     }
 }

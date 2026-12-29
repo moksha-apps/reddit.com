@@ -142,11 +142,13 @@ private fun removal(app: App) {
     val live = app.live ?: return
     val owner = live.account.owner ?: return app.tell("Open this account first, then remove it.")
     val drafts = live.data.drafts().size
-    app.ask("Remove ${app.profiles.name(app.profiles.current)}?", "You’ll be signed out here only. Everything saved here is deleted from this phone" + when (drafts) {
+    val (others, guest) = app.profiles.shared(owner)
+    app.ask("Remove ${app.profiles.name(app.profiles.current)}?", "You’ll be signed out here only. Everything saved here for this account is deleted from this phone" + when (drafts) {
         0 -> "."
         1 -> ", with 1 draft."
         else -> ", with $drafts drafts."
-    }, "Remove", danger = true) {
+    } + (if (others) " Data from another account stays on this phone, closed." else "") +
+        (if (guest) " What was saved here while signed out stays on this phone, closed." else ""), "Remove", danger = true) {
         if (live.account.owner == owner) app.profiles.remove(app, owner) else app.tell("Reddit didn’t confirm who is signed in, so nothing was removed.")
     }
 }
