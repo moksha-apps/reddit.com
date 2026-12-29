@@ -286,7 +286,8 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         // A finger going up brings the next video. One going down closes the first, and brings back the one before from the others.
         val pull = rememberDraggableState { by ->
             if (pager.currentPage == 0 && pager.currentPageOffsetFraction <= 0f && (drag.value > 0f || by > 0f || queue.size == 1)) scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(if (queue.size == 1) drag.value + by else (drag.value + by).coerceAtLeast(0f)) }
-            else pager.dispatchRawDelta(-by)
+            // The sound belongs to the video that stood still. Once a page moves it takes another press, also when the finger goes back.
+            else if (pager.dispatchRawDelta(-by) != 0f) playback.silence()
         }
         Box(Modifier.fillMaxSize().draggable(pull, Orientation.Vertical, enabled = !app.unproven, onDragStopped = { speed ->
             if (drag.value != 0f) drop(app, drag, far, speed)
