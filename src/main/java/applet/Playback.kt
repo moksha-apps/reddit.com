@@ -40,7 +40,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         private set
     var failed by mutableStateOf("")
         private set
-    /** The viewer is open, so no list picks another video. */
+    /** The viewer is the page in front, so no list picks another video. */
     var held by mutableStateOf(false)
     /** How the reader likes to watch. It holds for every video until the applet closes. */
     var loops by mutableStateOf(true)
@@ -120,6 +120,8 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             speak()
         } else { quiet(); audio.abandonAudioFocusRequest(focus) }
     }
+
+    fun mute() { if (!muted) sound() }
 
     private fun quiet() {
         muted = true

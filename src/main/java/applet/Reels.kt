@@ -36,13 +36,13 @@ class Reels {
         val front = LocalFront.current
         LaunchedEffect(front, state, app.appearance.plays) {
             if (!front || !app.appearance.plays) return@LaunchedEffect
-            snapshotFlow { listOf(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, count, app.playback.held, app.away || !app.front, app.sheet != null) }.collectLatest {
+            snapshotFlow { listOf(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, count, app.playback.held, app.visits.moving, app.away || !app.front, app.sheet != null) }.collectLatest {
                 val playback = app.playback
-                if (playback.held || app.away || !app.front) return@collectLatest
+                if (playback.held || app.visits.moving || app.away || !app.front) return@collectLatest
                 if (playback.current in boxes && share(playback.current) < .4f) playback.stop()
                 delay(250)
                 // Things may have changed while this waited.
-                if (app.sheet != null || playback.held || app.away || !app.front || !app.appearance.plays || app.live?.account?.covered != false) return@collectLatest
+                if (app.sheet != null || playback.held || app.visits.moving || app.away || !app.front || !app.appearance.plays || app.live?.account?.covered != false) return@collectLatest
                 val best = boxes.keys.maxByOrNull(::share) ?: return@collectLatest
                 if (share(best) >= .65f && best != playback.current && share(playback.current) < .65f) playback.want(best)
             }
