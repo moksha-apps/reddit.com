@@ -86,6 +86,9 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
         var text = stored
             private set
         private var dropped = false
+        /** Why what the page holds is not on the disk, or nothing when it is. */
+        var trouble by mutableStateOf<Trouble?>(null)
+            private set
         /** Its owner is here right now. */
         val open get() = prefix == owner
         /** Something else is stored now than this page knows of. */
@@ -98,13 +101,17 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
          */
         suspend fun save(still: () -> Boolean = { true }, words: () -> String): String? = lane.withLock {
             repeat(3) {
-                if (dropped || !open || moved || !still()) return null
+                if (dropped || !open || !still()) return null
+                if (moved) { trouble = Trouble.MOVED; return null }
                 val now = words()
                 if (!put(now) || moved) return null
                 if (words() == now) return now
             }
             null
         }
+
+        /** The reader wants what this page holds instead of what was stored or deleted elsewhere. */
+        fun claim() { text = stored; trouble = null }
 
         /** Deletes it, and nothing of this page is stored afterwards. What was stored elsewhere since then stays. False when it may still be there. */
         suspend fun drop(): Boolean {
@@ -120,14 +127,20 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
                 "drafted" to (kept("drafted").takeIf { now == text } ?: System.currentTimeMillis().toString()),
                 "parent" to ((if (key.substringAfter(':').startsWith("t1_")) draftDiscussion(key, parent)?.first else null) ?: kept("parent")),
                 "place" to (place?.toString() ?: kept("place")))
-            return withContext(NonCancellable) { commit(values.mapKeys { (part) -> "$owner$part.$key" }).also { text = now } }
+            return withContext(NonCancellable) { commit(values.mapKeys { (part) -> "$owner$part.$key" }).also { text = now; trouble = if (it) null else Trouble.FAILED } }
         }
     }
 
-    /** Deletes the drafts [keys] of whoever is here now. False when they may still be there. */
-    suspend fun discard(keys: Set<String>): Boolean {
-        val owner = prefix ?: return false
-        return lane.withLock { prefix == owner && commit(keys.flatMap { key -> DRAFT.map { "$owner$it.$key" to null } }.toMap()) }
+    /** Some drafts as they were when the reader was asked about them: whose they are, and what each one said. */
+    class Chosen internal constructor(internal val owner: String, internal val texts: Map<String, String?>)
+    fun choose(keys: Set<String>) = prefix?.let { owner -> Chosen(owner, keys.associateWith { prefs.getString("${owner}draft.$it", null) }) }
+
+    /** Deletes the drafts that still say what they said when they were [chosen]. Returns those, or null when any of it may still be there. */
+    suspend fun discard(chosen: Chosen): Set<String>? = lane.withLock {
+        val owner = chosen.owner
+        if (prefix != owner) return null
+        val same = chosen.texts.filter { (key, text) -> prefs.getString("${owner}draft.$key", null) == text }.keys
+        same.takeIf { commit(same.flatMap { key -> DRAFT.map { "$owner$it.$key" to null } }.toMap()) }
     }
 
     /** When a draft was last changed. */
@@ -136,12 +149,31 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     /** What the answer [key] belongs to, when what was stored about that fits the key. */
     fun place(key: String) = read("place.$key")?.let { runCatching { JSONObject(it) }.getOrNull() }?.takeIf { fits(key, read("parent.$key"), it) }
 
+    /**
+     * What the answer [key] belongs to when the address stored with it is not clear. The comment stands in the key, and
+     * everything stored has to name the same post. The address is made from these two alone.
+     */
+    fun origin(key: String): JSONObject? {
+        if (!key.startsWith("reply:")) return null
+        val old = read("place.$key")?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val id = key.substringAfter(':')
+        val posts = listOfNotNull(id.takeIf { it.startsWith("t3_") }, read("parent.$key"), old?.optString("post")).filter { it.isNotEmpty() }.distinct()
+        val (post, comment) = draftDiscussion(key, posts.singleOrNull() ?: return null) ?: return null
+        if (old != null && old.optString("id").let { it.isNotEmpty() && it != id }) return null
+        val path = "/comments/${post.drop(3)}/" + if (comment.isEmpty()) "" else "comment/${comment.drop(3)}/"
+        return JSONObject().put("id", id).put("post", post).put("path", path)
+            .put("sub", old?.optString("sub").orEmpty()).put("title", old?.optString("title").orEmpty()).put("author", old?.optString("author").orEmpty())
+    }
+
     private fun fits(key: String, parent: String?, place: JSONObject): Boolean {
         val post = place.optString("post")
         val (thread, comment) = draftDiscussion(key, parent ?: post) ?: return false
         return key.startsWith("reply:") && post == thread && place.optString("id") == comment.ifEmpty { thread } && answers(place.optString("path"), thread, comment)
     }
 }
+
+/** Why the words on a page are not stored: the disk took none, or another place has changed the draft since. */
+enum class Trouble { FAILED, MOVED }
 
 /** The parts one draft is stored in. */
 private val DRAFT = listOf("draft", "drafted", "parent", "place")

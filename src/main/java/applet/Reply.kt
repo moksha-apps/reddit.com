@@ -34,6 +34,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
         LaunchedEffect(script.text, paper) { live.store(paper) { script.text } }
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
             WriteBar(app, "Comment", "Open Reddit", script.text.isNotBlank()) { send(app, live) }
+            Unsaved(live, paper) { script.text }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Column(Modifier.fillMaxWidth().background(colors.page).ruled().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Label(if (author.isEmpty()) "Replying to a post" else "Replying to u/${author.removePrefix("u/")}", size = 13, color = colors.quiet)
@@ -85,7 +86,7 @@ class EditScreen(private val id: String, private val sub: String, private val li
     private var ready by mutableStateOf(false)
     /** An edit from before is open. It stays until the reader discards it, even when Reddit shows the same words by now. */
     private var held = false
-    private var paper: LocalData.Paper? = null
+    private var paper by mutableStateOf<LocalData.Paper?>(null)
     private var trouble by mutableStateOf("")
     /** Pictures, lists and bold words are missing here, because this page only knows plain text. */
     private val rich get() = body.orEmpty().any { it.type != "p" || it.words.marks.isNotEmpty() || it.quoted }
@@ -101,6 +102,7 @@ class EditScreen(private val id: String, private val sub: String, private val li
         LaunchedEffect(script.text, ready) { if (ready) live.store(paper, ::words) }
         val open = ready && !cut
         WriteBar(app, if (whole) "Edit post" else "Edit comment", "Open Reddit", open && script.text.isNotBlank() && script.text != before) { send(app, live) }
+        Unsaved(live, paper, ::words)
         if (!ready) {
             if (trouble.isEmpty()) { if (waiting) Bones(count = 1, pictures = false) } else Failure("Your post didn’t load", "Check your connection and try again.") { live.scope.launch { fill(live) } }
         } else if (cut) Blank(Bare("This is too long to edit here", "Reddit’s own page has all of it.", Art.STRATA, "Edit on Reddit") { app.leave(); app.reveal(link, "Edit") })

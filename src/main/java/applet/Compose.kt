@@ -47,7 +47,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private var spoiler by mutableStateOf(false)
     private var affiliate by mutableStateOf(false)
     private var replies by mutableStateOf(true)
-    private var paper: LocalData.Paper? = null
+    private var paper by mutableStateOf<LocalData.Paper?>(null)
     /** What the stored draft looks like in here. It stays as it was stored, readable or not, until the reader changes something. */
     private var untouched: String? = null
     /** How many pictures the draft had. The reader has to pick them again. */
@@ -68,7 +68,8 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private val titleLimit get() = rules?.head?.optInt("titleLimit")?.takeIf { it > 0 } ?: 300
     private val needsFlair get() = rules?.head?.optBoolean("required") == true
     private val needsBody get() = kind == Kind.TEXT && cross == null && rules?.head?.optBoolean("body") == true
-    private val changed get() = title != cross?.title.orEmpty() || body.text.isNotBlank() || link.isNotBlank() || shots.isNotEmpty() || unassigned.isNotEmpty() || missing > 0 || options.any { it.isNotBlank() }
+    private val changed get() = title != cross?.title.orEmpty() || body.text.isNotBlank() || link.isNotBlank() || shots.isNotEmpty() || unassigned.isNotEmpty() || missing > 0 ||
+        options.size != 2 || options.any { it.isNotBlank() } || days != 3 || flair != null || adult || spoiler || affiliate || !replies
 
     private val types get() = rules?.head?.optJSONArray("types")?.words().orEmpty()
     private fun allowed(one: Kind) = one == Kind.POLL || cross != null || types.isEmpty() || one.word in types || one == Kind.PHOTO && "GALLERY" in types
@@ -120,6 +121,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
             if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", changed, { DraftsLink(app, true) }) { app.keepDraft(paper, ::kept) }
             else WriteBar(app, if (cross == null) "New post" else "Crosspost", "Open Reddit", idle && sub.isNotEmpty() && title.isNotBlank(), { if (cross == null) DraftsLink(app, idle) }) { check(app, live) }
+            Unsaved(live, paper, ::kept)
             Row(Modifier.fillMaxWidth().background(colors.page).ruled().heightIn(min = 52.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clickable(idle, role = Role.Button, onClickLabel = "Choose where to post") { app.open(PickScreen(if (cross == null) "Post to" else "Crosspost to") { go(it) }) }.heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (sub.isEmpty()) Icon(Icons.Communities, colors.accent, Modifier.padding(end = 10.dp), 22.dp)
@@ -364,7 +366,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         app.handOver(paper, ::kept, words, open, if (cross == null) "Post on Reddit" else "Crosspost on Reddit")
     }
 
-    private fun kept() = JSONObject().put("sub", sub).put("kind", kind.name).put("title", title).put("body", body.text).put("link", link).put("adult", adult).put("spoiler", spoiler).put("flair", flair?.id ?: savedFlair)
+    internal fun kept() = JSONObject().put("sub", sub).put("kind", kind.name).put("title", title).put("body", body.text).put("link", link).put("adult", adult).put("spoiler", spoiler).put("flair", flair?.id ?: savedFlair)
         .put("affiliate", affiliate).put("silent", !replies).put("options", JSONArray(options)).put("days", days).put("files", if (shots.isEmpty()) missing else shots.size)
         .put("notes", listOf(unassigned, notes()).filter { it.isNotBlank() }.joinToString("\n\n")).toString()
 
@@ -386,8 +388,15 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         if (missing > 0) say(if (kind == Kind.VIDEO) "Pick the video again before posting." else "Pick the pictures again before posting.")
     }
 
-    /** Forgets everything written here, because its draft was deleted. */
-    fun empty(live: Live) {
+    /** Its draft was deleted when this page held [before]. What was written since then was not part of that, so it stays and is stored anew. */
+    fun lost(live: Live, before: String?) {
+        if (kept() == before) return empty(live)
+        paper = live.drafts.paper(key)
+        live.store(paper) { if (changed) kept() else "" }
+    }
+
+    /** Forgets everything written here. */
+    private fun empty(live: Live) {
         title = cross?.title.orEmpty(); body.text = ""; link = ""; unassigned = ""; missing = 0; untouched = null; flair = null; savedFlair = null
         options.clear(); options.addAll(listOf("", ""))
         kind = Kind.TEXT; adult = false; spoiler = false; affiliate = false; replies = true; days = 3

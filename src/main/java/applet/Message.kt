@@ -19,7 +19,7 @@ class MessageScreen(private val to: String = "", title: String = "", private val
     private var title by mutableStateOf(title)
     private val first = title
     private var text by mutableStateOf("")
-    private var paper: LocalData.Paper? = null
+    private var paper by mutableStateOf<LocalData.Paper?>(null)
     /** What the stored draft looks like in here. It stays as it was stored, readable or not, until the reader changes something. */
     private var untouched: String? = null
     private var trouble by mutableStateOf("")
@@ -49,6 +49,7 @@ class MessageScreen(private val to: String = "", title: String = "", private val
         }
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
             WriteBar(app, if (joining) "Ask to join" else if (to.startsWith("r/")) "Message mods" else "New message", "Open Reddit", known.matches(whom()) && title.isNotBlank() && text.isNotBlank() && text.length <= 10_000) { send(app, live) }
+            Unsaved(live, paper, ::savedMessage)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
                 Trouble(app, trouble, Actions.target("message", whom()))
                 HandNote(Modifier.padding(bottom = 14.dp))

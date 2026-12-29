@@ -51,16 +51,22 @@ class DraftsScreen(private val from: String = "") : Screen {
         }
     }
 
-    private fun delete(app: App, live: Live, keys: Set<String>) =
+    private fun delete(app: App, live: Live, keys: Set<String>) {
+        // What the reader is asked about is what may be deleted, not what is written there later.
+        val picked = live.drafts.choose(keys)
         app.ask(if (keys.size == 1) "Delete this draft?" else "Delete ${keys.size} drafts?", if (keys.size == 1) "It can’t be brought back." else "They can’t be brought back.", "Delete", danger = true) {
+            // The composer under this page still holds what was in its draft, and the reader can go back to it while this is on its way.
+            val editor = if (from in keys) app.visits.stack.filterIsInstance<ComposeScreen>().find { it.key == from } else null
+            val before = editor?.kept()
             app.scope.launch {
-                if (!live.drafts.discard(keys)) app.tell("Couldn’t delete that. Try again.")
-                // The composer under this page still holds what was in its draft.
-                else if (from in keys) app.visits.stack.filterIsInstance<ComposeScreen>().find { it.key == from }?.empty(live)
+                val gone = picked?.let { live.drafts.discard(it) } ?: return@launch app.tell("Couldn’t delete that. Try again.")
+                if (gone.size < keys.size) app.tell("A draft changed meanwhile, so it was kept.")
+                if (editor != null && from in gone) editor.lost(live, before)
             }
             choosing = false
             chosen = emptySet()
         }
+    }
 
     private fun read(live: Live, key: String, text: String): Unsent? {
         val at = live.drafts.drafted(key)
@@ -101,11 +107,22 @@ class DraftsScreen(private val from: String = "") : Screen {
         val post = draftDiscussion(key, live.drafts.read("parent.$key"))
         when {
             key.startsWith("message:") -> app.open(MessageScreen.of(key, live.drafts[key].orEmpty()))
-            place != null && key.startsWith("reply:") -> app.open(ReplyScreen(place.optString("id"), place.optString("post"), place.optString("path"), place.optString("sub"), place.optString("title"), place.optString("author")))
+            place != null && key.startsWith("reply:") -> reply(app, place)
+            key.startsWith("reply:") -> app.show {
+                val origin = live.drafts.origin(key)
+                SheetTitle("Where this comment goes isn’t clear")
+                Label(if (origin == null) "What was saved about it names no single post. You can still copy your words." else "The address saved with it doesn’t fit, but the ${if (origin.optString("id").startsWith("t3_")) "post" else "comment"} it answers is known. Check on Reddit’s page that it is the right one.", Modifier.padding(16.dp), 15, colors.quiet)
+                if (origin != null) SheetRow("Continue writing", Icons.Edit) { app.hide(); reply(app, origin) }
+                if (post != null) SheetRow("Open the discussion", Icons.Comment) { app.hide(); app.open(ThreadScreen(post.first, comment = post.second)) }
+                SheetRow("Copy text", Icons.Copy) { app.hide(); app.copy(live.drafts[key].orEmpty(), "Your words") }
+            }
             post != null -> app.open(ThreadScreen(post.first, comment = post.second))
             else -> app.tell("Open the post it belongs to and it will be there")
         }
     }
+
+    private fun reply(app: App, place: JSONObject) =
+        app.open(ReplyScreen(place.optString("id"), place.optString("post"), place.optString("path"), place.optString("sub"), place.optString("title"), place.optString("author")))
 
     override suspend fun top(app: App) { list.animateScrollToItem(0) }
 

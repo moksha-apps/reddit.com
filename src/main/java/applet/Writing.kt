@@ -116,9 +116,17 @@ fun WriteBar(app: App, title: String, word: String, ready: Boolean, more: @Compo
         Pill(word, Modifier.padding(end = 8.dp), enabled = ready, action = send)
     }
 
-/** Stores what changed while the reader writes. It goes on when the page closes, so the last words are not lost with it. */
+/** Stores what changed while the reader writes, or what the disk did not take before. It goes on when the page closes, so the last words are not lost with it. */
 fun Live.store(draft: LocalData.Paper?, text: () -> String) {
-    if (draft != null && draft.text.orEmpty() != text()) scope.launch { draft.save(words = text) }
+    if (draft != null && (draft.trouble != null || draft.text.orEmpty() != text())) scope.launch { draft.save(words = text) }
+}
+
+/** Stays on a page for writing while its words are not stored. */
+@Composable
+fun Unsaved(live: Live, draft: LocalData.Paper?, text: () -> String) = when (draft?.trouble) {
+    Trouble.FAILED -> Banner("Couldn’t save your draft. These words are only on this page.", action = "Try again") { live.store(draft, text) }
+    Trouble.MOVED -> Banner("This draft was changed or deleted somewhere else, so these words aren’t being saved.", action = "Save these") { draft.claim(); live.store(draft, text) }
+    null -> Unit
 }
 
 /** Says why [draft] could not be stored, on the page that still has the words. */
