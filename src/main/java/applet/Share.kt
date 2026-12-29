@@ -60,7 +60,7 @@ private fun PictureOf(app: App, live: Live, post: Post) {
         val still = (post.media as? Stills)?.items?.firstOrNull()?.takeUnless { warned }
         if (still != null) Picture(still.url, 1080, Modifier.fillMaxWidth().aspectRatio(still.ratio.takeIf { it > 0f }?.coerceIn(.75f, 2f) ?: 1.5f), label = "", also = still.also)
         else if (!warned && post.text.isNotEmpty()) Label(post.text, size = 15, color = colors.quiet, lines = 8, height = 23f)
-        Label(listOfNotNull(if (post.hidden) null else "${short(held.score)} votes", counted(post.comments, "comment"), "reddit.com").joinToString(" · "), size = 13, color = colors.quiet)
+        Label(listOfNotNull(if (post.hidden) null else "${short(held.score)} votes", post.comments?.let { counted(it, "comment") }, "reddit.com").joinToString(" · "), size = 13, color = colors.quiet)
     }
     Pill("Save to your photos", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), wide = true, enabled = !busy) {
         busy = true

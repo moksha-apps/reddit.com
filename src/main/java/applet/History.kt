@@ -11,31 +11,46 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
+import org.json.JSONTokener
 
-/** A post as it was when it was opened. What an older entry did not keep, or Reddit hid, is null. */
-internal data class Opened(val id: String, val community: String, val title: String, val at: Long? = null, val score: Long? = null, val comments: Long? = null)
+/**
+ * A post as it was when it was opened. What an older entry did not keep, or Reddit hid, is null. [stored] is the entry as
+ * it stands on this phone, so storing the list again leaves every other entry as it was.
+ */
+internal class Opened(val id: String, val community: String, val title: String, val at: Long?, val score: Long?, val comments: Long?, val stored: String)
 
-/** Null when an entry can't be read, so that a list is never stored again without it. */
-internal fun parseHistory(entries: List<String>): List<Opened>? = entries.map {
-    val row = runCatching { JSONObject(it) }.getOrNull() ?: return null
-    Opened(row.optString("id"), row.optString("sub"), row.optString("title"), row.count("at"), row.count("score"), row.count("comments"))
+internal fun opened(post: Post, held: Held): Opened {
+    val title = held.named(if (held.known) post.title.take(300) else "Post")
+    val score = if (post.hidden) null else held.score
+    return Opened(post.id, post.sub, title, post.at, score, post.comments, JSONObject().put("id", post.id).put("sub", post.sub)
+        .put("title", title).put("at", post.at).put("score", score).put("comments", post.comments).toString())
 }
 
-private fun JSONObject.count(name: String) = (opt(name) as? Number)?.toLong()
+private val postId = Regex("t3_[a-z0-9]+")
 
-fun LocalData.opened(post: Post, held: Held) {
-    if (read("historyOff") == "true" || post.gone || post.removed.isNotEmpty()) return
-    val past = openedPosts ?: return
-    val label = held.named(if (held.known) post.title.take(300) else "Post")
-    val entries = listOf(Opened(post.id, post.sub, label, post.at, if (post.hidden) null else held.score, post.comments)) + past.filterNot { it.id == post.id }
-    save("opened", entries.take(100).map {
-        JSONObject().put("id", it.id).put("sub", it.community).put("title", it.title)
-            .put("at", it.at).put("score", it.score).put("comments", it.comments).toString()
-    })
+/** The entries of a stored history, or null when any of them is not what this app stores. Such a list is only read, and never stored again. */
+internal fun parseHistory(entries: List<String>): List<Opened>? {
+    val seen = HashSet<String>()
+    return entries.map { stored ->
+        val row = wholeJson(stored) as? JSONObject ?: return null
+        fun words(name: String) = row.opt(name) as? String
+        // Older entries have no numbers. One that is there has to be a number.
+        for (name in listOf("at", "score", "comments")) if (row.has(name) && row.opt(name) !is Number) return null
+        fun count(name: String) = (row.opt(name) as? Number)?.toLong()
+        val id = words("id")?.takeIf { postId.matches(it) && seen.add(it) } ?: return null
+        Opened(id, words("sub") ?: return null, words("title") ?: return null, count("at"), count("score"), count("comments"), stored)
+    }
 }
+
+/** The one JSON value in [text], or null when it does not parse or something follows it. */
+internal fun wholeJson(text: String): Any? = runCatching { JSONTokener(text).run { nextValue().takeIf { nextClean() == '\u0000' } } }.getOrNull()
+
+/** Whether the post was opened here. A row that asks this is only drawn again when its own answer changes. */
+@Composable
+fun LocalData.wasOpened(id: String): Boolean = remember(this, id) { derivedStateOf { id in openedIds } }.value
 
 /** Forgets what was opened, once the reader agrees. */
-fun App.clearHistory(live: Live) = ask("Clear your history?", "Removes posts you’ve opened from this list.", "Clear", danger = true) { live.data.write("opened", null) }
+fun App.clearHistory(live: Live) = ask("Clear your history?", "Removes posts you’ve opened from this list.", "Clear", danger = true) { live.data.forgetOpened() }
 
 /** How the posts opened on this phone are ordered. */
 enum class Past(val label: String, val detail: String) {
@@ -51,7 +66,7 @@ fun LazyListScope.phoneHistory(app: App, live: Live, order: Past = Past.RECENT) 
     }
     if (entries.isEmpty()) item("none") {
         if (live.data.read("historyOff") == "true") Blank("History is off", "Turn it on under Feeds on this phone in Settings.", art = Art.STILL, action = "Open settings") { app.open(SettingsScreen()) }
-        else if (live.data.openedPosts == null) Blank("Couldn’t read this list", "What’s stored is kept as it is. Posts you open now aren’t added.", art = Art.STRATA)
+        else if (live.data.openedDamaged) Blank("Couldn’t read this list", "What’s stored is kept as it is. Posts you open now aren’t added.", art = Art.STRATA)
         else Blank("Nothing opened yet", "Posts you open show here.", art = Art.STILL)
     }
     items(entries, key = { it.id }) { entry ->

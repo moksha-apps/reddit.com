@@ -9,7 +9,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -28,7 +27,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
         LaunchedEffect(Unit) {
             live.drafts.ready()
             if (paper == null) paper = live.drafts.paper(key, post, place())?.also { script.text = it.text.orEmpty() }
-            delay(Motion.arrive)
+            live.rest()
             runCatching { field.requestFocus() }
         }
         LaunchedEffect(script.text, paper) { live.store(paper) { script.text } }
@@ -96,7 +95,7 @@ class EditScreen(private val id: String, private val sub: String, private val li
         val field = remember { FocusRequester() }
         LaunchedEffect(Unit) {
             fill(live)
-            delay(Motion.arrive)
+            live.rest()
             runCatching { field.requestFocus() }
         }
         LaunchedEffect(script.text, ready) { if (ready) live.store(paper, ::words) }

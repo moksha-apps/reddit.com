@@ -1,5 +1,5 @@
 import type { Area, Result, Row } from "../area.ts";
-import { attr, has, link, number, sized, time, words } from "../dom.ts";
+import { attr, count, has, link, number, sized, time, words } from "../dom.ts";
 import { excerpt } from "../rich.ts";
 import { html, publicHtml } from "../transport.ts";
 import { following, leads, named, place, route, stray } from "../posts.ts";
@@ -55,10 +55,10 @@ function found(node: Element): Row | null {
     if (astray !== undefined || !title) return stray("post", id, href(astray));
     const from = area(address);
     const media = node.querySelector('[data-testid="search_post_thumbnail"] img, img[data-post-media-primary]');
-    const [score = 0, comments = 0] = numbers(node.querySelector('[data-testid="search-counter-row"]'));
+    const [votes, said] = node.querySelectorAll('[data-testid="search-counter-row"] faceplate-number');
     return { k: "found", id, path: address, title: attr(title, "aria-label") || words(title ?? null), sub: from?.[2] ?? "", subName: from ? `${from[1] === "r" ? "r" : "u"}/${from[2]}` : "",
       icon: link(attr([...node.querySelectorAll("img")].find(one => one !== media && /community|styles|thumbs|avatar/i.test(attr(one, "src"))), "src")),
-      at: time(attr(node.querySelector("faceplate-timeago"), "ts")), score, comments, image: sized(media, 640), w: number(attr(media, "width")), h: number(attr(media, "height")),
+      at: time(attr(node.querySelector("faceplate-timeago"), "ts")), score: number(attr(votes, "number")), comments: count(attr(said, "number")), image: sized(media, 640), w: number(attr(media, "width")), h: number(attr(media, "height")),
       // An icon proves a warning. Its absence proves nothing here, so the applet asks for the post itself.
       nsfw: node.querySelector('[icon-name*="nsfw"], .nsfw') ? true : null, spoiler: node.querySelector('[icon-name*="spoiler"]') ? true : null };
   }

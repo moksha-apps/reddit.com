@@ -157,7 +157,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
     @Composable
     override fun Draw(app: App, live: Live) {
         val focus = LocalFocusManager.current
-        LaunchedEffect(Unit) { if (writing && asked.isEmpty()) { delay(Motion.typing); runCatching { field.requestFocus() } } }
+        LaunchedEffect(Unit) { if (writing && asked.isEmpty()) { live.rest(); runCatching { field.requestFocus() } } }
         LaunchedEffect(text, writing, inside) {
             ideas = emptyList()
             if (!writing || suggestionsBlocked || inside.isNotEmpty() || text.trim().length < 2 ||

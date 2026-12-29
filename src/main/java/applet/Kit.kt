@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.node.*
@@ -87,11 +88,20 @@ private const val STOPS = " .,;:…"
 /** The start of a longer text, without a stop or comma right before the dots. */
 fun String.ending() = trimEnd { it in STOPS || it == '\n' } + "…"
 
-/** Where its last line is cut decides which words end it, so stops and commas before the dots go once that is known. */
+/**
+ * Where its last line is cut decides which words end it, so stops and commas before the dots go once that is known.
+ * The cut holds for one width. In another one the whole text is laid out again.
+ */
 @Composable
 private fun Shortened(text: String, modifier: Modifier, lines: Int, style: TextStyle) {
-    var end by remember(text, lines, style) { mutableIntStateOf(0) }
-    BasicText(if (end > 0) text.take(end).ending() else text, modifier, maxLines = lines, overflow = TextOverflow.Ellipsis, style = style, onTextLayout = { drawn ->
+    val scale = LocalDensity.current
+    var end by remember(text, lines, style, scale) { mutableIntStateOf(0) }
+    val width = remember { intArrayOf(-1) }
+    BasicText(if (end > 0) text.take(end).ending() else text, modifier.layout { it, room ->
+        // Changing this while measuring lays the text out once more, from all of it.
+        if (width[0] != room.maxWidth) { width[0] = room.maxWidth; end = 0 }
+        it.measure(room).run { layout(this.width, this.height) { place(0, 0) } }
+    }, maxLines = lines, overflow = TextOverflow.Ellipsis, style = style, onTextLayout = { drawn ->
         if (end == 0 && drawn.hasVisualOverflow && drawn.lineCount > 0) {
             val cut = drawn.getLineEnd(drawn.lineCount - 1, visibleEnd = true).coerceAtMost(text.length)
             if (cut in 2 until text.length && (text[cut - 1] in STOPS || text[cut - 1] == '\n')) end = cut
@@ -263,6 +273,9 @@ fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = tru
 /** 1234 as "1.2K". */
 /** A number with its word, as "1 comment" or "2.1K comments". */
 fun counted(value: Long, word: String) = "${short(value)} $word" + if (value == 1L) "" else "s"
+
+/** What the button to the comments says. The number stays away when Reddit did not give one. */
+fun remarks(comments: Long?) = if (comments == null) "Comments" else counted(comments, "comment")
 
 fun short(value: Long): String {
     val size = kotlin.math.abs(value)

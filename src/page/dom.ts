@@ -4,6 +4,9 @@ export const has = (node: Element | null | undefined, name: string): boolean => 
 export const words = (node: Element | null | undefined): string => (node?.textContent ?? "").trim().replace(/\s+/g, " ");
 export const number = (text: string | null | undefined): number => { const value = Number(text); return Number.isFinite(value) ? value : 0; };
 
+/** A number the page may leave out. What it does not say is null, and not zero. */
+export const count = (text: string): number | null => /^\d+$/.test(text) ? Number(text) : null;
+
 /** Milliseconds. The website writes both `2026-12-24T10:22:49.714000+0000` and plain ISO dates. */
 export function time(text: string): number {
   const value = Date.parse(text.replace(/(\.\d{3})\d+/, "$1").replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));

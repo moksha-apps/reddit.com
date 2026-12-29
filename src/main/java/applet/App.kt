@@ -67,6 +67,7 @@ class Live(private val app: App, val session: Session, val scope: CoroutineScope
     val data = LocalData(app.profiles.local(), account)
     val recents = Recents(this, app.profiles.handle == null)
     val drafts get() = data
+    init { scope.launch { data.follow() } }
     /** Waits until no page moves. */
     suspend fun rest() = app.visits.rest()
 }
@@ -393,13 +394,14 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
     private suspend fun built() { androidx.compose.runtime.withFrameNanos { } }
 
     /** Waits until no page moves, so what arrives meanwhile is not built in the middle of a movement. It never waits for long. */
-    suspend fun rest() { withTimeoutOrNull(600) { snapshotFlow { leaving == null && cover.value == 1f && entry.value == 1f }.first { it } } }
+    suspend fun rest() { withTimeoutOrNull(600) { snapshotFlow { leaving == null && past == null && cover.value == 1f && entry.value == 1f }.first { it } } }
 
     fun push(screen: Screen) {
         motion?.cancel()
         peeking = false
         leaving = null
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (still()) { cover.snapTo(1f); stack.add(screen); return@launch }
             cover.snapTo(0f)
             stack.add(screen)
             built()
@@ -422,7 +424,8 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
         val led = peeking
         peeking = false
         leaving = stack.removeAt(stack.lastIndex).also(close)
-        motion = scope.launch {
+        motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (still()) { leaving = null; cover.snapTo(1f); return@launch }
             built()
             // A page that a finger already moved goes on from there at once.
             cover.animateTo(0f, if (led) Motion.settle() else if (leaving?.rises == true) Motion.fall() else Motion.pageAway())
@@ -456,21 +459,40 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
     val entry = Animatable(1f)
     var way = 1
         private set
+    /** The page of the tab before. It fades out while the new one comes in, from as much as [seen] of it showed. */
+    var past by mutableStateOf<Screen?>(null)
+        private set
+    var seen = 1f
+        private set
+    private var turn: Job? = null
 
+    /** Goes to another tab. During a change it goes on from there: back to the tab that still fades out, or away from the one half come in. */
     fun select(next: Tab) {
+        motion?.cancel()
+        turn?.cancel()
+        peeking = false
         leaving = null
+        val old = top
+        val before = past
         way = if (next > tab) 1 else -1
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        turn = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             cover.snapTo(1f)
-            entry.snapTo(0f)
+            val far = entry.value
             tab = next
-            built()
+            if (still()) { past = null; entry.snapTo(1f); return@launch }
+            val back = top === before
+            entry.snapTo(if (back) 1f - far else 0f)
+            seen = if (back) 1f else far
+            past = old
+            if (!back) built()
             entry.animateTo(1f, Motion.tab())
+            past = null
         }
     }
 
     fun clear() {
         leaving = null
+        past = null
         tab = Tab.HOME
         for ((tab, stack) in stacks) { stack.forEach(close); stack.clear(); tab.make?.let { stack.add(it()) } }
     }

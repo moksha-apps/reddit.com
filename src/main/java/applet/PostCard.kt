@@ -70,7 +70,7 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
-    val opened = post.id in live.data.openedIds
+    val opened = live.data.wasOpened(post.id)
     val density = LocalView.current ?: app.appearance.density
     val touch = LocalHapticFeedback.current
     val menu = { app.show { PostSheet(app, live, post) } }
@@ -83,7 +83,7 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
                 Column(Modifier.weight(1f)) {
                     Label((if (inside.isNotEmpty() || post.personal) who(post) else post.subName) + " · " + ago(post.at), size = 13, color = colors.quiet, lines = 1)
                     Label(post.title, Modifier.padding(vertical = 3.dp), 15, ink, FontWeight.Bold, 2, height = 20f)
-                    Label(listOfNotNull(if (post.hidden) null else counted(held.score, "vote"), counted(post.comments, "comment"), if (held.nsfw == true) "18+" else null, if (held.spoiler == true) "Spoiler" else null).joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
+                    Label(listOfNotNull(if (post.hidden) null else counted(held.score, "vote"), post.comments?.let { counted(it, "comment") }, if (held.nsfw == true) "18+" else null, if (held.spoiler == true) "Spoiler" else null).joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
                 }
                 VoteTap(1, held, post.archived) { app.vote(live, post.id, 1, post.archived) }
                 Tap(Icons.Dots, "More options", tint = colors.quiet, size = 20.dp, action = menu)
@@ -256,10 +256,10 @@ fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, rep
     val say: @Composable () -> Unit = {
         val source = remember { MutableInteractionSource() }
         Box(Modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Open comments") { reply?.invoke() ?: app.open(ThreadScreen(post.id, post.sub, start = post)) }
-            .semantics(true) { contentDescription = counted(post.comments, "comment") }, Alignment.Center) {
+            .semantics(true) { contentDescription = remarks(post.comments) }, Alignment.Center) {
             Row(Modifier.height(tall(42.dp)).clip(colors.button).indication(source, LocalIndication.current).background(colors.well).border(1.dp, colors.edge, colors.button).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Comment, colors.text, size = 19.dp)
-                Label(short(post.comments), Modifier.padding(start = 7.dp).clearAndSetSemantics { }, 14, colors.text, FontWeight.Bold, 1)
+                post.comments?.let { Label(short(it), Modifier.padding(start = 7.dp).clearAndSetSemantics { }, 14, colors.text, FontWeight.Bold, 1) }
             }
         }
     }

@@ -92,7 +92,7 @@ fun FoundCard(app: App, live: Live, row: Found) {
     val post = remember(row) { row.post }
     val held = live.marks.of(row.id)
     if (held.gone) return
-    val opened = row.id in live.data.openedIds
+    val opened = live.data.wasOpened(row.id)
     val open = { app.open(ThreadScreen(row.id, row.sub)) }
     Column(Modifier.fillMaxWidth().background(colors.card).ruled().semantics { if (opened) stateDescription = "Opened before" }.clickable(role = Role.Button, onClickLabel = "Open post", onClick = open)) {
         PostHead(app, live, post, "", { app.show { PostSheet(app, live, post) } })

@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,7 +27,8 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     fun read(key: String): String? {
         changes
         val owner = prefix ?: return null
-        return prefs.getString(owner + key, null)
+        // A value of another kind counts as unreadable, not as missing, since a missing one may be replaced.
+        return try { prefs.getString(owner + key, null) } catch (_: ClassCastException) { DAMAGED }
     }
 
     fun write(key: String, value: String?) = write(key to value)
@@ -44,16 +46,49 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     fun list(key: String) = lists(key).orEmpty()
     private fun decodeList(value: String?): List<String>? {
         if (value == null) return emptyList()
-        val stored = runCatching { JSONArray(value) }.getOrNull() ?: return null
+        val stored = wholeJson(value) as? JSONArray ?: return null
         return List(stored.length()) { stored.opt(it) as? String ?: return null }
     }
 
-    // Editing a draft also updates changes. Only parse the history again when its stored text changes.
-    private val openedRows by derivedStateOf(structuralEqualityPolicy()) { read("opened") }
-    /** The posts opened here, or null when a part of the list can't be read. */
-    internal val openedPosts by derivedStateOf { decodeList(openedRows)?.let(::parseHistory) }
-    internal val history get() = openedPosts.orEmpty()
-    val openedIds by derivedStateOf { history.mapTo(HashSet()) { it.id } }
+    /** The history of [owner] as it was last read from [text]. Its [posts] are null when a part of it can't be read. */
+    private class Past(val owner: String?, val text: String?, val posts: List<Opened>?) { val ids = posts.orEmpty().mapTo(HashSet()) { it.id } }
+    private var past by mutableStateOf(Past(null, null, emptyList()))
+    private fun past(owner: String?, text: String?) = Past(owner, text, decodeList(text)?.let(::parseHistory))
+    // The last reading stays until the next one is ready, but never past a clear or for somebody else.
+    private val opens get() = past.takeIf { it.owner == prefix && read("opened") != null }
+    internal val history get() = opens?.posts.orEmpty()
+    val openedDamaged get() = opens?.let { it.posts == null } == true
+    val openedIds: Set<String> get() = opens?.ids.orEmpty()
+
+    /** Reads the history again, away from the main thread, each time its owner or its stored text changes. */
+    suspend fun follow() = snapshotFlow { prefix to read("opened") }.collectLatest { (owner, text) ->
+        if (past.owner != owner || past.text != text) past = withContext(Dispatchers.Default) { past(owner, text) }
+    }
+
+    /** One post is added to the history at a time, in the order they were opened. */
+    private val log = Mutex()
+    private var clears = 0
+    fun forgetOpened() { clears++; write("opened", null) }
+
+    /** Puts [post] at the head of the history. A clear or a change of owner that comes first wins. */
+    suspend fun opened(post: Post, held: Held) {
+        val owner = prefix ?: return
+        if (post.gone || post.removed.isNotEmpty()) return
+        val clear = clears
+        val entry = applet.opened(post, held)
+        fun still() = prefix == owner && clears == clear && read("historyOff") != "true"
+        log.withLock {
+            if (!still()) return
+            val text = read("opened")
+            val known = past
+            val next = withContext(Dispatchers.Default) {
+                val posts = (if (known.owner == owner && known.text == text) known else past(owner, text)).posts ?: return@withContext null
+                val rows = (listOf(entry) + posts.filterNot { it.id == entry.id }).take(100)
+                Past(owner, JSONArray(rows.map { it.stored }).toString(), rows)
+            } ?: return
+            if (still() && read("opened") == text) { write("opened", next.text); past = next }
+        }
+    }
 
     fun save(key: String, list: List<String>) { if (lists(key) != null) write(key, JSONArray(list).toString()) }
 
@@ -195,6 +230,9 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
 
 /** Why the words on a page are not stored: the disk took none, or another place has changed the draft since. */
 enum class Trouble { FAILED, MOVED }
+
+/** Stands for a stored value that is not text. No list and no setting reads like this. */
+private const val DAMAGED = "\u0000"
 
 /** The parts one draft is stored in. */
 private val DRAFT = listOf("draft", "drafted", "parent", "place")

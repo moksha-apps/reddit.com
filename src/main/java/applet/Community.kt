@@ -159,7 +159,7 @@ class CommunityScreen(val name: String) : Screen {
         val gone = with(LocalDensity.current) { (BannerHeight - BarHeight).toPx() }
         val solid = remember(state, gone) { derivedStateOf { if (state.firstVisibleItemIndex > 0) 1f else (state.firstVisibleItemScrollOffset / gone).coerceIn(0f, 1f) } }
         val (ground, line) = colors.bar to colors.line
-        Column(Modifier.fillMaxWidth().graphicsLayer { translationY = -app.bars.level * size.height }) {
+        Column(Modifier.fillMaxWidth().graphicsLayer { translationY = -app.bars.level * size.height }.leaves { app.bars.away }) {
             Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
             Row(Modifier.fillMaxWidth().height(BarHeight).drawBehind {
                 drawRect(ground, alpha = solid.value)

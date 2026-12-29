@@ -37,7 +37,7 @@ fun topInset(rows: Dp = BarHeight): Dp = WindowInsets.statusBars.asPaddingValues
 @Composable
 fun Framed(app: App, bar: @Composable ColumnScope.() -> Unit, content: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
     content()
-    Column(Modifier.fillMaxWidth().graphicsLayer { translationY = -app.bars.level * size.height }.background(colors.bar)) {
+    Column(Modifier.fillMaxWidth().graphicsLayer { translationY = -app.bars.level * size.height }.leaves { app.bars.away }.background(colors.bar)) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
         bar()
         Divider()

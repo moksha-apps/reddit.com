@@ -125,7 +125,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
 
     @Composable
     private fun Chrome(modifier: Modifier, shown: () -> Float, content: @Composable () -> Unit) =
-        AnimatedVisibility(chrome, modifier.graphicsLayer { alpha = shown() }, fadeIn(Motion.quick()), fadeOut(Motion.fade())) { content() }
+        AnimatedVisibility(chrome, modifier.graphicsLayer { alpha = shown() }.leaves { !chrome || shown() < FAINT }, fadeIn(Motion.quick()), fadeOut(Motion.fade())) { content() }
 
     @Composable
     private fun Pictures(app: App, live: Live, drag: Animatable<Float, *>, far: Float, shown: () -> Float) {
@@ -185,10 +185,10 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         Box(Modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Open comments") {
             app.leave()
             if ((app.visits.top as? ThreadScreen)?.id != post.id) app.open(ThreadScreen(post.id, post.sub, start = post))
-        }.semantics(true) { contentDescription = counted(post.comments, "comment") }, Alignment.Center) {
+        }.semantics(true) { contentDescription = remarks(post.comments) }, Alignment.Center) {
             Row(Modifier.height(tall(42.dp)).clip(colors.button).indication(source, LocalIndication.current).background(colors.well).border(1.dp, colors.edge, colors.button).padding(horizontal = 14.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 Icon(Icons.Comment, colors.text, size = 19.dp)
-                Label(if (words && !largeText) counted(post.comments, "comment") else short(post.comments), Modifier.clearAndSetSemantics { }, 14, colors.text, FontWeight.Bold, 1)
+                Label(if (words && !largeText || post.comments == null) remarks(post.comments) else short(post.comments), Modifier.clearAndSetSemantics { }, 14, colors.text, FontWeight.Bold, 1)
             }
         }
     }

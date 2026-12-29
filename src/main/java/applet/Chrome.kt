@@ -47,6 +47,9 @@ class Bars : NestedScrollConnection {
         return Velocity.Zero
     }
 
+    /** Nothing of a bar shows anymore, so nothing in it may be used either. */
+    val away get() = shift >= 1f
+
     fun show() { shift = 0f }
 }
 
@@ -136,7 +139,7 @@ fun ToastHost(app: App) {
         }
     }
     val toast = last ?: return
-    Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(bottom = BarHeight + 12.dp, start = 12.dp, end = 12.dp), Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(bottom = BarHeight + 12.dp, start = 12.dp, end = 12.dp).leaves { app.toast !== last }, Alignment.BottomCenter) {
         Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 24.dp.toPx() }
             .clip(colors.box).background(colors.toast).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite }
             .heightIn(min = 48.dp).padding(start = 16.dp, end = if (toast.action == null) 16.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {

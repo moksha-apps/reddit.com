@@ -35,7 +35,7 @@ sealed interface Media
 data class Post(
     override val id: String, val type: String, val title: String, val path: String, val url: String,
     val author: String, val authorId: String, val gone: Boolean, val sub: String, val subName: String, val subId: String, val icon: String,
-    val score: Long, val hidden: Boolean, val comments: Long, val awards: Int, val ratio: Float, val at: Long, val domain: String, val flair: String,
+    val score: Long, val hidden: Boolean, /** Null where Reddit does not say. */ val comments: Long?, val awards: Int, val ratio: Float, val at: Long, val domain: String, val flair: String,
     /** Its warnings, or null where Reddit does not say. */
     val nsfw: Boolean?, val spoiler: Boolean?, val locked: Boolean, val pinned: Boolean, val archived: Boolean, val removed: String,
     val vote: Int?, val saved: Boolean, val followed: Boolean, val replies: Boolean, val crosspostable: Boolean,
@@ -56,7 +56,7 @@ data class Said(override val id: String, val path: String, val title: String, va
 /** A post as search shows it. */
 @Immutable
 data class Found(override val id: String, val path: String, val title: String, val sub: String, val subName: String, val icon: String, val at: Long,
-                 val score: Long, val comments: Long, val image: String, val ratio: Float, val nsfw: Boolean?, val spoiler: Boolean?) : Row
+                 val score: Long, val comments: Long?, val image: String, val ratio: Float, val nsfw: Boolean?, val spoiler: Boolean?) : Row
 
 /** A row of a thread. Rows come in reading order, and [depth] says what belongs under what. */
 sealed interface Branch : Row { val parent: String; val depth: Int }
@@ -136,19 +136,20 @@ fun row(o: JSONObject): Row? {
     val id = o.text("id")
     fun s(name: String) = o.text(name)
     fun n(name: String) = o.optLong(name)
+    fun maybeCount(name: String) = (o.opt(name) as? Number)?.toLong()
     fun b(name: String) = o.optBoolean(name)
     fun maybe(name: String) = o.maybe(name)
     fun vote() = if (o.isNull("vote")) null else o.optInt("vote")
     return when (s("k")) {
         "post" -> Post(id, s("type"), s("title"), s("path"), s("url"), s("author"), s("authorId"), b("gone"), s("sub"), s("subName"), s("subId"), s("icon"),
-            n("score"), b("hidden"), n("comments"), o.optInt("awards"), o.optDouble("ratio", .0).toFloat(), n("at"), s("domain"), s("flair"),
+            n("score"), b("hidden"), maybeCount("comments"), o.optInt("awards"), o.optDouble("ratio", .0).toFloat(), n("at"), s("domain"), s("flair"),
             maybe("nsfw"), maybe("spoiler"), b("locked"), b("pinned"), b("archived"), s("removed"), vote(), b("saved"), b("followed"), b("replies"), b("crosspostable"),
             s("suggested"), s("text"), o.optJSONArray("body")?.let(::blocks), b("cut"), o.optJSONObject("media")?.let(::media),
             o.optJSONObject("poll")?.let { poll -> Poll(poll.optBoolean("open"), poll.optJSONArray("options").each { Option(it.text("id"), it.text("text"), it.optLong("votes"), it.optBoolean("chosen")) }, poll.optLong("total"), poll.optLong("ends")) },
             o.optJSONObject("cross")?.let { Cross(it.text("id"), it.text("path"), it.text("sub"), it.text("title"), it.optJSONObject("media")?.let(::media), it.text("text"), it.maybe("nsfw"), it.maybe("spoiler")) },
             s("story"), b("affiliate"), b("promoted"))
         "said" -> Said(id, s("path"), s("title"), s("post"), s("sub"), s("icon"), s("author"), n("at"), n("score"), vote(), s("text"))
-        "found" -> Found(id, s("path"), s("title"), s("sub"), s("subName"), s("icon"), n("at"), n("score"), n("comments"), s("image"),
+        "found" -> Found(id, s("path"), s("title"), s("sub"), s("subName"), s("icon"), n("at"), n("score"), maybeCount("comments"), s("image"),
             if (n("w") > 0 && n("h") > 0) n("w").toFloat() / n("h") else 1f, maybe("nsfw"), maybe("spoiler"))
         "comment" -> Remark(id, s("parent"), s("post"), s("author"), s("avatar"), n("at"), b("edited"), n("score"), b("hidden"), o.optInt("depth"), vote(), b("op"), b("mod"),
             b("admin"), b("pinned"), b("locked"), s("flair"), s("path"), b("saved"), b("followed"), b("replies"), b("folded"), b("gone"), blocks(o.optJSONArray("body")), b("cut"))

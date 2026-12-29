@@ -110,5 +110,5 @@ fun Origin(post: Post, modifier: Modifier = Modifier) = Column(modifier.fillMaxW
         Label(listOf(post.subName, "u/${post.author}").distinct().joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
     }
     Label(post.title, Modifier.padding(top = 5.dp), 16, weight = FontWeight.Bold, lines = 4, height = 22f)
-    Label(listOf(counted(post.score, "vote").takeUnless { post.hidden }, counted(post.comments, "comment")).filterNotNull().joinToString(" · "), Modifier.padding(top = 2.dp), 13, colors.quiet)
+    Label(listOf(counted(post.score, "vote").takeUnless { post.hidden }, post.comments?.let { counted(it, "comment") }).filterNotNull().joinToString(" · "), Modifier.padding(top = 2.dp), 13, colors.quiet)
 }

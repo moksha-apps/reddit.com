@@ -1,5 +1,5 @@
 import type { Row } from "./area.ts";
-import { attr, has, link, number, sized, time, words } from "./dom.ts";
+import { attr, count, has, link, number, sized, time, words } from "./dom.ts";
 import { excerpt, rich } from "./rich.ts";
 
 /** The widest picture a phone needs in a list. The viewer asks for the whole one. */
@@ -174,7 +174,7 @@ export function post(node: Element, whole = false): Row | null {
     author: attr(node, "author"), authorId: attr(node, "author-id"), gone: has(node, "is-author-deleted"),
     sub: attr(node, "subreddit-name"), subName: attr(node, "subreddit-prefixed-name").replace(/^u_/, "u/"), subId: attr(node, "subreddit-id"),
     icon: link(attr(node.querySelector('[data-testid="subreddit-name"] img, [slot="credit-bar"] img'), "src")) || link(attr(node, "icon").replace(/^.*\/avatars\/defaults\/.*$/, "")),
-    score: number(attr(node, "score")), hidden: !node.hasAttribute("score"), comments: number(attr(node, "comment-count")), awards: number(attr(node, "award-count")),
+    score: number(attr(node, "score")), hidden: !node.hasAttribute("score"), comments: count(attr(node, "comment-count")), awards: number(attr(node, "award-count")),
     ratio: number(attr(node, "upvote-ratio")), at: time(attr(node, "created-timestamp")), domain: attr(node, "domain"),
     flair: words(flair?.querySelector('[aria-label^="Flair"]') ?? flair), language: attr(node, "post-language"),
     nsfw: warning(node, "nsfw"), spoiler: warning(node, "spoiler"), locked: has(node, "locked"), pinned: has(node, "stickied") || has(node, "pinned"),

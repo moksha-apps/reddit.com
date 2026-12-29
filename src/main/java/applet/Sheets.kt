@@ -11,25 +11,47 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** While something slides away it takes no touches, and a screen reader can't press what is left of it. */
-fun Modifier.leaves(gone: () -> Boolean): Modifier = (if (gone()) clearAndSetSemantics { } else this).pointerInput(Unit) {
-    awaitPointerEventScope { while (true) { val event = awaitPointerEvent(PointerEventPass.Initial); if (gone()) event.changes.forEach { it.consume() } } }
+/**
+ * While something is [gone], such as a page that slides away or lies under another one, nothing in it can be used. It takes
+ * no touches, no key presses and no focus, gives up the focus it had, and a screen reader doesn't find it.
+ */
+@Composable
+fun Modifier.leaves(gone: () -> Boolean): Modifier {
+    val now by rememberUpdatedState(gone)
+    val out by remember { derivedStateOf { now() } }
+    val focus = LocalFocusManager.current
+    val inside = remember { booleanArrayOf(false) }
+    LaunchedEffect(out) { if (out && inside[0]) focus.clearFocus() }
+    return then(if (out) Modifier.clearAndSetSemantics { } else Modifier)
+        .onFocusChanged { inside[0] = it.hasFocus }
+        .focusProperties { onEnter = { if (now()) cancelFocusChange() } }.focusGroup()
+        .onPreviewKeyEvent { now() && it.key in PRESSES }
+        .pointerInput(Unit) { awaitPointerEventScope { while (true) { val event = awaitPointerEvent(PointerEventPass.Initial); if (now()) event.changes.forEach { it.consume() } } } }
 }
+
+/** The keys that press what has the focus. */
+private val PRESSES = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
 
 /** The panel at the bottom for menus and choices. It follows the finger, and keeps its content while it slides away. */
 @Composable
