@@ -53,17 +53,18 @@ private fun Panel(app: App, live: Live, open: Animatable<Float, *>, there: () ->
     val here by come(app.drawer) { open.value }
     val scope = rememberCoroutineScope()
     val edge = colors.edge
-    // Closed, all of it is a long way off, so it takes no touch from the pages.
-    BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { if (!there()) aside() }.leaves { !here || shut() }) {
+    // Closed, all of it is a long way off and only the list is kept. What takes touches is there from opening until it has left.
+    val on = there()
+    BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { if (!there()) aside() }.leaves(on) { !here || shut() }) {
         val room = minOf(326.dp, maxWidth - 48.dp)
         val width = with(androidx.compose.ui.platform.LocalDensity.current) { room.toPx() }
-        val drag = Modifier.draggable(rememberDraggableState { by -> scope.launch { if (app.drawer) open.snapTo((open.value + by / width).coerceIn(0f, 1f)) } }, Orientation.Horizontal,
+        val drag = if (!on) Modifier else Modifier.draggable(rememberDraggableState { by -> scope.launch { if (app.drawer) open.snapTo((open.value + by / width).coerceIn(0f, 1f)) } }, Orientation.Horizontal,
             onDragStopped = { speed -> if (!app.drawer) Unit else if (speed < -900f || speed < 200f && open.value < .6f) app.drawer = false else open.animateTo(1f, Motion.settle(), speed / width) })
         // Both parts have a layer of their own, so a frame of the movement changes two numbers and draws nothing again.
-        Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = .4f * open.value; compositingStrategy = CompositingStrategy.ModulateAlpha }.background(Color.Black).then(drag).pointerInput(Unit) { detectTapGestures { app.drawer = false } }
+        if (on) Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = .4f * open.value; compositingStrategy = CompositingStrategy.ModulateAlpha }.background(Color.Black).then(drag).pointerInput(Unit) { detectTapGestures { app.drawer = false } }
             .semantics { contentDescription = "Close"; onClick { app.drawer = false; true } })
         Column(Modifier.width(room).fillMaxHeight().graphicsLayer { translationX = (open.value * (1f - app.lean.value * .15f) - 1f) * size.width }.background(colors.card)
-            .drawBehind { drawRect(edge, Offset(size.width - 1.dp.toPx(), 0f), size.copy(width = 1.dp.toPx())) }.then(drag).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = "Communities" }.statusBarsPadding()) {
+            .drawBehind { drawRect(edge, Offset(size.width - 1.dp.toPx(), 0f), size.copy(width = 1.dp.toPx())) }.then(drag).then(if (on) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier).semantics { paneTitle = "Communities" }.statusBarsPadding()) {
             Side(app, live)
         }
     }

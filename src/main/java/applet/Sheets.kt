@@ -38,10 +38,11 @@ import kotlinx.coroutines.launch
  * no touches, no key presses and no focus, gives up the focus it had, and a screen reader doesn't find it.
  *
  * It takes every touch inside its bounds away from whatever lies below, also when nothing is [gone]. So it belongs on what is
- * there to be touched, never on a wrapper that fills the screen above the pages while it is empty.
+ * there to be touched, never on a wrapper that fills the screen above the pages while it is empty. What is kept a long way off
+ * needs no guard against [touches].
  */
 @Composable
-fun Modifier.leaves(gone: () -> Boolean): Modifier {
+fun Modifier.leaves(touches: Boolean = true, gone: () -> Boolean): Modifier {
     val now by rememberUpdatedState(gone)
     val out by remember { derivedStateOf { now() } }
     val focus = LocalFocusManager.current
@@ -51,7 +52,7 @@ fun Modifier.leaves(gone: () -> Boolean): Modifier {
         .onFocusChanged { inside[0] = it.hasFocus }
         .focusProperties { onEnter = { if (now()) cancelFocusChange() } }.focusGroup()
         .onPreviewKeyEvent { now() && it.key in PRESSES }
-        .pointerInput(Unit) { awaitPointerEventScope { while (true) { val event = awaitPointerEvent(PointerEventPass.Initial); if (now()) event.changes.forEach { it.consume() } } } }
+        .then(if (touches) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) { val event = awaitPointerEvent(PointerEventPass.Initial); if (now()) event.changes.forEach { it.consume() } } } } else Modifier)
 }
 
 /** The keys that press what has the focus. */
