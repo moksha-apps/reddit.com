@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.MediaPlayer.TrackInfo
 import android.net.Uri
 import android.os.SystemClock
 import android.view.Surface
@@ -477,6 +478,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             next.setOnPreparedListener {
                 if (player === next) {
                     prepared = true
+                    if (sounds.isEmpty() && ".m3u8" !in url && mute(next)) { silent = true; silence() }
                     // A seek also draws the picture of a video that stays paused.
                     val from = positions[id] ?: 0.takeIf { paused }
                     from?.let { send(next, it) }
@@ -487,6 +489,12 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             }
             next.prepareAsync()
         }.onFailure { if (player === next) broke(id) }
+    }
+
+    /** Whether the phone lists what is in this file, and none of it is or may be sound. */
+    private fun mute(source: MediaPlayer): Boolean {
+        val kinds = runCatching { source.trackInfo.map { it.trackType } }.getOrNull() ?: return false
+        return TrackInfo.MEDIA_TRACK_TYPE_VIDEO in kinds && TrackInfo.MEDIA_TRACK_TYPE_AUDIO !in kinds && TrackInfo.MEDIA_TRACK_TYPE_UNKNOWN !in kinds
     }
 
     internal fun detach(texture: SurfaceTexture) {
