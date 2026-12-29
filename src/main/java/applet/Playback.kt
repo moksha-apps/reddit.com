@@ -87,6 +87,10 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     private var jumps = 0
     /** Players that wait for more of their file. They can say that they play while nothing comes out. */
     private val starved = HashSet<MediaPlayer>()
+    /** The film is on its way to another place, so its picture stands still. */
+    private var seeking = false
+    /** How often the separate sound was sent to the picture in a row. */
+    private var tries = 0
     /** This video turned out to have no sound. */
     var silent by mutableStateOf(false)
         private set
@@ -132,6 +136,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         free()
         player = null
         prepared = false
+        seeking = false
         drawn = false
         paused = false
         current = ""
@@ -283,26 +288,43 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         }.onFailure { silence() }
     }
 
-    /** Runs the [voice], unless it took so long that the reader no longer expects it. */
+    /** Whether the picture moves, or will as soon as it can, so that its separate sound may run beside it. */
+    private fun moves(film: MediaPlayer) = !paused && !seeking && film !in starved
+
+    /**
+     * Runs the [voice], unless it took so long that the reader no longer expects it, or the picture stands still by now.
+     * The picture went on while the voice looked for its place. If that took long, the voice looks again, further ahead by
+     * as much. It does so a few times at most, since a slow connection would never get there.
+     */
     private fun sing(voice: MediaPlayer) {
         val press = press ?: return
-        if (!counts(press)) return
-        runCatching { voice.start(); pace(voice) }
+        val film = player?.takeIf { prepared } ?: return
+        if (!counts(press) || !moves(film)) return
+        runCatching {
+            val behind = film.currentPosition - voice.currentPosition
+            if (kotlin.math.abs(behind) > APART && tries++ < TRIES) { send(voice, film.currentPosition + behind.coerceAtLeast(0)); return }
+            voice.start()
+            pace(voice)
+        }
     }
 
     /** What a [player] says about itself while it plays. */
     private fun told(player: MediaPlayer, what: Int) {
         when (what) {
-            MediaPlayer.MEDIA_INFO_BUFFERING_START -> starved += player
-            MediaPlayer.MEDIA_INFO_BUFFERING_END -> starved -= player
+            MediaPlayer.MEDIA_INFO_BUFFERING_START -> { starved += player; if (player !== voice) rest() }
+            // The voice looks for its place only after the picture waited. Doing so after its own wait would make it wait again.
+            MediaPlayer.MEDIA_INFO_BUFFERING_END -> if (starved.remove(player) && player !== voice) match()
             MediaPlayer.MEDIA_INFO_AUDIO_NOT_PLAYING -> if (source() === player) silence()
         }
     }
 
-    /** Brings the sound to where the picture is. */
+    /** Brings the separate sound to where the picture is, for the press that it was started for. While the picture stands still, it rests. */
     private fun match() {
         val (film, voice) = (player?.takeIf { prepared } ?: return) to (voice?.takeIf { spoken } ?: return)
-        runCatching { if (voice.isPlaying) voice.pause(); send(voice, film.currentPosition) }
+        rest()
+        if (!counts(press ?: return) || !moves(film)) return
+        tries = 0
+        runCatching { send(voice, film.currentPosition) }
     }
 
     fun toggle() {
@@ -354,7 +376,12 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
 
     fun seek(to: Int) { player?.takeIf { prepared }?.let { positions[current] = to; runCatching { send(it, to) } } }
 
-    private fun send(player: MediaPlayer, to: Int) { jumps++; player.seekTo(to.toLong(), MediaPlayer.SEEK_CLOSEST) }
+    /** Sends a [player] to another place. A separate sound rests while the picture is on its way, and joins it there. */
+    private fun send(player: MediaPlayer, to: Int) {
+        jumps++
+        player.seekTo(to.toLong(), MediaPlayer.SEEK_CLOSEST)
+        if (player !== voice) { seeking = true; rest() }
+    }
 
     /** The file for the picture and the file for the sound that a playlist names. */
     private suspend fun files(url: String): Pair<String, String>? {
@@ -438,7 +465,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             next.setOnVideoSizeChangedListener { _, width, height -> size = width to height; places.forEach { if (it.id == id) fill(it.view) } }
             next.setOnInfoListener { _, what, _ -> if (player === next) { told(next, what); if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) drawn = true }; false }
             next.setOnErrorListener { _, _, _ -> if (player === next) broke(id); true }
-            next.setOnSeekCompleteListener { if (player === next) { raise(); if (paused) drawn = true else match() } }
+            next.setOnSeekCompleteListener { if (player === next) { seeking = false; raise(); if (paused) drawn = true else match() } }
             next.setOnPreparedListener {
                 if (player === next) {
                     prepared = true
@@ -486,6 +513,9 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     companion object {
         /** How long a press for the sound counts, in milliseconds. */
         private const val PATIENCE = 8_000L
+        /** How far a separate sound may be from its picture, in milliseconds, and how often it looks for a better place. */
+        private const val APART = 250
+        private const val TRIES = 3
         /** How often a player is looked at until it is seen to run, in milliseconds. */
         private const val LOOK = 100L
         /** How far it has to come for that, how far the reports can be ahead of the clock, and how long one may stay the same. */
