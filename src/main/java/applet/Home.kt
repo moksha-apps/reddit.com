@@ -25,7 +25,9 @@ enum class Feed(val label: String, val at: String) {
     LATEST("Latest", "/svc/shreddit/feeds/home-feed?sort=new")
 }
 
-enum class Sort(val label: String) { BEST("Best"), HOT("Hot"), NEW("New"), TOP("Top"), RISING("Rising") }
+enum class Sort(val label: String, val detail: String) {
+    BEST("Best", "Mixed for you"), HOT("Hot", "Busy right now"), NEW("New", "Newest first"), TOP("Top", "Most votes, then choose a time range"), RISING("Rising", "Picking up votes fast")
+}
 
 /** The space a bar of one row takes at the top. */
 @Composable
@@ -153,7 +155,7 @@ fun SortChip(app: App, sort: Sort, span: Span, orders: List<Sort> = Sort.entries
     Chip(if (sort == Sort.TOP) "Top · ${span.label}" else sort.label, glyph = Icons.Sort, more = true) {
         app.show {
             SheetTitle("Sort by")
-            for (one in orders) SheetChoice(one.label, one == sort, detail = if (one == Sort.TOP) "Then choose a time range" else "") {
+            for (one in orders) SheetChoice(one.label, one == sort, detail = one.detail) {
                 if (one != Sort.TOP) { app.hide(); pick(one, span) }
                 else app.show {
                     SheetTitle("Top posts from")

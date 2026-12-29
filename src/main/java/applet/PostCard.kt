@@ -94,6 +94,7 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
         if (density == Density.CARD) {
             Label(post.title, edge, 17, ink, FontWeight.Bold, 6, height = 23f)
             Flags(post, held, edge.padding(top = 8.dp))
+            Taken(post, edge.padding(top = 8.dp))
             val covered = app.covers(held)
             if (post.media != null) MediaBox(app, post, held, edge.padding(top = 10.dp))
             else if (covered && !post.bare) Cover(app, held, edge.padding(top = 10.dp)) { app.bare[post.id] = Unit }
@@ -106,6 +107,7 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
                 Thumb(app, live, post, Modifier.padding(start = 12.dp))
             }
             Flags(post, held, edge.padding(top = 8.dp))
+            Taken(post, edge.padding(top = 8.dp))
         }
         PostBar(app, live, post)
     }
@@ -152,6 +154,12 @@ fun JoinButton(joined: Boolean?, modifier: Modifier = Modifier, height: Dp = 36.
     AnimatedContent(joined, modifier, transitionSpec = { Motion.swap() }, label = "join") { on ->
         Pill(when (on) { true -> "Joined"; false -> "Join on Reddit"; null -> "View on Reddit" }, Modifier.semantics { onClick("Open on Reddit", null) }, quiet = on != false || !main, height = height, glyph = if (on == true) Icons.Link else null, action = action)
     }
+
+/** Who took a post down, in Reddit's own words. */
+@Composable
+fun Taken(post: Post, modifier: Modifier) {
+    if (post.removed.isNotEmpty()) Label(post.removed, modifier.fillMaxWidth().background(colors.page, colors.box).border(1.dp, colors.edge, colors.box).padding(horizontal = 14.dp, vertical = 12.dp), 15, weight = FontWeight.Medium, height = 21f)
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

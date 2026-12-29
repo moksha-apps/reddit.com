@@ -341,7 +341,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             PostHead(app, live, post, "", { app.show { PostSheet(app, live, post) } }, detail = true)
             androidx.compose.foundation.text.BasicText(post.title, Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 8.dp).semantics { heading() }, style = style(21, colors.text, FontWeight.Bold, height = 28f))
             Flags(post, held, Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp))
-            if (post.removed.isNotEmpty()) Label(post.removed, Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), 15, colors.danger)
+            Taken(post, Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp))
             MediaBox(app, post, held, Modifier.padding(horizontal = 16.dp))
             if (covered) {
                 if (post.media == null && !post.bare) Cover(app, held, Modifier.padding(horizontal = 16.dp)) { app.bare[id] = Unit }
