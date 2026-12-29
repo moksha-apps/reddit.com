@@ -23,7 +23,8 @@ fun Shell(app: App, reconnect: () -> Unit) {
     app.bars.travel = with(LocalDensity.current) { (BarHeight + TabsHeight).toPx() }
     val live = app.live
     Box(Modifier.fillMaxSize()) {
-        val reading = live != null && live.account.phase in setOf(Phase.READY, Phase.GUEST)
+        // Somebody who was proven here keeps their pages while a check fails or starts over. They are covered, and only that person gets them back.
+        val reading = live != null && (live.account.phase == Phase.READY || live.account.phase == Phase.GUEST || live.account.self != null)
         val modal by remember(live) { derivedStateOf { live?.account?.covered != true && app.raised } }
         if (live != null && reading) Pages(app, live)
         else if (!app.connecting) Box(Modifier.fillMaxSize().leaves { modal }) {
@@ -31,7 +32,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
         }
         // It fades away from the feed that has taken its place below.
         androidx.compose.animation.AnimatedVisibility(app.connecting, enter = androidx.compose.animation.EnterTransition.None, exit = androidx.compose.animation.fadeOut(Motion.fade())) { Connecting(app, reconnect) }
-        if ((if (reading) live.account.covered else !app.connecting) && !modal) {
+        if (!app.connecting && (!reading || live.account.covered) && !modal) {
             Tap(Icons.Settings, "Moksha Settings", Modifier.align(Alignment.TopEnd).statusBarsPadding()
                 .padding(4.dp).background(colors.card, androidx.compose.foundation.shape.CircleShape)) {
                 computer.nirvana.moksha.runtime.MokshaSettings.show(app.context)
@@ -110,13 +111,13 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
         ToastHost(app)
         // Each of these guards only its own place. A guard on a box that fills the screen would take the touches of the pages below.
         if (!bare && !wide) BottomBar(app, live, Modifier.align(Alignment.BottomStart).graphicsLayer { translationY = app.bars.level * size.height }.leaves { app.bars.away || app.busy })
-        val shut = { live.account.covered || app.opening }
+        val shut = { app.unproven || app.opening }
         DrawerHost(app, live, shut)
         SheetHost(app, shut)
         AskHost(app, shut)
         LaunchedEffect(app.unproven) { if (app.unproven) app.settle() }
         if (app.opening) Box(Modifier.fillMaxSize().background(colors.ground.copy(alpha = .7f)).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
-        if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.ground).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
+        if (app.unproven) Veil(app, wide)
     }
 }
 

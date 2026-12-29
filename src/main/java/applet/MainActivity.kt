@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 val palette = appearance.palette()
-                val tall = app.visits.top.tall && app.live?.account?.phase in setOf(Phase.READY, Phase.GUEST)
+                val tall = app.visits.top.tall && !app.connecting && !app.unproven && app.live?.account?.phase in setOf(Phase.READY, Phase.GUEST)
                 // Its own opaque background is the only one the graphics chip has to paint.
                 SideEffect { setBackgroundColor(palette.ground.argb()) }
                 LaunchedEffect(palette, tall) { app.paint(palette, tall) }

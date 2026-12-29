@@ -54,7 +54,8 @@ class HomeScreen : Screen {
     }
     private var initialized = false
     private var span by mutableStateOf(Span.DAY)
-    private var feed by mutableStateOf(Feed.FOR_YOU)
+    internal var feed by mutableStateOf(Feed.FOR_YOU)
+        private set
     private var sort by mutableStateOf(Sort.BEST)
     /** The newest post of the last visit to Latest. What is older has been offered before. */
     private var met by mutableLongStateOf(0L)

@@ -269,7 +269,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     }
 
     /** The page is covered until Reddit says who is signed in. What a finger had half done then is let go, and nothing new starts. */
-    val unproven get() = live?.account?.covered == true
+    val unproven get() = live?.account?.let { it.covered || it.self != null && it.phase != Phase.READY } == true
 
     /** The finger went back, or Back did something else than leave the page. */
     fun settle() { scope.launch { lean.animateTo(0f, Motion.settle()) }; visits.settle() }

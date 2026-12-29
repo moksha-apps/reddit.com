@@ -24,7 +24,7 @@ open class SettingsPage(private val title: String, override val address: String 
 
 /** The doors to every setting: Reddit's, which follow the account, and this applet's, which stay on the phone. */
 class SettingsScreen : SettingsPage("Settings", "/settings/", { app, live ->
-    val self = live.account.self?.takeIf { live.account.phase == Phase.READY }
+    val self = live.account.self
     if (self != null) {
         Eyebrow("u/${self.name}")
         Way("Account", glyph = Icons.Person) { app.open(accountSettings()) }
@@ -98,7 +98,7 @@ private fun privacySettings(prefs: Prefs = Prefs("privacy"), more: Prefs = Prefs
 }
 
 private fun preferences(prefs: Prefs = Prefs("preferences")) = SettingsPage("Preferences", prefs.address) { app, live ->
-    val member = live.account.phase == Phase.READY
+    val member = live.account.self != null
     val data = live.data
     if (member) {
         Eyebrow("Language")

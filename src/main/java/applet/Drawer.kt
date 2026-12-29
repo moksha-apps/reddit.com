@@ -71,7 +71,7 @@ private fun Panel(app: App, live: Live, open: Animatable<Float, *>, there: () ->
 
 @Composable
 private fun Side(app: App, live: Live) {
-    val member = live.account.phase == Phase.READY
+    val member = live.account.self != null
     val mine = live.mine
     fun go(run: () -> Unit) { app.drawer = false; run() }
     Row(Modifier.fillMaxWidth().ruled().height(BarHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
