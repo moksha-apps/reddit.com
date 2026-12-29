@@ -33,21 +33,23 @@ class DiscoverScreen : Screen {
         val listing = remember { listing ?: Listing(live, "explore", address, arrange = { rows -> topics = rows.filterIsInstance<Topic>().filter { it.path.trim('/').count { mark -> mark == '/' } == 1 }; placed(rows) }).also { this.listing = it } }
         val first = listing.rows.firstOrNull { it is Heading }?.id
         val pick = { app.open(InterestsScreen()) }
+        // Nothing came, so the page says only that, and how to ask again.
+        val missing = listing.failed && listing.rows.isEmpty()
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Menu, "Communities and feeds") { app.drawer = true }
                 Label("Explore", Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, colors.text, FontWeight.Bold)
-                Tap(Icons.Chat, "Reddit Answers, on Reddit’s own page") { app.reveal("/answers/", "Reddit Answers") }
+                if (!missing) Tap(Icons.Chat, "Reddit Answers, on Reddit’s own page") { app.reveal("/answers/", "Reddit Answers") }
             }
-            Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().height(SearchHeight - 8.dp).clip(colors.box).background(colors.well).border(1.dp, colors.edge, colors.box)
+            if (!missing) Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().height(SearchHeight - 8.dp).clip(colors.box).background(colors.well).border(1.dp, colors.edge, colors.box)
                 .clickable(role = Role.Button) { app.open(SearchScreen("")) }.padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Search, colors.quiet, Modifier.padding(end = 10.dp), 20.dp)
                 Label("Search Reddit", size = 16, color = colors.quiet, lines = 1)
             }
         }) {
-            Rows(app, live, listing, state, topInset(BarHeight + SearchHeight), empty = Bare("Nothing to suggest", "Search for a community by name, or pick what you like.", Art.BLOOM, "Pick interests", run = pick), bones = false,
+            Rows(app, live, listing, state, topInset(if (missing) BarHeight else BarHeight + SearchHeight), empty = Bare("Nothing to suggest", "Search for a community by name, or pick what you like.", Art.BLOOM, "Pick interests", run = pick), bones = false,
                 // The place of the topics is there from the start, or the list would stay with the row below it.
-                header = if (listing.loaded && listing.rows.isEmpty()) null else ({ item("topics") { if (topics.isNotEmpty()) Topics(topics, null, { app.scope.launch { state.toTop() } }) { app.open(TopicScreen(it.path, it.name)) } } }),
+                header = if (missing || listing.loaded && listing.rows.isEmpty()) null else ({ item("topics") { if (topics.isNotEmpty()) Topics(topics, null, { app.scope.launch { state.toTop() } }) { app.open(TopicScreen(it.path, it.name)) } } }),
                 row = { row -> if (row is Heading && row.id == first) { Eyebrow(row.title, link = "Pick interests", run = pick); true } else false })
         }
     }

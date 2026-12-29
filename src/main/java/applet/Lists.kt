@@ -146,6 +146,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                             answer.code == 401 -> "Your sign-in expired. Sign in again on Reddit."
                             answer.code == 403 -> "Reddit restricted access. Open the original page for details."
                             answer.status == "stale" -> "The page changed. Refresh to load a new copy."
+                            kind == "explore" -> "Pull down or try again."
                             answer.code >= 500 -> "Your connection is fine. This is usually short."
                             else -> "Check your connection or try again in a moment."
                         }
