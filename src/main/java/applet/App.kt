@@ -419,11 +419,13 @@ class Visits(private val scope: CoroutineScope, private val close: (Screen) -> U
     fun pop(): Boolean {
         if (stack.size < 2) return false
         motion?.cancel()
+        val led = peeking
         peeking = false
         leaving = stack.removeAt(stack.lastIndex).also(close)
         motion = scope.launch {
             built()
-            cover.animateTo(0f, if (leaving?.rises == true) Motion.fall() else Motion.pageAway())
+            // A page that a finger already moved goes on from there at once.
+            cover.animateTo(0f, if (led) Motion.settle() else if (leaving?.rises == true) Motion.fall() else Motion.pageAway())
             leaving = null
             cover.snapTo(1f)
         }

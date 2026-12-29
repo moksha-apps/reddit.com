@@ -26,14 +26,16 @@ object Motion {
     fun <T> press(): TweenSpec<T> = tween(100, easing = ease)
     /** The tint of a press fades a little slower than it came. */
     fun <T> release(): TweenSpec<T> = tween(180, easing = ease)
-    fun <T> quick(): TweenSpec<T> = tween(170, easing = ease)
-    fun <T> page(): TweenSpec<T> = tween(310, easing = ease)
-    fun <T> pageAway(): TweenSpec<T> = tween(260, easing = ease)
+    fun <T> quick(): TweenSpec<T> = tween(160, easing = ease)
+    fun <T> page(): TweenSpec<T> = tween(300, easing = ease)
+    fun <T> pageAway(): TweenSpec<T> = tween(240, easing = away)
     fun <T> tab(): TweenSpec<T> = tween(180, easing = ease)
-    fun <T> rise(): TweenSpec<T> = tween(290, easing = ease)
+    fun <T> rise(): TweenSpec<T> = tween(280, easing = ease)
     fun <T> fall(): TweenSpec<T> = tween(200, easing = away)
-    fun <T> grow(): TweenSpec<T> = tween(240, easing = ease)
-    fun <T> fade(): TweenSpec<T> = tween(150, easing = LinearEasing)
+    fun <T> ask(): TweenSpec<T> = tween(180, easing = ease)
+    fun <T> answer(): TweenSpec<T> = tween(150, easing = away)
+    fun <T> grow(): TweenSpec<T> = tween(180, easing = ease)
+    fun <T> fade(): TweenSpec<T> = tween(160, easing = LinearEasing)
     fun <T> turn(): TweenSpec<T> = tween(750, easing = LinearEasing)
 
     /** Where a finger lets go. It carries the finger's speed and never swings past the end. */

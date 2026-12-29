@@ -93,15 +93,15 @@ fun AskHost(app: App) {
     val open = remember { Animatable(0f) }
     val current = app.question
     LaunchedEffect(current) {
-        if (current != null) { last = current; open.animateTo(1f, Motion.quick()) }
-        else { open.animateTo(0f, Motion.quick()); last = null }
+        if (current != null) { last = current; open.animateTo(1f, Motion.ask()) }
+        else { open.animateTo(0f, Motion.answer()); last = null }
     }
     // The guard reads [last], since one question can follow another without this box leaving.
     val question = last ?: return
     val shape = RoundedCornerShape(if (colors.square) 4.dp else 12.dp)
     Box(Modifier.fillMaxSize().leaves { app.question !== last }.drawBehind { drawRect(Color.Black, alpha = .5f * open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
         .systemBarsPadding().imePadding().padding(24.dp), Alignment.Center) {
-        Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().graphicsLayer { alpha = open.value; scaleX = .94f + .06f * open.value; scaleY = scaleX }
+        Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().graphicsLayer { alpha = open.value; scaleX = .96f + .04f * open.value; scaleY = scaleX }
             .clip(shape).background(colors.page).border(1.dp, colors.edge, shape).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = question.title }
             .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 12.dp)) {
             Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
