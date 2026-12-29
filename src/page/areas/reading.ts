@@ -23,12 +23,14 @@ function comment(node: Element): Row | null {
   const { body, cut } = rich(text);
   const known = attr(badges, "distinguished-as");
   const menu = own("shreddit-overflow-menu");
+  const path = place(attr(node, "permalink"), attr(node, "postid"), id);
+  if (!path) return null;
   return {
     k: "comment", id, parent: attr(node, "parentid"), post: attr(node, "postid"), author: attr(node, "author"), avatar: link(attr(node, "avatar")),
     at: time(attr(node, "created")), edited: !!own('[data-testid*="edited"], time[edited]'), score: number(attr(actions, "score") || attr(node, "score")), hidden: has(actions, "is-score-hidden"),
     depth: number(attr(node, "depth")), vote: commentVote(actions), op: has(node, "is-op"),
     mod: known === "MODERATOR" || has(node, "is-mod-distinguished"), admin: known === "ADMIN", pinned: has(badges, "stickied"), locked: has(node, "locked"),
-    flair: words(own("author-flair-event-handler")), path: place(attr(node, "permalink"), attr(node, "postid"), id), saved: has(menu, "is-saved"), followed: has(menu, "is-followed"), replies: has(menu, "is-send-replies"), folded: has(node, "collapsed"),
+    flair: words(own("author-flair-event-handler")), path, saved: has(menu, "is-saved"), followed: has(menu, "is-followed"), replies: has(menu, "is-send-replies"), folded: has(node, "collapsed"),
     gone: attr(node, "author") === "[deleted]" || attr(node, "author") === "", body, cut,
   };
 }
@@ -80,8 +82,9 @@ function arrow(node: HTMLElement, way: "upvote" | "downvote"): HTMLElement | nul
   return all.length === 1 ? all[0]! : null;
 }
 
-/** The post's own mark and both of its arrows, or null while they do not all say the same. */
+/** The post's own mark and both of its arrows, or null while they do not all say the same or its link names another post. */
 function voted(node: HTMLElement): number | null {
+  if (!leads(attr(node, "permalink"), attr(node, "id"))) return null;
   const vote = POST_VOTES[attr(node, "vote-type")];
   const [up, down] = [arrow(node, "upvote"), arrow(node, "downvote")];
   return vote !== undefined && up !== down && attr(up, "aria-pressed") === String(vote === 1) && attr(down, "aria-pressed") === String(vote === -1) ? vote : null;

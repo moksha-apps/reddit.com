@@ -104,13 +104,22 @@ const complete = (node: Element): boolean => node.localName === "shreddit-post" 
  */
 const warning = (node: Element, name: "nsfw" | "spoiler"): boolean | null => has(node, name) ? true : complete(node) ? false : null;
 
-/** Whether an address leads to this very post or comment. A row whose link and ID name different things can't be acted on. */
-export function leads(address: string, id: string): boolean {
-  const [, thread, comment] = /\/comments\/([a-z0-9]+)(?:\/[^/]*\/([a-z0-9]+))?/.exec(address) ?? [];
-  return (id.startsWith("t1_") ? comment : thread) === id.slice(3);
+/** The post and the comment that an address of Reddit names, each without its kind, or nothing for any other address. */
+export function named(address: string): { thread?: string; comment?: string } {
+  const [, thread, comment] = /^(?:https:\/\/www\.reddit\.com)?(?:\/(?:r|u|user)\/[^/?#]+)?\/comments\/([a-z0-9]+)(?:\/[^/?#]*\/([a-z0-9]+))?(?=[/?#]|$)/.exec(address) ?? [];
+  return { thread, comment };
 }
-/** The address of a comment, from its own link or, when that names something else, from its IDs. */
-export const place = (address: string, post: string, id: string): string => leads(address, id) ? address : `/comments/${post.slice(3)}/comment/${id.slice(3)}/`;
+/** Whether an address leads to this very post or comment. A row whose link and ID name different things can't be acted on. */
+export const leads = (address: string, id: string): boolean => named(address)[id.startsWith("t1_") ? "comment" : "thread"] === id.slice(3);
+/**
+ * The address of a comment: its own link, or one made from the IDs when it has none that names it. Null when that link
+ * names another post or another comment, because then nothing says which one the row really is.
+ */
+export function place(address: string, post: string, id: string): string | null {
+  const { thread = post.slice(3), comment } = named(address);
+  if (!thread || post && post.slice(3) !== thread || comment && comment !== id.slice(3)) return null;
+  return comment ? address : `/comments/${thread}/comment/${id.slice(3)}/`;
+}
 
 /** A post from its `shreddit-post` element. A whole one also has its body, which a list leaves out. */
 export function post(node: Element, whole = false): Row | null {
@@ -189,8 +198,10 @@ function profileComment(node: Element): Row | null {
   const title = node.querySelector("h2 a");
   const sub = [...node.querySelectorAll('[data-testid="location-anchor"]')].find(link => words(link)) ?? null;
   const post = attr(node.querySelector("shreddit-overflow-menu"), "post-id");
+  const path = place(attr(node, "href"), post, id);
+  if (!path) return null;
   return {
-    k: "said", id, path: place(attr(node, "href"), post, id), title: words(title), post,
+    k: "said", id, path, title: words(title), post,
     sub: words(sub) || (attr(node, "href").startsWith("/user/") ? `u/${attr(node, "href").split("/")[2]}` : ""), icon: link(attr(node.querySelector('[data-testid="location-anchor"] img'), "src")),
     author: words(node.querySelector('[id^="poster-info-"] a')), at: time(attr(node.querySelector("faceplate-timeago"), "ts")),
     score: number(attr(actions, "score")), vote: commentVote(actions), text: excerpt(node.querySelector('[id$="-post-rtjson-content"]'), 900),

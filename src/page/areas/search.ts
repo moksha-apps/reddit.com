@@ -2,12 +2,16 @@ import type { Area, Result, Row } from "../area.ts";
 import { attr, has, link, number, sized, time, words } from "../dom.ts";
 import { excerpt } from "../rich.ts";
 import { html, publicHtml } from "../transport.ts";
-import { following, leads, place } from "../posts.ts";
+import { following, leads, named, place } from "../posts.ts";
 
 const numbers = (root: Element | null) => [...root?.querySelectorAll("faceplate-number") ?? []].map(node => number(attr(node, "number")));
 const path = (node: Element | null | undefined) => { const address = link(attr(node, "href")); return address ? new URL(address).pathname : ""; };
 /** The words of an address are enough: the community is its second part. */
-const community = (address: string) => /^\/(r|user)\/([^/]+)/.exec(address);
+const area = (address: string) => /^\/(r|user)\/([^/]+)/.exec(address);
+
+/** The threads that a row's own links lead to. What somebody wrote may link to any other thread. */
+const threads = (node: Element, body = '[id*="rtjson"], .md') =>
+  [...node.querySelectorAll('a[href*="/comments/"]')].filter(one => !one.closest(body)).map(path).filter(one => named(one).thread);
 
 function found(node: Element): Row | null {
   const kind = attr(node, "data-testid") || attr(node, "data-id");
@@ -25,27 +29,28 @@ function found(node: Element): Row | null {
     const text = node.querySelector('[id^="search-comment-t1_"]');
     const id = /t1_[a-z0-9]+/.exec(text?.id ?? "")?.[0];
     if (!id) return null;
-    const links = [...node.querySelectorAll("a")].map(path);
-    const thread = links.find(one => one.includes("/comments/")) ?? "";
-    const post = `t3_${thread.split("/")[4] ?? ""}`;
-    // A row that links to two threads does not say which one it belongs to.
-    if (!links.every(one => !one.includes("/comments/") || leads(one, post))) return null;
-    const own = place(links.find(one => leads(one, id)) ?? "", post, id);
+    const links = threads(node, '[id^="search-comment-t1_"]');
+    const thread = links[0] ?? "";
+    const post = `t3_${named(thread).thread ?? ""}`;
+    // A row whose own links lead to two threads, or to another comment, does not say which one it is.
+    if (!links.every(one => leads(one, post))) return null;
+    const own = place(links.find(one => named(one).comment) ?? "", post, id);
+    if (!own || links.some(one => named(one).comment && !leads(one, id))) return null;
     const [score = 0] = numbers(node.querySelector('[data-testid="search-comment-content"]')?.nextElementSibling ?? null).concat(numbers(node.querySelector('[data-testid="search-comment-content"]')));
-    return { k: "said", id, path: own, title: words(node.querySelector("h2")), post, sub: community(thread)?.slice(1).join("/").replace("user/", "u/") ?? "",
+    return { k: "said", id, path: own, title: words(node.querySelector("h2")), post, sub: area(thread)?.slice(1).join("/").replace("user/", "u/") ?? "",
       icon: link(attr(node.querySelector("img"), "src")), author: words(node.querySelector('[data-testid="search-comment-content"] a')), at: time(attr(node.querySelector('[data-testid="search-comment-content"] faceplate-timeago'), "ts")),
       score, vote: null, text: excerpt(text, 500) };
   }
   if (kind === "search-media-post-unit" || kind === "search-sdui-post") {
     const title = node.querySelector('a[data-testid="post-title"], a[data-testid="post-title-text"]') ?? [...node.querySelectorAll('a[href*="/comments/"]')].find(one => words(one)) ?? node.querySelector('a[href*="/comments/"]');
     const address = path(title ?? null);
-    const id = attr(node, "data-thingid") || `t3_${address.split("/")[4] ?? ""}`;
+    const id = attr(node, "data-thingid") || `t3_${named(address).thread ?? ""}`;
     // What the title shows, where it leads and what would be voted on must all be the same post.
-    if (!/^t3_[a-z0-9]+$/.test(id) || [...node.querySelectorAll('a[href*="/comments/"]')].some(one => !leads(path(one), id)) || !leads(address, id)) return null;
-    const area = community(address);
+    if (!/^t3_[a-z0-9]+$/.test(id) || !leads(address, id) || threads(node).some(one => !leads(one, id))) return null;
+    const from = area(address);
     const media = node.querySelector('[data-testid="search_post_thumbnail"] img, img[data-post-media-primary]');
     const [score = 0, comments = 0] = numbers(node.querySelector('[data-testid="search-counter-row"]'));
-    return { k: "found", id, path: address, title: attr(title, "aria-label") || words(title ?? null), sub: area?.[2] ?? "", subName: area ? `${area[1] === "r" ? "r" : "u"}/${area[2]}` : "",
+    return { k: "found", id, path: address, title: attr(title, "aria-label") || words(title ?? null), sub: from?.[2] ?? "", subName: from ? `${from[1] === "r" ? "r" : "u"}/${from[2]}` : "",
       icon: link(attr([...node.querySelectorAll("img")].find(one => one !== media && /community|styles|thumbs|avatar/i.test(attr(one, "src"))), "src")),
       at: time(attr(node.querySelector("faceplate-timeago"), "ts")), score, comments, image: sized(media, 640), w: number(attr(media, "width")), h: number(attr(media, "height")),
       // An icon proves a warning. Its absence proves nothing here, so the applet asks for the post itself.
