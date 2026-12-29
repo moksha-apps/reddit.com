@@ -21,14 +21,14 @@ import kotlinx.coroutines.launch
 
 /** The panel at the side of Home. It follows the finger, and its content leaves with it. */
 @Composable
-fun DrawerHost(app: App, live: Live) {
+fun DrawerHost(app: App, live: Live, shut: () -> Boolean) {
     val open = remember { Animatable(0f) }
     LaunchedEffect(app.drawer) { if (app.drawer) open.animateTo(1f, Motion.rise()) else open.animateTo(0f, Motion.fall()) }
     val there by remember { derivedStateOf { open.value > 0f } }
     if (!there && !app.drawer) return
     val scope = rememberCoroutineScope()
     val edge = colors.edge
-    BoxWithConstraints(Modifier.fillMaxSize().leaves { !app.drawer }) {
+    BoxWithConstraints(Modifier.fillMaxSize().leaves { !app.drawer || shut() }) {
         val room = minOf(326.dp, maxWidth - 48.dp)
         val width = with(androidx.compose.ui.platform.LocalDensity.current) { room.toPx() }
         val drag = Modifier.draggable(rememberDraggableState { by -> scope.launch { if (app.drawer) open.snapTo((open.value + by / width).coerceIn(0f, 1f)) } }, Orientation.Horizontal,

@@ -139,8 +139,8 @@ fun ToastHost(app: App) {
         }
     }
     val toast = last ?: return
-    Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(bottom = BarHeight + 12.dp, start = 12.dp, end = 12.dp).leaves { app.toast !== last }, Alignment.BottomCenter) {
-        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 24.dp.toPx() }
+    Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(bottom = BarHeight + 12.dp, start = 12.dp, end = 12.dp), Alignment.BottomCenter) {
+        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().leaves { app.toast !== last }.graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 24.dp.toPx() }
             .clip(colors.box).background(colors.toast).pointerInput(Unit) { detectTapGestures { } }.semantics { liveRegion = LiveRegionMode.Polite }
             .heightIn(min = 48.dp).padding(start = 16.dp, end = if (toast.action == null) 16.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
             toast.glyph?.let { Icon(it, colors.onToast, Modifier.padding(end = 12.dp), 20.dp) }

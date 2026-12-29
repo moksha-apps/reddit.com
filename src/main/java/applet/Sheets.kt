@@ -35,6 +35,9 @@ import kotlinx.coroutines.launch
 /**
  * While something is [gone], such as a page that slides away or lies under another one, nothing in it can be used. It takes
  * no touches, no key presses and no focus, gives up the focus it had, and a screen reader doesn't find it.
+ *
+ * It takes every touch inside its bounds away from whatever lies below, also when nothing is [gone]. So it belongs on what is
+ * there to be touched, never on a wrapper that fills the screen above the pages while it is empty.
  */
 @Composable
 fun Modifier.leaves(gone: () -> Boolean): Modifier {
@@ -55,7 +58,7 @@ private val PRESSES = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.Direct
 
 /** The panel at the bottom for menus and choices. It follows the finger, and keeps its content while it slides away. */
 @Composable
-fun SheetHost(app: App) {
+fun SheetHost(app: App, shut: () -> Boolean = { false }) {
     var last by remember { mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null) }
     val open = remember { Animatable(0f) }
     val current = app.sheet
@@ -94,7 +97,7 @@ fun SheetHost(app: App) {
         }
     }
     val edge = colors.edge
-    Box(Modifier.fillMaxSize().leaves { app.sheet == null }) {
+    Box(Modifier.fillMaxSize().leaves { app.sheet == null || shut() }) {
         Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .4f * open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } }
             .semantics { contentDescription = "Close"; onClick { app.hide(); true } })
         Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 24.dp).widthIn(max = 640.dp).fillMaxWidth()
@@ -110,7 +113,7 @@ fun SheetHost(app: App) {
 
 /** The box in the middle of the screen that asks before something that is not easily undone. */
 @Composable
-fun AskHost(app: App) {
+fun AskHost(app: App, shut: () -> Boolean = { false }) {
     var last by remember { mutableStateOf<Question?>(null) }
     val open = remember { Animatable(0f) }
     val current = app.question
@@ -121,7 +124,7 @@ fun AskHost(app: App) {
     // The guard reads [last], since one question can follow another without this box leaving.
     val question = last ?: return
     val shape = RoundedCornerShape(if (colors.square) 4.dp else 12.dp)
-    Box(Modifier.fillMaxSize().leaves { app.question !== last }.drawBehind { drawRect(Color.Black, alpha = .5f * open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
+    Box(Modifier.fillMaxSize().leaves { app.question !== last || shut() }.drawBehind { drawRect(Color.Black, alpha = .5f * open.value) }.pointerInput(Unit) { detectTapGestures { app.answered() } }
         .systemBarsPadding().imePadding().padding(24.dp), Alignment.Center) {
         Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().graphicsLayer { alpha = open.value; scaleX = .96f + .04f * open.value; scaleY = scaleX }
             .clip(shape).background(colors.page).border(1.dp, colors.edge, shape).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = question.title }

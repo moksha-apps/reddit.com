@@ -91,14 +91,12 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                 }
             }
         }
-        if (!bare && !wide) Beneath(app) {
-            BottomBar(app, live, Modifier.align(Alignment.Bottom).graphicsLayer { translationY = app.bars.level * size.height }.leaves { app.bars.away })
-        }
-        Box(Modifier.fillMaxSize().leaves { live.account.covered || app.opening }) {
-            DrawerHost(app, live)
-            SheetHost(app)
-            AskHost(app)
-        }
+        // Each of these guards only its own place. A guard on a box that fills the screen would take the touches of the pages below.
+        if (!bare && !wide) BottomBar(app, live, Modifier.align(Alignment.BottomStart).graphicsLayer { translationY = app.bars.level * size.height }.leaves { app.bars.away || app.busy })
+        val shut = { live.account.covered || app.opening }
+        DrawerHost(app, live, shut)
+        SheetHost(app, shut)
+        AskHost(app, shut)
         LaunchedEffect(app.unproven) { if (app.unproven) app.settle() }
         if (app.opening) Box(Modifier.fillMaxSize().background(colors.ground.copy(alpha = .7f)).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
         if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.ground).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
@@ -112,7 +110,10 @@ private fun Page(page: Screen, app: App, live: Live) { page.Draw(app, live) }
 /** What a sheet, a question, the way to Reddit or an account that is not proven covers. Nothing in it can be used until then. */
 @Composable
 private fun Beneath(app: App, content: @Composable RowScope.() -> Unit) =
-    Row(Modifier.fillMaxSize().leaves { app.sheet != null || app.question != null || app.drawer || app.opening || app.profiles.switching || app.live?.account?.covered == true }, content = content)
+    Row(Modifier.fillMaxSize().leaves { app.busy }, content = content)
+
+/** Something stands over the pages and the bars. */
+private val App.busy get() = sheet != null || question != null || drawer || opening || profiles.switching || live?.account?.covered == true
 
 /** Public choices are independent of the website's account check. */
 @Composable
