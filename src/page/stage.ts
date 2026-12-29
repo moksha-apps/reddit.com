@@ -11,9 +11,13 @@ import { Refused } from "./transport.ts";
 interface Wanted { kind: string; id: string; from: number; to: number }
 /** Its control, found in the part of the page that carries the thing's own ID. */
 interface Prepared extends Wanted { key: string; effect: Effect; node: HTMLElement; target: HTMLElement; feed: FeedHandle }
-interface Attempt { target: string; submissionId: string; attemptId: string; startedAt: number; prepared: Prepared }
+interface Attempt { target: string; submissionId: string; attemptId: string; startedAt: number; prepared: Prepared; heard?: boolean }
 
 const RECENT_MAX = 60;
+/** How long after a press its own request can leave, how long its reply is waited for, and how long another may follow it. */
+const SEND_MS = 2_000;
+const REPLY_MS = 14_000;
+const SECOND_MS = 400;
 const MARK = "data-mk-control";
 let current: Prepared | null = null;
 let active: Attempt | null = null;
@@ -100,48 +104,59 @@ export const press: Command<Press> = (_, args) => {
         return false;
       }
       active = { target: args.target, submissionId: args.submissionId, attemptId: args.attemptId, startedAt: Date.now(), prepared };
+      const attempt = active;
+      setTimeout(() => { if (active === attempt) active = null; }, REPLY_MS);
       return true;
     },
     until: () => settled(args.submissionId),
-    deadlineMs: 14_000,
+    deadlineMs: REPLY_MS,
   };
 };
 
 const parse = (text: string | undefined): any => { try { return JSON.parse(text ?? ""); } catch { return null; } };
 
+/** Whether every field in [wanted] is in [value] just so. */
+const says = (value: any, wanted: Record<string, string>) => Object.entries(wanted).every(([name, one]) => value?.[name] === one);
+
 /**
- * What a reply says about the press: Reddit took it, or refused it by saying so. Null when it says neither, as an
- * empty reply or a failure of its servers does. Reddit may have done it all the same then.
+ * What a reply says about the press: Reddit took it, or refused it by saying so. Null when it says neither, says it of
+ * another field or names another state, as an empty reply or a failure of its servers does. Reddit may have done it
+ * all the same then.
  */
-function verdict({ status, body }: NetResponse): { accepted: boolean; message: string } | null {
+function verdict({ status, body }: NetResponse, field: string, state: Record<string, string>): { accepted: boolean; message: string } | null {
   const reply = parse(body);
-  const values = Object.values<any>(reply?.data ?? {});
-  const wrong = values.flatMap(value => [...(value?.errors ?? []), ...(value?.fieldErrors ?? [])]);
-  if (status < 500 && (wrong.length || values.some(value => value?.ok === false)))
-    return { accepted: false, message: typeof wrong[0] === "string" ? wrong[0] : String(wrong[0]?.message ?? "") };
-  return status === 200 && !reply?.errors?.length && values.length && values.every(value => value?.ok === true) ? { accepted: true, message: "" } : null;
+  const value = reply?.data?.[field];
+  if (!value || Object.keys(reply.data).length !== 1) return null;
+  const wrong = [...(value.errors ?? []), ...(value.fieldErrors ?? [])];
+  if (status < 500 && value.ok === false) return { accepted: false, message: typeof wrong[0] === "string" ? wrong[0] : String(wrong[0]?.message ?? "") };
+  return status === 200 && !reply.errors?.length && !wrong.length && value.ok === true && says(value, state) ? { accepted: true, message: "" } : null;
 }
 
 /**
- * Reads Reddit's reply to the press. It counts only when its request left after the press and carries the same
- * operation, the same thing and the same direction, each in its own field. Otherwise the press stays without an answer.
+ * Reads Reddit's reply to the press. It counts only when its request left right after the press and carries the same
+ * operation, the same thing and the same direction, each in its own field. The website can only be heard, not asked
+ * which of its requests this press caused. So a second one that fits leaves the press without an answer, like none does.
  */
 export function settle(response: NetResponse) {
   const attempt = active;
-  if (!attempt || response.method !== "POST" || response.sentAt === undefined || response.sentAt < attempt.startedAt) return;
+  if (!attempt || response.method !== "POST" || response.sentAt === undefined || response.sentAt < attempt.startedAt || response.sentAt > attempt.startedAt + SEND_MS) return;
   const { origin, pathname } = new URL(response.url, location.origin);
   if (origin !== location.origin || !/^\/svc\/shreddit\/graphql\/?$/.test(pathname)) return;
   const { prepared } = attempt;
   const sent = parse(response.requestBody);
-  const { operation, input } = prepared.effect.request(prepared.id, prepared.to);
-  if (sent?.operation !== operation || !Object.entries(input).every(([name, value]) => sent.variables?.input?.[name] === value)) return;
-  const said = verdict(response);
-  if (!said) return;
-  active = null;
-  if (said.accepted) {
-    if (recent.size > RECENT_MAX) recent.clear();
-    recent.set(`${prepared.kind} ${prepared.id}`, { to: prepared.to, at: Date.now() });
-  }
-  note(attempt, said.accepted);
-  prepared.feed.set({ phase: "answered", ...said });
+  const { operation, input, reply, state } = prepared.effect.request(prepared.id, prepared.to);
+  if (sent?.operation !== operation || !says(sent.variables?.input, input)) return;
+  const said = verdict(response, reply, state);
+  if (!said || attempt.heard) { active = null; return; }
+  attempt.heard = true;
+  setTimeout(() => {
+    if (active !== attempt) return;
+    active = null;
+    if (said.accepted) {
+      if (recent.size > RECENT_MAX) recent.clear();
+      recent.set(`${prepared.kind} ${prepared.id}`, { to: prepared.to, at: Date.now() });
+    }
+    note(attempt, said.accepted);
+    prepared.feed.set({ phase: "answered", ...said });
+  }, SECOND_MS);
 }

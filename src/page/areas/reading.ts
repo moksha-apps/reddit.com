@@ -1,7 +1,7 @@
 import type { Area, Effect, Read, Result, Row } from "../area.ts";
 import { bring, need, Unready } from "../controls.ts";
 import { attr, has, link, number, pause, time, unwrap, words } from "../dom.ts";
-import { commentVote, following, post, posts, POST_VOTES } from "../posts.ts";
+import { commentVote, following, leads, place, post, posts, POST_VOTES } from "../posts.ts";
 import { rich } from "../rich.ts";
 import { html, publicHtml } from "../transport.ts";
 
@@ -28,7 +28,7 @@ function comment(node: Element): Row | null {
     at: time(attr(node, "created")), edited: !!own('[data-testid*="edited"], time[edited]'), score: number(attr(actions, "score") || attr(node, "score")), hidden: has(actions, "is-score-hidden"),
     depth: number(attr(node, "depth")), vote: commentVote(actions), op: has(node, "is-op"),
     mod: known === "MODERATOR" || has(node, "is-mod-distinguished"), admin: known === "ADMIN", pinned: has(badges, "stickied"), locked: has(node, "locked"),
-    flair: words(own("author-flair-event-handler")), path: attr(node, "permalink"), saved: has(menu, "is-saved"), followed: has(menu, "is-followed"), replies: has(menu, "is-send-replies"), folded: has(node, "collapsed"),
+    flair: words(own("author-flair-event-handler")), path: place(attr(node, "permalink"), attr(node, "postid"), id), saved: has(menu, "is-saved"), followed: has(menu, "is-followed"), replies: has(menu, "is-send-replies"), folded: has(node, "collapsed"),
     gone: attr(node, "author") === "[deleted]" || attr(node, "author") === "", body, cut,
   };
 }
@@ -72,14 +72,17 @@ const body = (root: Document): ParentNode => {
 
 const POST = /^t3_[a-z0-9]+$/;
 
-/** The vote-type a post carries for each vote. Without a vote it has none. */
-const arrow = (node: HTMLElement, way: "upvote" | "downvote") => node.shadowRoot?.querySelector<HTMLElement>(`button[${way}]`) ?? null;
+/** The one arrow of a post for this vote, or null when there is none, or more than one. */
+function arrow(node: HTMLElement, way: "upvote" | "downvote"): HTMLElement | null {
+  const all = node.shadowRoot?.querySelectorAll<HTMLElement>(`button[${way}]`) ?? [];
+  return all.length === 1 ? all[0]! : null;
+}
 
 /** The post's own mark and both of its arrows, or null while they do not all say the same. */
 function voted(node: HTMLElement): number | null {
   const vote = POST_VOTES[attr(node, "vote-type")];
-  const [up, down] = [arrow(node, "upvote"), arrow(node, "downvote")].map(one => attr(one, "aria-pressed"));
-  return vote !== undefined && up === String(vote === 1) && down === String(vote === -1) ? vote : null;
+  const [up, down] = [arrow(node, "upvote"), arrow(node, "downvote")];
+  return vote !== undefined && up !== down && attr(up, "aria-pressed") === String(vote === 1) && attr(down, "aria-pressed") === String(vote === -1) ? vote : null;
 }
 
 /**
@@ -90,14 +93,18 @@ const votePost: Effect = {
   async bring(id, signal) {
     if (!POST.test(id)) throw new Unready("missing");
     const host = await bring(`/svc/shreddit/partial-feed-post/${id}?pvc=SubredditFeed&fvt=cardView`, signal);
-    const node = host.querySelector<HTMLElement>(`shreddit-post[id="${id}"]`);
-    if (!node) throw new Unready("missing");
+    const all = host.querySelectorAll<HTMLElement>(`shreddit-post[id="${id}"]`);
+    const node = all[0];
+    if (all.length !== 1 || !node || !leads(attr(node, "permalink"), id)) throw new Unready("missing");
     await need(() => voted(node) !== null, signal);
     return node;
   },
   state: voted,
   control: (node, from, to) => from + to === 1 && from * to === 0 ? arrow(node, "upvote") : null,
-  request: (id, to) => ({ operation: "UpdatePostVoteState", input: { postId: id, voteState: to === 1 ? "UP" : "NONE" } }),
+  request(id, to) {
+    const voteState = to === 1 ? "UP" : "NONE";
+    return { operation: "UpdatePostVoteState", input: { postId: id, voteState }, reply: "updatePostVoteState", state: { voteState } };
+  },
 };
 
 function pages(page: typeof publicHtml): Record<string, Read> {

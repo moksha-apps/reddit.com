@@ -104,10 +104,19 @@ const complete = (node: Element): boolean => node.localName === "shreddit-post" 
  */
 const warning = (node: Element, name: "nsfw" | "spoiler"): boolean | null => has(node, name) ? true : complete(node) ? false : null;
 
+/** Whether an address leads to this very post or comment. A row whose link and ID name different things can't be acted on. */
+export function leads(address: string, id: string): boolean {
+  const [, thread, comment] = /\/comments\/([a-z0-9]+)(?:\/[^/]*\/([a-z0-9]+))?/.exec(address) ?? [];
+  return (id.startsWith("t1_") ? comment : thread) === id.slice(3);
+}
+/** The address of a comment, from its own link or, when that names something else, from its IDs. */
+export const place = (address: string, post: string, id: string): string => leads(address, id) ? address : `/comments/${post.slice(3)}/comment/${id.slice(3)}/`;
+
 /** A post from its `shreddit-post` element. A whole one also has its body, which a list leaves out. */
 export function post(node: Element, whole = false): Row | null {
   const id = attr(node, "id");
-  if (!/^t3_[a-z0-9]+$/.test(id)) return null;
+  const permalink = attr(node, "permalink");
+  if (!/^t3_[a-z0-9]+$/.test(id) || permalink && !leads(permalink, id)) return null;
   const type = attr(node, "post-type");
   const crossed = type === "crosspost";
   // What a crosspost shows belongs to the first post, whose own warnings decide whether it is covered.
@@ -121,7 +130,7 @@ export function post(node: Element, whole = false): Row | null {
     story: type === "link" ? story(link(attr(node, "content-href"))) : "",
     affiliate: has(node, "is-brand-affiliate") || !!node.querySelector('[slot="brand-affiliate"], [data-testid="brand-affiliate"]'),
     promoted: has(node, "promoted") || has(node, "is-promoted"),
-    title: attr(node, "post-title"), path: attr(node, "permalink"), url: link(attr(node, "content-href")),
+    title: attr(node, "post-title"), path: permalink, url: link(attr(node, "content-href")),
     author: attr(node, "author"), authorId: attr(node, "author-id"), gone: has(node, "is-author-deleted"),
     sub: attr(node, "subreddit-name"), subName: attr(node, "subreddit-prefixed-name").replace(/^u_/, "u/"), subId: attr(node, "subreddit-id"),
     icon: link(attr(node.querySelector('[data-testid="subreddit-name"] img, [slot="credit-bar"] img'), "src")) || link(attr(node, "icon").replace(/^.*\/avatars\/defaults\/.*$/, "")),
@@ -178,10 +187,11 @@ function profileComment(node: Element): Row | null {
   if (!/^t1_[a-z0-9]+$/.test(id)) return null;
   const actions = node.querySelector("shreddit-comment-action-row");
   const title = node.querySelector("h2 a");
-  const place = [...node.querySelectorAll('[data-testid="location-anchor"]')].find(link => words(link)) ?? null;
+  const sub = [...node.querySelectorAll('[data-testid="location-anchor"]')].find(link => words(link)) ?? null;
+  const post = attr(node.querySelector("shreddit-overflow-menu"), "post-id");
   return {
-    k: "said", id, path: attr(node, "href"), title: words(title), post: attr(node.querySelector("shreddit-overflow-menu"), "post-id"),
-    sub: words(place) || (attr(node, "href").startsWith("/user/") ? `u/${attr(node, "href").split("/")[2]}` : ""), icon: link(attr(node.querySelector('[data-testid="location-anchor"] img'), "src")),
+    k: "said", id, path: place(attr(node, "href"), post, id), title: words(title), post,
+    sub: words(sub) || (attr(node, "href").startsWith("/user/") ? `u/${attr(node, "href").split("/")[2]}` : ""), icon: link(attr(node.querySelector('[data-testid="location-anchor"] img'), "src")),
     author: words(node.querySelector('[id^="poster-info-"] a')), at: time(attr(node.querySelector("faceplate-timeago"), "ts")),
     score: number(attr(actions, "score")), vote: commentVote(actions), text: excerpt(node.querySelector('[id$="-post-rtjson-content"]'), 900),
   };

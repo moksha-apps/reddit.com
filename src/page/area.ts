@@ -28,8 +28,8 @@ export interface Effect {
   state: (node: HTMLElement) => number | null;
   /** The control that takes it from one state to the other, or null when none is known to. */
   control: (node: HTMLElement, from: number, to: number) => HTMLElement | null;
-  /** What Reddit's own request for this change says, field by field. */
-  request: (id: string, to: number) => { operation: string; input: Record<string, string> };
+  /** What Reddit's own request for this change says, field by field, and what its reply must repeat in the field it names. */
+  request: (id: string, to: number) => { operation: string; input: Record<string, string>; reply: string; state: Record<string, string> };
 }
 
 /** What one part of the applet adds to the page. Each part has its own file, so two parts never edit the same lines. */
