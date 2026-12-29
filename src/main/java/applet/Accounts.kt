@@ -43,7 +43,16 @@ fun Choices(app: App) {
 /** What belongs to no account on the list. None of it can be opened. */
 @Composable
 private fun Leftovers(app: App) {
-    val count = app.profiles.unmatched
+    val live = app.live
+    for (rest in app.profiles.rests) {
+        val mine = live != null && app.profiles.owns(live, rest)
+        ListRow(if (mine) ({ finish(app, rest) }) else null, label = if (mine) "Finish removing this account" else null, lead = { Icon(Icons.Warn, colors.quiet, size = 24.dp) }) {
+            Label("Removing an account didn’t finish", size = 15, weight = FontWeight.Medium, lines = 2)
+            Label(rest.step.left + if (mine) " It was yours. Tap to finish removing it."
+                else " It stays there and can’t be opened. Only the person it belonged to can finish this, after adding their account here again.", Modifier.padding(top = 2.dp), 13, colors.quiet, height = 19f)
+        }
+    }
+    val count = app.profiles.unmatched - app.profiles.rests.size
     if (count > 0) ListRow(null, lead = { Icon(Icons.Warn, colors.quiet, size = 24.dp) }) {
         Label("Saved data we can’t match to an account", size = 15, weight = FontWeight.Medium, lines = 2)
         Label((if (count == 1) "It" else "There are $count sets. They") + " may be from a removed account or a sign-in that didn’t finish. " +
@@ -135,6 +144,14 @@ fun AccountOptions(app: App, id: String) {
     else if (active && live?.account?.phase == Phase.READY) SheetRow("Sign out", Icons.Leave, colors.danger) { app.signOut() }
     else if (id != "default") Label("To remove this account from the phone, open it first" + (if (active) " by signing in." else "."), Modifier.padding(16.dp), 13, colors.quiet)
     else if (!active) Label("The first account stays on this phone. Switch to it to sign it out.", Modifier.padding(16.dp), 13, colors.quiet)
+}
+
+/** Asks the person whose removed account it is before the rest of it goes. The account in use stays signed in. */
+private fun finish(app: App, rest: Rest) {
+    val owner = app.live?.takeIf { app.profiles.owns(it, rest) }?.account?.owner ?: return
+    app.ask("Finish removing it?", rest.step.left + " This deletes what is left of the account you removed. The one you use now stays signed in.", "Remove", danger = true) {
+        if (app.live?.account?.owner == owner) app.profiles.finish(app, owner, rest) else app.tell("Reddit didn’t confirm who is signed in, so nothing was removed.")
+    }
 }
 
 /** Asks before the account in use leaves this phone. Only its proven owner is asked, and sees how many drafts go with it. */

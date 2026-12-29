@@ -14,6 +14,20 @@ import kotlinx.coroutines.*
 /** What an account looked like when it was last proven here. It holds nothing that is private on Reddit. */
 class Face(val name: String, val icon: String, val karma: Long)
 
+/**
+ * What is left in the slot [id] of an account that was taken off the list, when erasing it did not finish. [person] is a
+ * hash of whose it is, [scope] marks what was saved for them there, and [step] is the first part that is not done.
+ */
+class Rest(val id: String, val person: String, val scope: String, val step: Step) {
+    enum class Step(val left: String) {
+        BROWSER("Its sign-in, drafts and settings are still on this phone."),
+        DRAFTS("Its sign-in was erased, but its drafts and settings are still on this phone."),
+        RECORD("Its sign-in, drafts and settings were erased. Only a note that it was removed is left."),
+    }
+    fun at(step: Step) = Rest(id, person, scope, step)
+    val text get() = JSONObject().put("person", person).put("scope", scope).put("step", step.name).toString()
+}
+
 /** The accounts on this phone, each in a browser profile of its own. Until somebody is verified they only have numbers. */
 class Profiles(private val context: Context) {
     private val prefs = context.getSharedPreferences("profiles", Context.MODE_PRIVATE)
@@ -48,6 +62,12 @@ class Profiles(private val context: Context) {
      */
     var unmatched by mutableIntStateOf(traces.count { it !in order })
         private set
+    /** The removals that did not finish. Only a new answer from the same person goes on with one. */
+    var rests by mutableStateOf(traces.filter { it !in order }.mapNotNull(::rest))
+        private set
+    private fun rest(id: String) = runCatching {
+        JSONObject(text("removal.$id")!!).let { Rest(id, it.getString("person"), it.getString("scope"), Rest.Step.valueOf(it.getString("step"))) }
+    }.getOrNull()
     /** The account in use. It is empty when the stored choice can't be trusted. Then nothing opens until the reader chooses. */
     val current = if (single) "default" else text("active")?.takeIf { listed != null && it in order }.orEmpty()
     val choosing get() = current.isEmpty()
@@ -143,24 +163,36 @@ class Profiles(private val context: Context) {
     /**
      * Erases what the reader agreed to in this very run of the applet, before a session opens. A stored record alone
      * erases nothing. The sign-in goes first: when the browser keeps it, the drafts stay too. Only what was saved for
-     * the owner who agreed is deleted. False when some of that is left.
+     * the owner who agreed is deleted. Returns what is left when that did not finish.
      */
-    suspend fun clean(): Boolean {
-        val now = agreed.filter { it.key !in order }
+    suspend fun clean(): Rest? {
+        val now = agreed.values.filter { it.id !in order }
         agreed.clear()
-        for ((id, scope) in now) {
-            val local = context.getSharedPreferences("local.$id", Context.MODE_PRIVATE)
-            val done = erased(id) && withContext(Dispatchers.IO) {
-                local.edit().apply { local.all.keys.filter { it.startsWith("$scope.") }.forEach(::remove) }.commit() &&
-                    prefs.edit().apply {
-                        // What somebody else saved here stays, so this slot goes on being closed.
-                        if (local.all.isEmpty()) putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() - id)
-                    }.remove("number.$id").remove("unfinished.$id").remove("unconfirmed.$id").commit()
+        val failed = now.mapNotNull { erase(it) }
+        rests = rests.filterNot { old -> now.any { it.id == old.id } } + failed
+        return failed.firstOrNull()
+    }
+
+    /** Goes on with the first step that is not done, and stores each one that is. Returns what is left, or null. */
+    private suspend fun erase(rest: Rest): Rest? {
+        val id = rest.id
+        val local = context.getSharedPreferences("local.$id", Context.MODE_PRIVATE)
+        fun reached(step: Rest.Step) = prefs.edit().putString("removal.$id", rest.at(step).text).commit()
+        if (rest.step == Rest.Step.BROWSER && !erased(id)) return rest
+        return withContext(Dispatchers.IO) {
+            if (rest.step != Rest.Step.RECORD) {
+                reached(Rest.Step.DRAFTS)
+                if (!local.edit().apply { local.all.keys.filter { it.startsWith("${rest.scope}.") }.forEach(::remove) }.commit()) return@withContext rest.at(Rest.Step.DRAFTS)
+                reached(Rest.Step.RECORD)
             }
-            if (!done) return false
-            if (local.all.isEmpty()) unmatched--
+            // What somebody else saved here stays, so this slot goes on being closed.
+            val empty = local.all.isEmpty()
+            val done = prefs.edit().apply { if (empty) putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() - id) }
+                .remove("removal.$id").remove("number.$id").remove("unfinished.$id").remove("unconfirmed.$id").commit()
+            if (!done) return@withContext rest.at(Rest.Step.RECORD)
+            if (empty) unmatched--
+            null
         }
-        return true
     }
 
     /** The page that used this profile may need a moment to close. */
@@ -200,17 +232,29 @@ class Profiles(private val context: Context) {
      * Takes the account in use off this phone. Nothing else erases one, and only its [owner]'s own answer to that
      * question leads here. The first account always stays. The reader chooses the next.
      */
-    fun remove(app: App, owner: String) = change(app, owner = owner) { edit, order ->
-        if (current == "default" || !order.remove(current)) return@change null
-        edit.remove("face.$current").putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() + current)
-        ""
+    fun remove(app: App, owner: String) {
+        val rest = Rest(current, ownerKey(app.live?.account?.self?.id ?: return), owner, Rest.Step.BROWSER)
+        change(app, owner = owner, erase = rest) { edit, order ->
+            if (current == "default" || !order.remove(current)) return@change null
+            edit.remove("face.$current").putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() + current).putString("removal.$current", rest.text)
+            ""
+        }
+    }
+
+    /** Whether the person who is proven to be here is the one [rest] was saved for. */
+    fun owns(live: Live, rest: Rest) = live.account.owner != null && live.account.self?.let { ownerKey(it.id) } == rest.person
+
+    /** Goes on erasing [rest], which its own person agreed to again. The account in use, that of [owner], stays as it is. */
+    fun finish(app: App, owner: String, rest: Rest) = change(app, owner = owner, erase = rest) { _, _ ->
+        current.takeIf { rest.id !in order && app.live?.let { live -> owns(live, rest) } == true }
     }
 
     /**
      * Lets pending writes end, stores what [plan] changes and opens the slot it names. With an empty name the reader
-     * chooses next, and with none nothing is stored. With an [owner] the account in use is erased, if it is still theirs.
+     * chooses next, and with none nothing is stored. With an [owner] that happens only if the account in use is still theirs,
+     * and what they agreed to [erase] goes once the page is closed.
      */
-    private fun change(app: App, link: String? = null, owner: String? = null, plan: (SharedPreferences.Editor, MutableList<String>) -> String?) {
+    private fun change(app: App, link: String? = null, owner: String? = null, erase: Rest? = null, plan: (SharedPreferences.Editor, MutableList<String>) -> String?) {
         if (switching) return
         app.hide()
         switching = true
@@ -247,7 +291,7 @@ class Profiles(private val context: Context) {
                     edit.putString("order", next.joinToString(",")).commit()
                 }
                 if (!saved) { app.tell("Couldn’t save the account choice."); return@launch }
-                if (owner != null) agreed[current] = owner
+                if (erase != null) agreed[erase.id] = erase
                 app.end()
                 live?.session?.close()
                 // A link goes along only with the change it was chosen for.
@@ -265,7 +309,7 @@ class Profiles(private val context: Context) {
     }
 
     private companion object {
-        /** What the reader agreed to erase since this process started, and the owner whose data that is. It is never stored. */
-        val agreed = mutableMapOf<String, String>()
+        /** What the reader agreed to erase since this process started, by slot. The stored records say only what is left. */
+        val agreed = mutableMapOf<String, Rest>()
     }
 }
