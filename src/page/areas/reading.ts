@@ -3,7 +3,7 @@ import { bring, need, Unready } from "../controls.ts";
 import { attr, has, link, number, pause, time, unwrap, words } from "../dom.ts";
 import { commentVote, following, leads, place, post, posts, POST_VOTES } from "../posts.ts";
 import { rich } from "../rich.ts";
-import { html, publicHtml } from "../transport.ts";
+import { html, MORE, publicHtml } from "../transport.ts";
 
 /** Some communities show a question or a notice where their posts would be. */
 export function gate(root: Document): string {
@@ -54,7 +54,9 @@ async function thread(root: ParentNode, signal: AbortSignal, early: (rows: Row[]
       rows.push({ k: "deeper", id: `deeper:${parent || rows.length}`, parent, depth, path: new URL(attr(node, "href"), location.origin).pathname });
       continue;
     }
-    const form = Object.fromEntries([...node.querySelectorAll<HTMLInputElement>('input[type="hidden"], input[name]')].filter(field => field.name && field.name !== "csrf_token").map(field => [field.name, attr(field, "value")]));
+    const cursors = node.querySelectorAll('input[name="cursor"]');
+    if (cursors.length !== 1 || !MORE.test(attr(node, "src"))) continue;
+    const form = { cursor: attr(cursors[0]!, "value") };
     const id = `more:${parent || "top"}:${rows.length}`;
     rows.push({ k: "more", id, parent, depth, at: attr(node, "src"), form, count: number(attr(node.querySelector("faceplate-number"), "number") || new URL(attr(node, "src"), location.origin).searchParams.get("comments-remaining")) });
   }

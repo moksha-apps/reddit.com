@@ -23,7 +23,15 @@ export function readable(address: string): string {
   return path;
 }
 
-async function request(address: string, signal: AbortSignal, accept: string, form?: Record<string, string>, anonymous = false): Promise<string> {
+/** The only address a read may post to: the replies behind a "more" row, which the page asks for with a cursor. */
+export const MORE = /^\/svc\/shreddit\/more-comments\/(?:r\/)?[a-z0-9_-]+\/t3_[a-z0-9]+\/?(?:\?|$)/i;
+
+/** The asks of somebody without an account. Whoever may have signed in meanwhile, their session is not sent along. */
+const strangers = new WeakSet<AbortSignal>();
+export const anonymously = (signal: AbortSignal) => { strangers.add(signal); };
+
+async function request(address: string, signal: AbortSignal, accept: string, form?: Record<string, string>): Promise<string> {
+  const anonymous = strangers.has(signal);
   const init: RequestInit = { signal, headers: { Accept: accept } };
   if (anonymous) {
     init.credentials = "omit";
@@ -31,9 +39,10 @@ async function request(address: string, signal: AbortSignal, accept: string, for
     init.cache = "no-store";
   }
   if (form) {
+    if (!MORE.test(readable(address)) || Object.keys(form).join() !== "cursor") throw new Error("Not a form this applet sends");
     init.method = "POST";
     init.headers = { Accept: accept, "Content-Type": "application/x-www-form-urlencoded" };
-    init.body = new URLSearchParams({ ...form, csrf_token: token() }).toString();
+    init.body = new URLSearchParams(anonymous ? form : { ...form, csrf_token: token() }).toString();
   }
   const response = await fetch(readable(address), init);
   if (!response.ok) throw new Refused(response.status, /"reason": *"([a-z_]+)"/.exec((await response.text()).slice(0, 500))?.[1]);
@@ -62,14 +71,15 @@ async function early(address: string): Promise<string | null> {
 }
 
 export const html = async (address: string, signal: AbortSignal, form?: Record<string, string>): Promise<Document> =>
-  new DOMParser().parseFromString((form ? null : await early(address)) ?? await request(address, signal, PARTIAL, form), "text/html");
+  new DOMParser().parseFromString((form || strangers.has(signal) ? null : await early(address)) ?? await request(address, signal, PARTIAL, form), "text/html");
 
 /** No session, prefetch, form or redirect while a public page lacks an account marker. */
 export async function publicHtml(address: string, signal: AbortSignal): Promise<Document> {
   const path = readable(address);
   if (!/^\/svc\/shreddit\/(?:feeds\/news-feed|(?:r\/[a-z0-9_]+\/)?search\/|community-more-posts\/[a-z]+\/?|partial-feed-post\/t3_[a-z0-9]+|comments\/r\/[a-z0-9_-]+\/t3_[a-z0-9]+(?:\/t1_[a-z0-9]+)?)(?:\?|$)/i.test(path))
     throw new Error("Expected a public feed or discussion");
-  const body = await request(path, signal, PARTIAL, undefined, true);
+  anonymously(signal);
+  const body = await request(path, signal, PARTIAL);
   return new DOMParser().parseFromString(body, "text/html");
 }
 

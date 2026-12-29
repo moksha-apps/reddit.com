@@ -1,7 +1,7 @@
 import type { FeedHandle } from "@moksha/page";
 import type { Ask, Read, Result, Row } from "./area.ts";
 import { bytes } from "./rich.ts";
-import { Refused } from "./transport.ts";
+import { anonymously, MORE, Refused } from "./transport.ts";
 import { publicShell, viewer } from "./identity.ts";
 import { isPopular, popular, POPULAR } from "./popular.ts";
 import { publicPages } from "./areas/reading.ts";
@@ -26,6 +26,14 @@ function fitting(row: Row): Row[] {
   if (bytes(row) <= ROW_MAX) return [row];
   const short = { ...row, body: [], cut: true };
   return bytes(short) <= ROW_MAX ? [short] : [];
+}
+
+/** What a row says about the reader. A public answer has nobody to say it of. */
+const PRIVATE = new Set(["vote", "saved", "followed", "replies", "joined", "favorite", "muted", "level", "banned", "moderator", "blocked", "crosspostable", "suggested"]);
+function general(row: Row): Row {
+  const kept = Object.fromEntries(Object.entries(row).filter(([name]) => !PRIVATE.has(name))) as Row;
+  const poll = row.poll as { options: object[] } | null | undefined;
+  return poll ? { ...kept, poll: { ...poll, options: poll.options.map(one => ({ ...one, chosen: false })) } } : kept;
 }
 
 /** Publishes the status and then the rows, so the applet knows an empty answer from a missing one. */
@@ -75,6 +83,7 @@ export function guest(key: string, signal: AbortSignal, feed: FeedHandle) {
   const current = () => document === doc && location.pathname === pathname &&
     (viewer(doc) === null || person === undefined && publicShell(doc)) ? "public" : null;
   if (current()) {
+    anonymously(signal);
     if (kind === "search") return run(key, signal, feed, current, (ask, signal) => publicSearch(String(ask.at), signal));
     if (person === null && (at?.startsWith("rest:") || signedOutRead(kind, at))) return run(key, signal, feed, current);
     if (Object.hasOwn(publicPages, kind)) return run(key, signal, feed, current, publicPages[kind]);
@@ -88,7 +97,7 @@ function signedOutRead(kind: string, at = ""): boolean {
     case "person": case "about": case "community": return true;
     case "explore": return /^\/explore\/(?:[a-z0-9_]+\/)*(?:\?|$)/i.test(at);
     case "wiki": return /^\/r\/[a-z0-9_]+\/wiki\//i.test(at);
-    case "more": return /^\/svc\/shreddit\/more-comments\//.test(at);
+    case "more": return MORE.test(at);
     case "posts": return /^\/user\/[a-z0-9_-]+\/(?:(?:submitted|comments)\/)?(?:\?|$)/i.test(at);
     default: return false;
   }
@@ -115,7 +124,7 @@ export async function run(key: string, signal: AbortSignal, feed: FeedHandle, cu
   const read = anonymous ?? reads.get(ask.kind);
   if (!read) throw new Error(`Nothing reads ${ask.kind}`);
   function send(result: Result, done: boolean) {
-    if (!signal.aborted && owner && current() === owner) publish(feed, result, done, owner, ask.kind);
+    if (!signal.aborted && owner && current() === owner) publish(feed, owner === "public" ? { ...result, rows: result.rows.map(general) } : result, done, owner, ask.kind);
   }
   try {
     send(await read(ask, signal, early => send(early, false)), true);
