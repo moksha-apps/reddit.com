@@ -67,29 +67,29 @@ private fun accountSettings() = SettingsPage("Account", "/settings/account") { a
 
 private fun profileSettings(prefs: Prefs = Prefs("profile"), privacy: Prefs = Prefs("privacy")) = SettingsPage("Profile", prefs.address) { app, live ->
     Way("Name, picture, banner") { app.open(EditProfileScreen(null)) }
-    prefs.Known(live) { Column { prefs.Flag(app, live, "isNsfw", "is-nsfw", "Mark my profile as 18+") } }
-    if (prefs.ready) privacy.Known(live) { privacy.Flag(app, live, "isFollowersEnabled", "allow-followers", "Let people follow me") }
+    prefs.Known(live) { Column { prefs.Flag(live, "isNsfw", "Mark my profile as 18+") } }
+    if (prefs.ready) privacy.Known(live) { privacy.Flag(live, "isFollowersEnabled", "Let people follow me") }
     Eyebrow("Who can see what you do")
     Way("Posts, comments and followers", detail = "Reddit sets this on its own page") { app.reveal(prefs.address, "Profile settings") }
 }
 
 private val TOPICS = listOf(
-    Triple("isAlcoholAllowed", "Alcohol", "Allow alcohol ads"), Triple("isDatingAllowed", "Dating", "Allow dating ads"), Triple("isGamblingAllowed", "Gambling", "Allow gambling ads"),
-    Triple("isPregnancyAndParentingAllowed", "Pregnancy and parenting", "Allow pregnancy and parenting ads"), Triple("isWeightLossAllowed", "Weight loss", "Allow weight loss ads"),
-    Triple("isPoliticsAllowed", "Politics and activism", "Allow politics and activism ads"), Triple("isReligionAllowed", "Religion and spirituality", "Allow religion and spirituality ads"))
+    "isAlcoholAllowed" to "Alcohol", "isDatingAllowed" to "Dating", "isGamblingAllowed" to "Gambling",
+    "isPregnancyAndParentingAllowed" to "Pregnancy and parenting", "isWeightLossAllowed" to "Weight loss",
+    "isPoliticsAllowed" to "Politics and activism", "isReligionAllowed" to "Religion and spirituality")
 
 private fun privacySettings(prefs: Prefs = Prefs("privacy"), more: Prefs = Prefs("preferences")) = SettingsPage("Privacy", prefs.address) { app, live ->
     prefs.Known(live) {
         Column {
-            prefs.Flag(app, live, "isFollowersEnabled", "allow-followers", "Let people follow me")
-            prefs.Flag(app, live, "isProfileHiddenFromRobots", "search-results", "Show me in search engines", turned = true)
-            prefs.Flag(app, live, "isThirdPartyInfoAdPersonalizationAllowed", "3p-ad-personalization", "Personalise ads from partners")
+            prefs.Flag(live, "isFollowersEnabled", "Let people follow me")
+            prefs.Flag(live, "isProfileHiddenFromRobots", "Show me in search engines", turned = true)
+            prefs.Flag(live, "isThirdPartyInfoAdPersonalizationAllowed", "Personalise ads from partners")
         }
     }
     LaunchedEffect(Unit) { if (!more.ready) more.read(live) }
     Way("Ad topics to see less", if (more.ready && TOPICS.all { more.on(it.first) != null }) TOPICS.count { more.on(it.first) == false }.toString() else "") {
         app.open(SettingsPage("Ad topics to see less", more.address) { _, _ ->
-            more.Known(live) { Column { for ((name, topic, part) in TOPICS) more.Flag(app, live, name, "sensitive-ads", "See fewer: $topic", turned = true, part = part) } }
+            more.Known(live) { Column { for ((name, topic) in TOPICS) more.Flag(live, name, "See fewer: $topic", turned = true) } }
         })
     }
     Way("Clear history") { app.clearHistory(live) }
@@ -104,7 +104,7 @@ private fun preferences(prefs: Prefs = Prefs("preferences")) = SettingsPage("Pre
         Way("Languages and translation", detail = "Reddit sets these on its own page") { app.reveal(prefs.address, "Preferences") }
     }
     Eyebrow("Content")
-    if (member) prefs.Known(live) { prefs.Flag(app, live, "isNsfwContentShown", "is-nsfw-shown", "Show 18+ posts") }
+    if (member) prefs.Known(live) { prefs.Flag(live, "isNsfwContentShown", "Show 18+ posts") }
     Toggle("Blur 18+ pictures", on = app.appearance.blur) { app.appearance.blur = it }
     if (member) Way("Suggestions in Home", detail = "Opens on Reddit") { app.reveal(prefs.address, "Preferences") }
     if (member) Way("Muted communities") { app.open(MutedScreen()) }
@@ -124,20 +124,20 @@ private fun preferences(prefs: Prefs = Prefs("preferences")) = SettingsPage("Pre
     Toggle("Show the discussion after an article", "When you close a page you opened from a feed", data.read("articleThread") == "true") { data.write("articleThread", it.toString()) }
     if (member && prefs.ready) {
         Eyebrow("On reddit.com")
-        prefs.Flag(app, live, "isNsfwMediaBlocked", "safe-browsing-mode", "Blur 18+ pictures")
-        prefs.Flag(app, live, "isCommunityStylingEnabled", "community-themes", "Community themes")
-        prefs.Flag(app, live, "isVideoAutoplayDisabled", "video-autoplay", "Play videos by themselves", turned = true)
-        prefs.Flag(app, live, "isReduceAnimationsFromAwardsEnabled", "reduce-animation", "Reduce animations")
-        prefs.Flag(app, live, "isRichEntityHighlightsEnabled", "comment-highlights", "Highlights in comments")
-        prefs.Flag(app, live, "isMarkdownDefaultEditorMode", "markdown", "Write in Markdown by default")
-        prefs.Flag(app, live, "isNewTabOpenedForPostView", "open-in-new-tab", "Open posts in a new tab")
+        prefs.Flag(live, "isNsfwMediaBlocked", "Blur 18+ pictures")
+        prefs.Flag(live, "isCommunityStylingEnabled", "Community themes")
+        prefs.Flag(live, "isVideoAutoplayDisabled", "Play videos by themselves", turned = true)
+        prefs.Flag(live, "isReduceAnimationsFromAwardsEnabled", "Reduce animations")
+        prefs.Flag(live, "isRichEntityHighlightsEnabled", "Highlights in comments")
+        prefs.Flag(live, "isMarkdownDefaultEditorMode", "Write in Markdown by default")
+        prefs.Flag(live, "isNewTabOpenedForPostView", "Open posts in a new tab")
     }
 }
 
 /** Also opened from the inbox. */
 fun notificationSettings(prefs: Prefs = Prefs("notifications")) = SettingsPage("Notifications", prefs.address) { app, live ->
     live.alerts.Settings()
-    prefs.Known(live) { Column { prefs.Notices(app, live) } }
+    prefs.Known(live) { Column { prefs.Notices(live) } }
     Way("By community", if (live.mine.loaded) live.mine.communities.size.toString() else "") { app.open(ByCommunityScreen()) }
 }
 
@@ -146,7 +146,7 @@ class QuietScreen : SettingsPage("Quiet hours", body = { _, live -> live.alerts.
 private fun chatSettings(prefs: Prefs = Prefs("privacy")) = SettingsPage("Chat and messages", prefs.address) { app, live ->
     Eyebrow("Who can start a chat")
     prefs.Known(live) {
-        Column { prefs.Pick(app, live, "acceptChatRequestsFrom", "allow-chat-requests", listOf("ANYBODY" to "Everyone", "ACCOUNT_AGE_30_DAYS" to "Accounts older than 30 days", "NOBODY" to "Nobody")) }
+        Column { prefs.Pick(live, "acceptChatRequestsFrom", listOf("ANYBODY" to "Everyone", "ACCOUNT_AGE_30_DAYS" to "Accounts older than 30 days", "NOBODY" to "Nobody")) }
     }
     Eyebrow("On Reddit’s page")
     Way("Who can send messages") { app.reveal(prefs.address, "Privacy settings") }

@@ -83,7 +83,6 @@ object Icons {
     val Letter = Glyph("M5 6h14M12 6v13M9 19h6", 1.8f)
     val Text = Glyph("M6 3.5h8l4 4v13H6zM14 3.5v4h4M9 12h6M9 15.5h4", 1.8f)
     val Poll = Glyph("M5 5v14M5 7.5h9v3H5zM5 13.5h14v3H5z", 1.8f)
-    val Eye = Glyph("M3 12c2.5-4.5 5.5-6.5 9-6.5s6.5 2 9 6.5c-2.5 4.5-5.5 6.5-9 6.5S5.5 16.5 3 12zM9.4 12a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0", 1.8f)
     val EyeOff = Glyph("M9.5 5.9A9 9 0 0 1 12 5.5c3.5 0 6.5 2 9 6.5a17 17 0 0 1-2.6 3.5M6 7.5A16 16 0 0 0 3 12c2.5 4.5 5.5 6.5 9 6.5 1.5 0 2.9-.4 4.2-1.1M4 4l16 16", 1.8f)
     val Sort = Glyph("M7 5v14M4 16l3 3 3-3M13 7h7M13 12h5M13 17h3", 1.8f)
     val Moon = Glyph("M19.5 14A8 8 0 0 1 10 4.5a8 8 0 1 0 9.5 9.5z", 1.8f)

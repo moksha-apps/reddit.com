@@ -1,7 +1,7 @@
-import type { Area, Ask, Read, Ready, Result, Row, Stage } from "../area.ts";
-import { bring, choose, confirm, editor, names, need, toggle, told, Unready } from "../controls.ts";
-import { all, attr, deep, has, inside, link, number, pause, time, until, unwrap, wait, within, words } from "../dom.ts";
-import { following, post, posts } from "../posts.ts";
+import type { Area, Effect, Read, Result, Row } from "../area.ts";
+import { bring, need, Unready } from "../controls.ts";
+import { attr, has, link, number, pause, time, unwrap, words } from "../dom.ts";
+import { commentVote, following, post, posts, POST_VOTES } from "../posts.ts";
 import { rich } from "../rich.ts";
 import { html, publicHtml } from "../transport.ts";
 
@@ -19,7 +19,6 @@ function comment(node: Element): Row | null {
   const own = <T extends Element>(selector: string) => [...node.querySelectorAll<T>(selector)].find(found => found.closest("shreddit-comment") === node) ?? null;
   const actions = node.querySelector(`shreddit-comment-action-row[comment-id="${id}"]`);
   const badges = own("shreddit-comment-badges");
-  const vote = attr(actions, "vote-state");
   const text = node.querySelector(`[id="${id}-post-rtjson-content"]`) ?? node.querySelector(`[id="${id}-comment-rtjson-content"]`);
   const { body, cut } = rich(text);
   const known = attr(badges, "distinguished-as");
@@ -27,7 +26,7 @@ function comment(node: Element): Row | null {
   return {
     k: "comment", id, parent: attr(node, "parentid"), post: attr(node, "postid"), author: attr(node, "author"), avatar: link(attr(node, "avatar")),
     at: time(attr(node, "created")), edited: !!own('[data-testid*="edited"], time[edited]'), score: number(attr(actions, "score") || attr(node, "score")), hidden: has(actions, "is-score-hidden"),
-    depth: number(attr(node, "depth")), vote: vote === "UP" ? 1 : vote === "DOWN" ? -1 : 0, op: has(node, "is-op"),
+    depth: number(attr(node, "depth")), vote: commentVote(actions), op: has(node, "is-op"),
     mod: known === "MODERATOR" || has(node, "is-mod-distinguished"), admin: known === "ADMIN", pinned: has(badges, "stickied"), locked: has(node, "locked"),
     flair: words(own("author-flair-event-handler")), path: attr(node, "permalink"), saved: has(menu, "is-saved"), followed: has(menu, "is-followed"), replies: has(menu, "is-send-replies"), folded: has(node, "collapsed"),
     gone: attr(node, "author") === "[deleted]" || attr(node, "author") === "", body, cut,
@@ -72,81 +71,34 @@ const body = (root: Document): ParentNode => {
 };
 
 const POST = /^t3_[a-z0-9]+$/;
-const COMMENT = /^t1_[a-z0-9]+$/;
 
-/** A part of the page that shows one post or comment, and the elements in it that carry its ID. */
-interface Part { id: string; host: HTMLElement; own: HTMLElement[] }
+/** The vote-type a post carries for each vote. Without a vote it has none. */
+const arrow = (node: HTMLElement, way: "upvote" | "downvote") => node.shadowRoot?.querySelector<HTMLElement>(`button[${way}]`) ?? null;
 
-/** The card Reddit's own feeds show for one post. */
-async function card(ask: Ask, signal: AbortSignal): Promise<Part & { node: HTMLElement }> {
-  const id = String(ask.id);
-  if (!POST.test(id)) throw new Unready("missing");
-  const host = await bring(`/svc/shreddit/partial-feed-post/${id}?pvc=SubredditFeed&fvt=cardView`, signal);
-  const node = host.querySelector<HTMLElement>(`shreddit-post[id="${id}"]`);
-  if (!node) throw new Unready("missing");
-  return { id, host, node, own: [node] };
+/** The post's own mark and both of its arrows, or null while they do not all say the same. */
+function voted(node: HTMLElement): number | null {
+  const vote = POST_VOTES[attr(node, "vote-type")];
+  const [up, down] = [arrow(node, "upvote"), arrow(node, "downvote")].map(one => attr(one, "aria-pressed"));
+  return vote !== undefined && up === String(vote === 1) && down === String(vote === -1) ? vote : null;
 }
 
-/** One comment without its replies. */
-async function said(ask: Ask, signal: AbortSignal): Promise<Part> {
-  const id = String(ask.id);
-  if (!COMMENT.test(id)) throw new Unready("missing");
-  const query = new URLSearchParams({ depth: "0", subredditName: String(ask.sub ?? "") });
-  const host = await bring(`/svc/shreddit/comment/${id}?${query}`, signal);
-  const own = [...host.querySelectorAll<HTMLElement>(`[thingid="${id}"], [comment-id="${id}"]`)];
-  if (!own.length) throw new Unready("missing");
-  return { id, host, own };
-}
-
-/** The button that opens the menu of exactly this post or comment. A crosspost can hold the menu of another one. */
-function opener({ id, own }: Part, selector: string): HTMLElement | null {
-  const found = own.flatMap(one => [...one.shadowRoot ? all<HTMLElement>(one.shadowRoot, selector) : [], ...all<HTMLElement>(one, selector)]);
-  const mine = found.find(button => names(button, id));
-  if (found.length && !mine) throw new Unready("unclear");
-  return mine ?? null;
-}
-
-/** The arrow to press for a wish of 1, -1 or 0. Pressing a lit arrow takes the vote back. */
-async function arrow(root: () => ParentNode | null | undefined, wish: unknown, signal: AbortSignal): Promise<Pick<Ready, "target" | "holds">> {
-  const up = await need(() => root()?.querySelector<HTMLElement>("button[upvote]"), signal);
-  const down = await need(() => root()?.querySelector<HTMLElement>("button[downvote]"), signal);
-  const [liked, disliked] = [told(up, "aria-pressed"), told(down, "aria-pressed")];
-  if (liked && disliked) throw new Unready("unclear");
-  const now = liked ? 1 : disliked ? -1 : 0;
-  if (now === wish) return { target: null };
-  return {
-    target: wish === 1 || !wish && liked ? up : down,
-    holds: () => attr(up, "aria-pressed") === String(liked) && attr(down, "aria-pressed") === String(disliked),
-  };
-}
-
-/** A switch in the menu of a post or a comment. */
-const item = (part: (ask: Ask, signal: AbortSignal) => Promise<Part>, trigger: string, label: RegExp, operation: string): Stage =>
-  async (ask, signal): Promise<Ready> => {
-    const found = await part(ask, signal);
-    const entry = await choose(() => opener(found, trigger), label, [found.id], signal);
-    return { ...toggle(entry, ask.value), answers: [operation], names: found.id };
-  };
-const POST_MENU = "shreddit-post-overflow-menu button";
-const COMMENT_MENU = "#overflow-trigger";
-
-/** Reddit asks before it deletes. The applet has asked by then, so this opens the question at its Delete button. */
-async function deletion(ask: Ask, signal: AbortSignal, kind: "post" | "comment"): Promise<Ready> {
-  const id = String(ask.id);
-  if (!(kind === "post" ? POST : COMMENT).test(id)) throw new Unready("missing");
-  const part = `${kind}-deletion-modal`;
-  const ready = await confirm(`/svc/shreddit/${part}`, `shreddit-${part}`, modal => modal[kind === "post" ? "openModalForPost" : "openModalForComment"](id), modal => names(modal, id), all => all.find(button => button.id === "deleteBtn"), signal);
-  return { ...ready, answers: [kind === "post" ? "DeletePost" : "DeleteComment"], names: id };
-}
-
-/** The new comment in Reddit's reply, when it stands under what was answered. */
-function created(reply: string, under: string): string {
-  const above = POST.test(under) ? "postid" : "parentid";
-  for (const node of new DOMParser().parseFromString(reply, "text/html").querySelectorAll("shreddit-comment[thingid]")) {
-    if (COMMENT.test(attr(node, "thingid")) && attr(node, above) === under) return attr(node, "thingid");
-  }
-  return "";
-}
+/**
+ * The upvote of a post, given and taken back. Reddit's card carries the post's ID, and the arrow stands in that very
+ * element. How a post looks after a downvote was not observed, so that arrow is never pressed.
+ */
+const votePost: Effect = {
+  async bring(id, signal) {
+    if (!POST.test(id)) throw new Unready("missing");
+    const host = await bring(`/svc/shreddit/partial-feed-post/${id}?pvc=SubredditFeed&fvt=cardView`, signal);
+    const node = host.querySelector<HTMLElement>(`shreddit-post[id="${id}"]`);
+    if (!node) throw new Unready("missing");
+    await need(() => voted(node) !== null, signal);
+    return node;
+  },
+  state: voted,
+  control: (node, from, to) => from + to === 1 && from * to === 0 ? arrow(node, "upvote") : null,
+  request: (id, to) => ({ operation: "UpdatePostVoteState", input: { postId: id, voteState: to === 1 ? "UP" : "NONE" } }),
+};
 
 function pages(page: typeof publicHtml): Record<string, Read> {
   return {
@@ -189,88 +141,7 @@ function pages(page: typeof publicHtml): Record<string, Read> {
 export const publicPages = pages(publicHtml);
 
 export const reading: Area = {
-  stages: {
-    async votePost(ask, signal) {
-      const { id, node } = await card(ask, signal);
-      return { ...await arrow(() => node.shadowRoot, ask.value, signal), answers: ["UpdatePostVoteState"], names: id };
-    },
-    async voteComment(ask, signal) {
-      const { id, own } = await said(ask, signal);
-      const row = () => own.map(one => one.matches("shreddit-comment-action-row") ? one : one.querySelector("shreddit-comment-action-row")).find(Boolean);
-      return { ...await arrow(() => row()?.shadowRoot, ask.value, signal), answers: ["UpdateCommentVoteState"], names: id };
-    },
-    /** A vote in a poll. Reddit takes one vote and shows the results from then on, so it cannot be changed. */
-    async votePoll(ask, signal) {
-      const { id, node } = await card(ask, signal);
-      const box = await need(() => node.querySelector<HTMLElement>("shreddit-post-poll"), signal);
-      // Without options the poll is over or was answered elsewhere, and which option was taken cannot be told from here.
-      if (!box.querySelector('faceplate-radio-input[name="poll"]')) throw new Unready("missing");
-      const option = [...box.querySelectorAll<HTMLElement>('faceplate-radio-input[name="poll"]')].find(one => attr(one, "value") === String(ask.value));
-      if (!option) throw new Unready("missing");
-      // The code for polls loads when a poll first appears, which can take a while.
-      await need(() => customElements.get("shreddit-post-poll") && customElements.get("faceplate-radio-input"), signal, 20_000);
-      await wait(300);
-      option.click();
-      const target = await need(() => [...box.querySelectorAll<HTMLButtonElement>("button")].filter(one => !one.disabled && /^vote$/i.test(words(one))).at(-1), signal);
-      return { target, answers: ["UpdatePostPollVoteState"], names: id, holds: () => attr(option, "aria-checked") === "true" };
-    },
-    savePost: item(card, POST_MENU, /save/i, "UpdatePostSaveState"),
-    hidePost: item(card, POST_MENU, /^(?:un)?hide(?: post)?$/i, "UpdatePostHideState"),
-    /** Offered only for a post that Reddit suggested. Its feed says so on the menu, and the card alone does not. */
-    async fewerPost(ask, signal) {
-      const found = await card(ask, signal);
-      const menu = await need(() => found.node.querySelector<HTMLElement>("shreddit-post-overflow-menu"), signal);
-      menu.setAttribute("is-recommended-post", "");
-      menu.setAttribute("recommendation-source", String(ask.source));
-      const { item: target, holds } = await choose(() => opener(found, POST_MENU), /fewer/i, [found.id], signal);
-      return { target, holds, answers: ["UpdateRecommendationPreferences"], names: String(ask.sub) };
-    },
-    followPost: item(card, POST_MENU, /follow/i, "UpdatePostFollowState"),
-    repliesPost: item(card, POST_MENU, /reply notifications/i, "UpdatePostSendRepliesState"),
-    adultPost: item(card, POST_MENU, /nsfw/i, "UpdatePostNsfwState"),
-    spoilerPost: item(card, POST_MENU, /spoiler/i, "UpdatePostSpoilerState"),
-    saveComment: item(said, COMMENT_MENU, /save/i, "UpdateCommentSaveState"),
-    followComment: item(said, COMMENT_MENU, /follow/i, "UpdateCommentFollowState"),
-    repliesComment: item(said, COMMENT_MENU, /reply notifications/i, "UpdateCommentSendRepliesState"),
-    deletePost: (ask, signal) => deletion(ask, signal, "post"),
-    deleteComment: (ask, signal) => deletion(ask, signal, "comment"),
-
-    /**
-     * A new comment, on the page of its own thread. That page carries what Reddit's editor needs to send, which a
-     * part put into another page does not. With an `id` of a comment this answers that comment.
-     */
-    async comment(ask, signal) {
-      const id = String(ask.id);
-      let host: ParentNode | null = null;
-      if (COMMENT.test(id)) {
-        const own = () => document.querySelector(`shreddit-comment[thingid="${id}"]`);
-        const button = await need(() => {
-          const found = own()?.querySelector<HTMLElement>(`:scope > [slot="actionRow"] [slot="comment-reply"] button, shreddit-comment-action-row[comment-id="${id}"] [slot="comment-reply"] button`);
-          return found?.closest("shreddit-comment-action-row")?.shadowRoot ? found : null;
-        }, signal, 12_000);
-        const find = () => document.querySelector(`comment-composer-host[parent-id="${id}"]`);
-        for (let pass = 0; pass < 6 && !host; pass++) { button.click(); host = await until(find, signal, 1500); }
-      } else if (POST.test(id)) {
-        host = await need(() => [...document.querySelectorAll("comment-composer-host")].find(one => one.getAttribute("post-id") === id && !one.closest("shreddit-comment")), signal, 12_000);
-      }
-      if (!host) throw new Unready("missing");
-      const under = host as Element;
-      const form = await editor(under, signal);
-      const holds = () => attr(under, COMMENT.test(id) ? "parent-id" : "post-id") === id && [form.field, form.target].every(one => inside(one, under));
-      return { ...form, holds, answers: ["/create-comment"], names: "", result: reply => created(reply, id), proves: true };
-    },
-    async editComment(ask, signal) {
-      const found = await said(ask, signal);
-      const { id, host } = found;
-      (await choose(() => opener(found, COMMENT_MENU), /^edit comment/i, [id], signal)).item.click();
-      const form = await editor(host, signal);
-      // The part that was brought here holds this one comment, and the form that opened in it can only be for that one.
-      const holds = () => [form.field, form.target].every(one => inside(one, host)) &&
-        found.own.some(one => one.isConnected) && ["thingid", "comment-id"].every(name => all(host, `[${name}]`).every(one => attr(one, name) === id));
-      if (!holds()) throw new Unready("unclear");
-      return { ...form, holds, answers: ["UpdateComment", "/edit-comment", "/svc/shreddit/comment"], names: id };
-    },
-  },
+  effects: { votePost },
 
   reads: {
     ...pages(html),

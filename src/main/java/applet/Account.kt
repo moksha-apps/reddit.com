@@ -160,18 +160,6 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     // A community retry or an account check must not send the reader back to Popular.
     fun reconnect() = reload(false)
 
-    /** Loads Reddit's page again behind the screen that is open, so that nothing left open there can still answer. */
-    suspend fun renew() {
-        if (phase != Phase.READY || visiting) return
-        cover()
-        val old = document
-        val opened = try { session.loadPath(MAIN, "/") } catch (_: ClientFailure) { false }
-        if (opened) withTimeoutOrNull(20_000) { while (document == old) delay(100) }
-        if (visiting) return
-        // Proving who is signed in can take long, and whoever waits for that has a limit of its own.
-        if (document != old) scope.launch { hold() } else if (current.value == 0L) unavailable()
-    }
-
     private fun reload(popular: Boolean) {
         popularNotice = ""
         openingPopular = popular

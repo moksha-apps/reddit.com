@@ -6,12 +6,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
-/** One [page] of the account's settings on Reddit. A change shows at once and goes back when Reddit does not take it. */
+/** One [page] of the account's settings on Reddit. They are read here and changed there. */
 class Prefs(val page: String) {
     private val values = mutableStateMapOf<String, Any>()
-    private var fixed by mutableStateOf<Set<String>>(emptySet())
     private var phase by mutableStateOf("")
     /** What the page lists apart from its switches. */
     var rows by mutableStateOf<List<applet.Row>>(emptyList())
@@ -30,9 +28,7 @@ class Prefs(val page: String) {
         if (!answer.good) { phase = "failed"; return }
         rows = answer.rows.filter { it !is Values }
         values.clear()
-        fixed = emptySet()
         answer.rows.filterIsInstance<Values>().firstOrNull()?.let { found ->
-            fixed = found.fixed
             for (name in found.values.keys()) if (!found.values.isNull(name)) values[name] = found.values.get(name)
         }
         for (one in rows) if (one is Choice && one.chosen in one.options) values[one.id] = one.chosen
@@ -50,53 +46,33 @@ class Prefs(val page: String) {
         }
     }
 
-    /** [mark] is the name Reddit's page gives the row, [part] the switch in the list it opens, and [said] how Reddit words the value. */
-    private fun <T : Any> change(app: App, live: Live, name: String, mark: String, from: T, to: T, part: String, said: (T) -> Any) =
-        live.actions.wish("setting $page $mark $part", from, to, {}, { values[name] = it }, { wanted ->
-            val ask = JSONObject().put("kind", "setting").put("id", listOf(mark, part).filter { it.isNotEmpty() }.joinToString(":").replace(' ', '-').lowercase()).put("name", page).put("at", mark).put("value", said(wanted))
-            if (part.isNotEmpty()) ask.put("part", part)
-            live.actions.turn(ask)
-        }) { ended, last ->
-            if (ended.outcome == Outcome.FAILED) { values[name] = last; app.tell(ended.message.ifEmpty { "Reddit didn’t take this change" }) } else app.tell("Not confirmed by Reddit")
-        }
+    /** Opens this page of settings on Reddit, where they are changed, and reads them again afterwards. */
+    fun change(live: Live) = live.marks.there("change settings", address, "Settings on Reddit") { read(live) }
 
-    /** Sends the text of one field. The answer says whether Reddit has it. */
-    suspend fun write(live: Live, name: String, mark: String, text: String): Ended =
-        live.actions.press("send", JSONObject().put("kind", "setting").put("id", mark).put("name", page).put("at", mark), text)
-            .also { if (it.outcome.stands) values[name] = text }
-
-    /** A switch. With [turned] Reddit keeps the opposite of what the row says. */
+    /** Whether something is on. With [turned] Reddit keeps the opposite of what the row says. */
     @Composable
-    fun Flag(app: App, live: Live, name: String, mark: String, title: String, detail: String = "", turned: Boolean = false, part: String = "") {
+    fun Flag(live: Live, name: String, title: String, detail: String = "", turned: Boolean = false) {
         val now = on(name)
-        Toggle(title, if (now == null) UNREAD else detail, now != null && now != turned, now != null && name !in fixed) { to -> if (now != null) change(app, live, name, mark, now, to != turned, part) { it } }
+        Way(title, if (now == null) "" else if (now != turned) "On" else "Off", listOf(if (now == null) UNREAD else detail, THERE).filter { it.isNotEmpty() }.joinToString(". ")) { change(live) }
     }
 
     /** One of a few, each shown on the page. */
     @Composable
-    fun Pick(app: App, live: Live, name: String, mark: String, options: List<Pair<String, String>>, words: Map<String, String> = emptyMap()) {
+    fun Pick(live: Live, name: String, options: List<Pair<String, String>>) {
         val now = text(name).orEmpty()
         val known = options.any { it.first == now }
-        if (!known) Label(UNREAD, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), 13, colors.quiet)
-        for ((value, label) in options) SheetChoice(label, value == now, enabled = known) {
-            if (value != now) change(app, live, name, mark, now, value, "") { wanted -> words[wanted] ?: options.first { it.first == wanted }.second }
-        }
+        for ((value, label) in options) SheetChoice(label, value == now) { change(live) }
+        Label(if (known) THERE else "$UNREAD. $THERE", Modifier.padding(horizontal = 16.dp, vertical = 12.dp), 13, colors.quiet)
     }
 
     /** What Reddit tells about, in the groups and words of its own page. */
     @Composable
-    fun Notices(app: App, live: Live) {
+    fun Notices(live: Live) {
         for (row in rows) when (row) {
             is Heading -> Eyebrow(row.title)
             is Choice -> {
                 val now = text(row.id).orEmpty()
-                val options = LEVELS.filter { it.first in row.options }
-                val change = { to: String -> change(app, live, row.id, row.id, now, to, "") { wanted -> LEVELS.first { it.first == wanted }.second } }
-                val label = SAID[now] ?: now
-                if (options.isEmpty() || row.id in fixed) Way(row.title, label) { app.reveal(address, "Notification settings") }
-                else if (options.none { it.first == now }) Way(row.title, detail = "$UNREAD. Opens on Reddit") { app.reveal(address, "Notification settings") }
-                else if (options.size == 2) Toggle(row.title, "", now != "NONE") { on -> change(if (on) options.first { it.first != "NONE" }.first else "NONE") }
-                else Way(row.title, label) { app.show { SheetTitle(row.title); for ((name, _) in options) SheetChoice(SAID.getValue(name), name == now) { app.hide(); change(name) } } }
+                Way(row.title, SAID[now] ?: "", if (now in SAID) THERE else "$UNREAD. $THERE") { change(live) }
             }
             else -> Unit
         }
@@ -105,6 +81,5 @@ class Prefs(val page: String) {
 
 private const val UNREAD = "Couldn’t be read from Reddit"
 
-/** The words on Reddit's own page, which the page is asked for, and the words shown here. */
-private val LEVELS = listOf("PUSH_AND_INBOX" to "All on", "INBOX_ONLY" to "Inbox", "NONE" to "All off")
+/** What Reddit's values are called here. */
 private val SAID = mapOf("PUSH_AND_INBOX" to "On", "INBOX_ONLY" to "Inbox only", "NONE" to "Off")

@@ -110,10 +110,10 @@ private fun App.linking(script: Script) {
 
 /** The bar over a page the reader writes on. */
 @Composable
-fun WriteBar(app: App, title: String, word: String, ready: Boolean, busy: Boolean, more: @Composable () -> Unit = {}, send: () -> Unit) =
+fun WriteBar(app: App, title: String, word: String, ready: Boolean, more: @Composable () -> Unit = {}, send: () -> Unit) =
     TopBar(app, title, close = true) {
         more()
-        if (busy) Box(Modifier.padding(horizontal = 20.dp)) { Ring(size = 22.dp) } else Pill(word, Modifier.padding(end = 8.dp), enabled = ready, action = send)
+        Pill(word, Modifier.padding(end = 8.dp), enabled = ready, action = send)
     }
 
 /** Closes the page once what was written in it is stored. Otherwise the page stays, since it has the only copy. */
@@ -135,41 +135,88 @@ fun App.leaving(draft: String, text: String, changed: Boolean, title: String, de
     return true
 }
 
-/** What Reddit said, or did not say, about something the reader wrote. */
-fun word(ended: Ended) = if (ended.outcome == Outcome.UNSURE) ended.message.ifEmpty { "Reddit did not confirm this. Look at it on Reddit before you save again." } else ended.message.ifEmpty { "Reddit didn’t take this. Your words are still here." }
+/**
+ * Opens Reddit's own page for what was written, with [words] copied, because only Reddit's page can send it. The draft is
+ * stored first and stays until the reader throws it away: nothing here can tell whether Reddit got it.
+ */
+fun App.handOver(draft: String, text: String, words: String, path: String, title: String, after: suspend () -> Unit = {}) = member("write on Reddit") {
+    val live = live ?: return@member
+    scope.launch {
+        if (!live.drafts.keep(draft, text)) return@launch tell("Couldn’t save the draft, so Reddit was not opened. It’s still here.")
+        copy(words, "Your words")
+        live.marks.there("write on Reddit", path, title, after)
+    }
+}
+
+/** Says over a page for writing what its button does. */
+@Composable
+fun HandNote(modifier: Modifier = Modifier) = Label("This is sent on Reddit’s own page. Your words are copied for you to paste there, and stay in your drafts until you discard them.", modifier, 13, colors.quiet, height = 20f)
 
 /**
- * What went wrong. While Reddit neither took nor refused the last one sent to [target], this says so instead, and
- * nothing more goes there until the reader says that they looked for it.
+ * What went wrong. While Reddit neither took nor refused the last one sent to [target], this says so instead, until the
+ * reader has looked at the place where it would be and told what they found.
  */
 @Composable
 fun Trouble(app: App, words: String, target: String = "", modifier: Modifier = Modifier, heading: String = "") {
-    val attempt = app.live?.actions?.doubt(target)
-    val filled = attempt != null && app.live?.actions?.filled(attempt) == true
-    val text = if (filled) "This is filled in on Reddit’s own form. If you sent it there, don’t send it again here. Look for it first." else if (attempt != null) "Reddit did not confirm the last one you sent here. Look for it before you send this." else words
-    val title = if (filled) "Finish this on Reddit" else if (attempt != null) "Reddit didn’t confirm this" else heading
-    var last by remember { mutableStateOf(title to text) }
-    if (text.isNotEmpty()) last = title to text
+    val live = app.live
+    val attempt = live?.actions?.doubt(target)
+    val text = if (attempt != null) "Reddit did not confirm the last one you sent here. Look for it before you send this." else words
+    var last by remember { mutableStateOf(heading to text) }
+    if (text.isNotEmpty()) last = (if (attempt != null) "Reddit didn’t confirm this" else heading) to text
     AnimatedVisibility(text.isNotEmpty(), enter = Motion.unfold(), exit = Motion.fold()) {
         Column(modifier.padding(bottom = 12.dp).fillMaxWidth().border(1.dp, colors.danger, colors.box).background(colors.card, colors.box).padding(horizontal = 14.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
             if (last.first.isNotEmpty()) Label(last.first, Modifier.padding(bottom = 2.dp), 15, colors.danger, FontWeight.Bold)
             Label(last.second, size = 14, color = if (last.first.isEmpty()) colors.danger else colors.text, height = 21f)
-            if (attempt != null) Pill("I looked for it", Modifier.padding(top = 4.dp), quiet = true) { app.live?.actions?.looked(target, attempt) }
+            if (live != null && attempt != null) Pill("Look for it", Modifier.padding(top = 4.dp), quiet = true) { app.show { Review(app, live, target, attempt) } }
         }
     }
 }
 
-private val COVERED = Regex(">!(.+?)!<")
+/** Where something sent to a target would be listed: what was asked for and how its rows read. */
+private class Place(val title: String, val kind: String, val at: String)
 
-/** Words the reader wrote, as the rows of a body until Reddit's own copy is read. Only spoilers are worth marking here. */
-internal fun paragraphs(text: String) = text.split(Regex("\n\\s*\n")).filter { it.isNotBlank() }.map { part ->
-    val marks = mutableListOf<Mark>()
-    var cut = 0
-    val shown = COVERED.replace(part) { found ->
-        val start = found.range.first - cut
-        cut += 4
-        marks += Mark(start, start + found.groupValues[1].length, SPOILER, "")
-        found.groupValues[1]
+private fun place(target: String, name: String) = when (target.substringBefore(' ')) {
+    "post" -> Place("Your newest posts", "posts", Site.user(name, "submitted") + "?sort=new")
+    "comment" -> Place("Your newest comments", "posts", Site.user(name, "comments"))
+    "message" -> Place("Messages you sent", "messages", "/message/sent.json")
+    else -> Place("Your custom feeds", "mine", "")
+}
+
+/**
+ * Reads the list that would show what was sent to [target], for the account that sent it. Only once that list is on
+ * screen can the reader say whether it is there. A list that did not load answers nothing.
+ */
+@Composable
+private fun Review(app: App, live: Live, target: String, attempt: String) {
+    val name = live.account.self?.name ?: return
+    val place = remember(target, name) { place(target, name) }
+    val owner = remember { live.account.ownerScope }
+    var round by remember { mutableIntStateOf(0) }
+    var found by remember { mutableStateOf<Answer?>(null) }
+    LaunchedEffect(round) { found = null; found = live.reader.read(place.kind, "at" to place.at) }
+    SheetTitle(place.title)
+    val answer = found
+    val whole = answer != null && answer.good && (place.kind != "mine" || answer.head.optBoolean("custom"))
+    if (answer == null) return Label("Asking Reddit…", Modifier.padding(16.dp), 15, colors.quiet)
+    if (!whole || owner == null || owner != live.account.ownerScope) return Banner("Reddit didn’t show this list, so nothing is decided yet.", action = "Try again") { round++ }
+    val rows = answer.rows.mapNotNull { row ->
+        when (row) {
+            is Post -> row.title to row.subName + " · " + since(row.at)
+            is Said -> row.text to listOf(row.title, since(row.at)).filter { it.isNotEmpty() }.joinToString(" · ")
+            is Message -> row.title to listOf(row.to, since(row.at)).filter { it.isNotEmpty() }.joinToString(" · ")
+            is Custom -> row.name to ""
+            else -> null
+        }
+    }.take(10)
+    if (rows.isEmpty()) Label("This list is empty.", Modifier.padding(16.dp), 15, colors.quiet)
+    for ((words, detail) in rows) Column(Modifier.fillMaxWidth().ruled().padding(horizontal = 16.dp, vertical = 11.dp)) {
+        Label(words, size = 15, weight = FontWeight.Medium, lines = 2, height = 21f)
+        if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 1)
     }
-    Block("p", 0, 0, false, Words(shown, marks), "", "", 0f, emptyList())
+    Label("A new one can take a minute to show up. Is the one you sent here?", Modifier.padding(16.dp), 14, colors.text, height = 21f)
+    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
+        Pill("It’s there", wide = true) { app.hide(); live.actions.looked(target, attempt) { app.tell("Good. Your draft stays until you discard it.") } }
+        Pill("It isn’t", quiet = true, wide = true) { app.hide(); live.actions.looked(target, attempt) { app.tell("Your draft is still here.") } }
+        TextButton("Look again") { round++ }
+    }
 }

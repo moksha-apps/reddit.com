@@ -114,14 +114,7 @@ class ExchangeScreen(private val last: Message, private val whom: String) : Scre
     private fun Menu(app: App, live: Live) {
         val person = whom.removePrefix("u/").takeIf { whom.startsWith("u/") }
         if (person != null) SheetRow("See profile", Icons.Person) { app.open(ProfileScreen(person)) }
-        if (person != null) SheetRow("Block sender", Icons.Block) {
-            app.hide()
-            live.scope.launch {
-                val found = live.reader.read("person", "name" to person).rows.firstOrNull() as? Profile
-                if (found == null) app.tell("Reddit didn’t answer. Nobody was blocked.")
-                else { live.marks.take(listOf(found)); if (live.marks.person(found.name).blocked) app.tell("u/${found.name} is already blocked") else live.marks.block(found.name, found.id) }
-            }
-        }
+        if (person != null) SheetRow("Block sender", Icons.Block, detail = THERE) { live.marks.human(person, "block people", "Block u/$person") }
         SheetRow("Delete or mark as unread", Icons.Trash, detail = "Opens on Reddit") { app.reveal(address, "Message") }
         SheetRow("Report", Icons.Flag, colors.danger, "Opens on Reddit") { app.reveal(address, "Message") }
     }

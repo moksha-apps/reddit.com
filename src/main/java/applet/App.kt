@@ -73,14 +73,11 @@ class Desk(private val session: Session, private val account: Account, private v
            private val actionPage: Deferred<Boolean>) {
     /** The address the page was last sent to and stands ready at. */
     private var at = ""
-    /** Whose files the open form has, from the moment they are given to it. Nobody else may send that form. */
-    var filler by mutableStateOf<Any?>(null)
-        private set
 
-    /** Opens [path] and proves there that it is still the same person. A form that has files is kept only for [by], who gave them. */
-    suspend fun open(path: String, again: Boolean = false, by: Any? = null): Boolean {
+    /** Opens [path] and proves there that it is still the same person. */
+    suspend fun open(path: String): Boolean {
         if (!actionPage.await()) return false
-        if (path == at && !again && (filler == null || filler === by) && proven()) return true
+        if (path == at && proven()) return true
         left()
         return try {
             // The page that is still open can prove the account too, until the new one takes its place.
@@ -96,9 +93,8 @@ class Desk(private val session: Session, private val account: Account, private v
         val owner = if (proof != 0L) session.accountScope(MAIN) else null
         owner != null && session.verifyAccount(ACTION) && session.accountScope(ACTION) == owner && proof == account.proof.value
     } catch (_: ClientFailure) { false }
-    fun fill(by: Any) { filler = by }
     /** The page is not used again as it stands. */
-    fun left() { at = ""; filler = null }
+    fun left() { at = "" }
     fun again() { if (at.isNotEmpty()) scope.launch { withTimeoutOrNull(12_000) { while (!proven()) delay(150) } } }
 }
 
@@ -268,9 +264,6 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         visitSite(if (reading) MAIN else ACTION, path, title, reading)
     }
 
-    /** Shows Reddit's form as it stands, with everything filled in, because only the reader can say that it is right. */
-    fun finish(title: String) = visitSite(ACTION, "", title, true)
-
     fun signIn() = visitSite(MAIN, "/login/", when (profiles.attempt?.made) { true -> "Add an account"; false -> "Sign in again"; null -> "Sign in to Reddit" })
 
     fun signOut() {
@@ -315,7 +308,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         val live = live ?: return
         live.account.returned()
         when (live.account.phase) {
-            Phase.READY -> scope.launch { if (live.account.prove()) { live.mine.stale(); live.inbox.look() } }
+            Phase.READY -> scope.launch { if (live.account.prove()) { live.mine.stale(); live.inbox.look(); live.marks.returned() } }
             Phase.GUEST -> if (live.account.guestReturned(page == MAIN)) returns++
             else -> live.account.reconnect()
         }

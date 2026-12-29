@@ -38,7 +38,7 @@ data class Post(
     val score: Long, val hidden: Boolean, val comments: Long, val awards: Int, val ratio: Float, val at: Long, val domain: String, val flair: String,
     /** Its warnings, or null where Reddit does not say. */
     val nsfw: Boolean?, val spoiler: Boolean?, val locked: Boolean, val pinned: Boolean, val archived: Boolean, val removed: String,
-    val vote: Int, val saved: Boolean, val followed: Boolean, val replies: Boolean, val crosspostable: Boolean,
+    val vote: Int?, val saved: Boolean, val followed: Boolean, val replies: Boolean, val crosspostable: Boolean,
     /** Why Reddit suggested it, or empty when it did not. */
     val suggested: String,
     val text: String, val body: List<Block>?, val cut: Boolean, val media: Media?, val poll: Poll?, val cross: Cross?,
@@ -51,7 +51,7 @@ data class Post(
 /** A comment on its own, with the thread it belongs to. */
 @Immutable
 data class Said(override val id: String, val path: String, val title: String, val post: String, val sub: String, val icon: String,
-                val author: String, val at: Long, val score: Long, val vote: Int, val text: String) : Row
+                val author: String, val at: Long, val score: Long, val vote: Int?, val text: String) : Row
 
 /** A post as search shows it. */
 @Immutable
@@ -63,7 +63,7 @@ sealed interface Branch : Row { val parent: String; val depth: Int }
 
 @Immutable
 data class Remark(override val id: String, override val parent: String, val post: String, val author: String, val avatar: String, val at: Long,
-                  val edited: Boolean, val score: Long, val hidden: Boolean, override val depth: Int, val vote: Int, val op: Boolean, val mod: Boolean,
+                  val edited: Boolean, val score: Long, val hidden: Boolean, override val depth: Int, val vote: Int?, val op: Boolean, val mod: Boolean,
                   val admin: Boolean, val pinned: Boolean, val locked: Boolean, val flair: String, val path: String, val saved: Boolean, val followed: Boolean, val replies: Boolean, val folded: Boolean,
                   val gone: Boolean, val body: List<Block>, val cut: Boolean) : Branch
 
@@ -74,7 +74,7 @@ data class Remark(override val id: String, override val parent: String, val post
 
 @Immutable
 data class About(override val id: String, val name: String, val title: String, val text: String, val members: Long, val here: Long, val at: Long, val icon: String, val banner: String,
-                 val type: String, val nsfw: Boolean, val quarantine: Boolean, val joined: Boolean, val favorite: Boolean, val muted: Boolean, val level: String,
+                 val type: String, val nsfw: Boolean, val quarantine: Boolean, val joined: Boolean?, val favorite: Boolean, val muted: Boolean, val level: String,
                  val banned: Boolean, val moderator: Boolean, val closed: Boolean, val note: String, val wiki: Boolean) : Row
 @Immutable data class Body(override val id: String, val body: List<Block>) : Row
 @Immutable data class Rule(override val id: String, val title: String, val body: List<Block>) : Row
@@ -87,7 +87,7 @@ data class About(override val id: String, val name: String, val title: String, v
 @Immutable data class Heading(override val id: String, val title: String) : Row
 @Immutable
 data class Profile(override val id: String, val name: String, val place: String, val title: String, val text: String, val at: Long, val icon: String, val banner: String, val karma: Long,
-                   val posts: Long, val comments: Long, val followers: Long, val followed: Boolean, val blocked: Boolean, val chats: Boolean, val follows: Boolean,
+                   val posts: Long, val comments: Long, val followers: Long, val followed: Boolean?, val blocked: Boolean?, val chats: Boolean, val follows: Boolean,
                    val admin: Boolean, val nsfw: Boolean) : Row
 @Immutable data class Trophy(override val id: String, val name: String, val icon: String, val text: String) : Row
 @Immutable data class Notice(override val id: String, val path: String, val icon: String, val title: String, val text: String, val at: Long, val fresh: Boolean) : Row
@@ -133,22 +133,23 @@ fun row(o: JSONObject): Row? {
     fun n(name: String) = o.optLong(name)
     fun b(name: String) = o.optBoolean(name)
     fun maybe(name: String) = o.maybe(name)
+    fun vote() = if (o.isNull("vote")) null else o.optInt("vote")
     return when (s("k")) {
         "post" -> Post(id, s("type"), s("title"), s("path"), s("url"), s("author"), s("authorId"), b("gone"), s("sub"), s("subName"), s("subId"), s("icon"),
             n("score"), b("hidden"), n("comments"), o.optInt("awards"), o.optDouble("ratio", .0).toFloat(), n("at"), s("domain"), s("flair"),
-            maybe("nsfw"), maybe("spoiler"), b("locked"), b("pinned"), b("archived"), s("removed"), o.optInt("vote"), b("saved"), b("followed"), b("replies"), b("crosspostable"),
+            maybe("nsfw"), maybe("spoiler"), b("locked"), b("pinned"), b("archived"), s("removed"), vote(), b("saved"), b("followed"), b("replies"), b("crosspostable"),
             s("suggested"), s("text"), o.optJSONArray("body")?.let(::blocks), b("cut"), o.optJSONObject("media")?.let(::media),
             o.optJSONObject("poll")?.let { poll -> Poll(poll.optBoolean("open"), poll.optJSONArray("options").each { Option(it.text("id"), it.text("text"), it.optLong("votes"), it.optBoolean("chosen")) }, poll.optLong("total"), poll.optLong("ends")) },
-            o.optJSONObject("cross")?.let { Cross("t3_" + it.text("path").substringAfter("/comments/", "").substringBefore("/"), it.text("path"), it.text("sub"), it.text("title"), it.optJSONObject("media")?.let(::media), it.text("text"), it.maybe("nsfw"), it.maybe("spoiler")) },
+            o.optJSONObject("cross")?.let { Cross(it.text("id"), it.text("path"), it.text("sub"), it.text("title"), it.optJSONObject("media")?.let(::media), it.text("text"), it.maybe("nsfw"), it.maybe("spoiler")) },
             s("story"), b("affiliate"), b("promoted"))
-        "said" -> Said(id, s("path"), s("title"), s("post"), s("sub"), s("icon"), s("author"), n("at"), n("score"), o.optInt("vote"), s("text"))
+        "said" -> Said(id, s("path"), s("title"), s("post"), s("sub"), s("icon"), s("author"), n("at"), n("score"), vote(), s("text"))
         "found" -> Found(id, s("path"), s("title"), s("sub"), s("subName"), s("icon"), n("at"), n("score"), n("comments"), s("image"),
             if (n("w") > 0 && n("h") > 0) n("w").toFloat() / n("h") else 1f, maybe("nsfw"), maybe("spoiler"))
-        "comment" -> Remark(id, s("parent"), s("post"), s("author"), s("avatar"), n("at"), b("edited"), n("score"), b("hidden"), o.optInt("depth"), o.optInt("vote"), b("op"), b("mod"),
+        "comment" -> Remark(id, s("parent"), s("post"), s("author"), s("avatar"), n("at"), b("edited"), n("score"), b("hidden"), o.optInt("depth"), vote(), b("op"), b("mod"),
             b("admin"), b("pinned"), b("locked"), s("flair"), s("path"), b("saved"), b("followed"), b("replies"), b("folded"), b("gone"), blocks(o.optJSONArray("body")), b("cut"))
         "more" -> More(id, s("parent"), o.optInt("depth"), s("at"), o.optJSONObject("form")?.toString() ?: "{}", o.optInt("count"))
         "deeper" -> Deeper(id, s("parent"), o.optInt("depth"), s("path"))
-        "about" -> About(id, s("name"), s("title"), s("text"), n("members"), n("here"), n("at"), s("icon"), s("banner"), s("type"), b("nsfw"), b("quarantine"), b("joined"), b("favorite"),
+        "about" -> About(id, s("name"), s("title"), s("text"), n("members"), n("here"), n("at"), s("icon"), s("banner"), s("type"), b("nsfw"), b("quarantine"), maybe("joined"), b("favorite"),
             b("muted"), s("level"), b("banned"), b("moderator"), b("closed"), s("note"), b("wiki"))
         "text" -> Body(id, blocks(o.optJSONArray("body")))
         "rule" -> Rule(id, s("title"), blocks(o.optJSONArray("body")))
@@ -158,7 +159,7 @@ fun row(o: JSONObject): Row? {
         "custom" -> Custom(id, s("name"), s("path"), s("icon"), n("count").toInt(), b("added"))
         "topic" -> Topic(id, s("name"), s("path"))
         "heading" -> Heading(id, s("title"))
-        "profile" -> Profile(id, s("name"), s("place"), s("title"), s("text"), n("at"), s("icon"), s("banner"), n("karma"), n("posts"), n("comments"), n("followers"), b("followed"), b("blocked"),
+        "profile" -> Profile(id, s("name"), s("place"), s("title"), s("text"), n("at"), s("icon"), s("banner"), n("karma"), n("posts"), n("comments"), n("followers"), maybe("followed"), maybe("blocked"),
             b("chats"), b("follows"), b("admin"), b("nsfw"))
         "trophy" -> Trophy(id, s("name"), s("icon"), s("text"))
         "notice" -> Notice(id, s("path"), s("icon"), s("title"), s("text"), n("at"), b("fresh"))

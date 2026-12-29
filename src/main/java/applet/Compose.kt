@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,9 +57,6 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private var barred by mutableStateOf(false)
 
     private var busy by mutableStateOf("")
-    /** Nothing is on its way to Reddit yet, so [busy] can still be stopped. */
-    private var early by mutableStateOf(false)
-    private var stopped = false
     private var trouble by mutableStateOf("")
     private var refusal by mutableStateOf("")
     private var selectionKind: Kind? = null
@@ -119,10 +115,10 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         }
         val idle = busy.isEmpty()
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-            if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", changed, false, { DraftsLink(app, true) }) { app.keepDraft(key, kept()) }
-            else WriteBar(app, if (cross == null) "New post" else "Crosspost", "Post", sub.isNotEmpty() && title.isNotBlank(), !idle, { if (cross == null) DraftsLink(app, idle) }) { check(app, live) }
+            if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", changed, { DraftsLink(app, true) }) { app.keepDraft(key, kept()) }
+            else WriteBar(app, if (cross == null) "New post" else "Crosspost", "Open Reddit", idle && sub.isNotEmpty() && title.isNotBlank(), { if (cross == null) DraftsLink(app, idle) }) { check(app, live) }
             Row(Modifier.fillMaxWidth().background(colors.page).ruled().heightIn(min = 52.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clickable(idle, role = Role.Button, onClickLabel = "Choose where to post") { app.open(PickScreen(if (cross == null) "Post to" else "Crosspost to") { go(live, it) }) }.heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clickable(idle, role = Role.Button, onClickLabel = "Choose where to post") { app.open(PickScreen(if (cross == null) "Post to" else "Crosspost to") { go(it) }) }.heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (sub.isEmpty()) Icon(Icons.Communities, colors.accent, Modifier.padding(end = 10.dp), 22.dp)
                     else Avatar(if (person) live.mine.picture else live.mine.communities.find { it.name.equals(sub, true) }?.icon.orEmpty(), 30.dp, Modifier.padding(end = 10.dp), if (person) sub.drop(2) else sub, square = !person)
                     Label(if (sub.isEmpty()) "Choose a community" else place, Modifier.weight(1f, false), 15, weight = FontWeight.Bold, lines = 1)
@@ -135,21 +131,21 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                 if (!idle) last = busy
                 Row(Modifier.fillMaxWidth().background(colors.unread).ruled().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label(last, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, 14, weight = FontWeight.Medium)
-                    if (early) TextButton("Cancel", size = 14) { stopped = true; busy = "Stopping…"; early = false }
                 }
             }
             if (barred) Banner("$place doesn’t take posts from this account.", glyph = Icons.Block, action = "Why?") { app.barred(sub) }
             if (rulesFailed) Banner("Couldn’t check what $place takes.", glyph = Icons.Warn, action = "Try again") { rulesAttempt++ }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 if (cross == null) Kinds(kind, ::allowed) { one ->
-                    if (!allowed(one)) app.tell("$place doesn’t take this kind of post") else if (idle && one != kind) turn(live, one)
+                    if (!allowed(one)) app.tell("$place doesn’t take this kind of post") else if (idle && one != kind) turn(app, live, one)
                 }
                 Heading(app, live, idle)
                 Divider()
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Trouble(app, trouble, if (busy.isEmpty()) target else "", heading = refusal)
+                    Trouble(app, trouble, target, heading = refusal)
                     Attached(app, live, idle)
                     if (cross == null || body.text.isNotEmpty()) ScriptField(body, if (needsBody) "Body text" else "Body text (optional)", Modifier.heightIn(min = 160.dp), 16, idle)
+                    if (kind != Kind.POLL) HandNote(Modifier.padding(top = 10.dp))
                 }
             }
             if (cross == null || body.text.isNotEmpty()) Tools(app, body, idle, post = true) else Spacer(Modifier.navigationBarsPadding())
@@ -208,7 +204,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                     Label(unassigned, Modifier.padding(top = 6.dp), 14, colors.quiet)
                     Row { TextButton("Copy captions", Modifier.offset(x = (-12).dp), size = 14) { app.copy(unassigned, "Captions") }; TextButton("Remove", enabled = idle, size = 14) { unassigned = "" } }
                 }
-                ShotGrid(shots, idle, idle && !given(live), if (shots.size < most && !given(live)) ({ pick(app, live) }) else null, { drop(live, it) }) { app.open(CaptionScreen(it, shots.indexOf(it) + 1, shots.size)) }
+                ShotGrid(shots, idle, idle, if (shots.size < most) ({ pick(app, live) }) else null, { drop(live, it) }) { app.open(CaptionScreen(it, shots.indexOf(it) + 1, shots.size)) }
                 Label("${shots.size} of $most." + if (shots.isEmpty()) "" else " Hold to reorder, tap to add a caption.", Modifier.padding(top = 10.dp, bottom = 14.dp), 14, colors.quiet)
             }
             Kind.VIDEO -> Column(Modifier.padding(bottom = 14.dp)) {
@@ -278,7 +274,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                     if (rule.body.isNotEmpty()) Label(plain(rule.body), Modifier.padding(top = 2.dp), 14, colors.quiet, lines = 3)
                 }
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
-                    Pill("Post", wide = true) { app.hide(); live.data.remember("rulesread", name, 200); send(app, live) }
+                    Pill("Open Reddit", wide = true) { app.hide(); live.data.remember("rulesread", name, 200); send(app, live) }
                     Pill("Go back", wide = true, quiet = true) { app.hide() }
                 }
             }
@@ -288,39 +284,30 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private fun notes() = shots.mapIndexedNotNull { i, shot -> shot.note().takeIf { it.isNotEmpty() }?.let { "Picture ${i + 1} · $it" } }.joinToString("\n\n")
     private fun keepNotes() { unassigned = listOf(unassigned, notes()).filter { it.isNotBlank() }.joinToString("\n\n") }
 
-    /** A form that was sent keeps what it was given, so another try gets a new form, and its pictures anew. */
-    private fun spent(live: Live) { if (files) { keepNotes(); clear(live) }; live.desk.left() }
-    private val anew get() = if (!files) "" else if (kind == Kind.VIDEO) " Pick the video again before you post." else " Pick the pictures again before you post."
-
     private suspend fun free(live: Live, shot: Shot) { try { live.session.release(shot.file) } catch (_: ClientFailure) { } catch (_: FileFailure) { } }
     private fun clear(live: Live) { selectionKind = null; val old = shots.toList(); shots.clear(); live.scope.launch { old.forEach { free(live, it) } } }
 
-    /** Reddit's form already has the pictures, or may have some of them, so they are not given to it twice. */
-    private fun given(live: Live) = live.desk.filler === this
-    /** Throws away the form that has these pictures. Nothing else could take them out of it. */
-    private fun discard(live: Live) { if (given(live)) live.desk.left() }
-
     private fun drop(live: Live, shot: Shot) {
-        // Reddit's form cannot give back a single file, so what it has is thrown away with it.
-        if (given(live)) { shots -= shot; keepNotes(); clear(live); discard(live); if (kind == Kind.PHOTO) say("Pick the pictures again.") }
-        else shots -= shot
+        shots -= shot
         live.scope.launch { free(live, shot) }
     }
 
     private fun say(text: String, title: String = "") { refusal = title; trouble = text }
 
-    /** Pictures and a video go into different fields of Reddit's form, so changing between them starts over. */
-    private fun turn(live: Live, next: Kind) {
-        if (shots.isNotEmpty() && next != selectionKind && (next == Kind.PHOTO || next == Kind.VIDEO)) { keepNotes(); clear(live); discard(live) }
+    /** A post has pictures or a video, never both, so changing between them asks before the picked ones go. */
+    private fun turn(app: App, live: Live, next: Kind) {
+        if (shots.isNotEmpty() && next != selectionKind && (next == Kind.PHOTO || next == Kind.VIDEO)) {
+            val what = if (selectionKind == Kind.VIDEO) "the video" else "the pictures"
+            return app.ask("Remove $what you picked?", "A post can have pictures or a video. Captions are kept.", "Remove", danger = true) { keepNotes(); clear(live); kind = next; say("") }
+        }
         kind = next
         say("")
     }
 
-    private fun go(live: Live, to: String) {
+    private fun go(to: String) {
         if (!to.equals(sub, true)) {
-            rules = null; savedFlair = null; flair = null; discard(live)
+            rules = null; savedFlair = null; flair = null
             say("")
-            if (shots.isNotEmpty()) { keepNotes(); clear(live); say("Pick the pictures again for ${if (to.startsWith("u_")) "your profile" else "r/$to"}.") }
         }
         sub = to
     }
@@ -332,7 +319,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         say("")
         live.scope.launch {
             try {
-                if (!live.desk.open("$form?type=IMAGE", by = this@ComposeScreen)) return@launch say("Couldn’t open Reddit’s form. Try again.")
+                if (!live.desk.open("$form?type=IMAGE")) return@launch say("Couldn’t open Reddit’s form. Try again.")
                 val picked = live.session.pickFiles(listOf(if (kind == Kind.VIDEO) "video/*" else "image/*"), most > 1)
                 val room = if (app.visits.top === this@ComposeScreen) (most - shots.size).coerceAtLeast(0) else 0
                 picked.drop(room).forEach { free(live, Shot(it)) }
@@ -347,67 +334,13 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         }
     }
 
-    /** The reader stays here until Reddit answers, because its one form is shared with comments and messages. */
+    /** Reddit's form opens for this community and kind of post. The words are copied, and everything stays here too. */
     private fun send(app: App, live: Live) {
         if (busy.isNotEmpty() || rules == null || lacks().isNotEmpty()) return
-        // Asked before the pictures are given away, because a form that was not sent takes them along.
         if (live.actions.doubt(target) != null) return app.tell("Look for your last post to $place first")
-        val posting = if (person) "Posting to your profile…" else "Posting to $place…"
-        busy = posting
-        early = true
-        stopped = false
-        say("")
-        live.actions.go {
-            try {
-                val words = listOf(body.text.trim(), if (kind == Kind.PHOTO) notes() else "").filter { it.isNotEmpty() }.joinToString("\n\n")
-                val open = if (cross != null) "$form?source_id=${cross.id}&composer_entry=crosspost_post_action_bar" else if (files) "$form?type=IMAGE" else "$form?type=${kind.word}" + if (kind == Kind.LINK) "&url=${encoded(link.trim())}" else ""
-                val opened = live.desk.open(open, again = !files, by = this@ComposeScreen)
-                if (stopped) return@go
-                if (!opened) return@go failed(app, "Couldn’t open Reddit’s form. Nothing was posted.")
-                val ask = JSONObject().put("kind", "post").put("id", form).put("title", title.trim()).put("body", words.isNotEmpty())
-                if (cross != null) ask.put("cross", cross.id) else if (kind == Kind.LINK) ask.put("link", link.trim())
-                if (files) {
-                    if (!given(live)) {
-                        busy = if (kind == Kind.VIDEO) "Uploading video…" else "Uploading ${counted(shots.size.toLong(), "picture")}…"
-                        live.desk.fill(this@ComposeScreen)
-                        val done = live.actions.attach(shots.map { it.file.handle }, kind == Kind.VIDEO)
-                        if (done != Outcome.DONE) { spent(live); return@go failed(app, if (kind == Kind.VIDEO) "Reddit didn’t take the video. Pick it again." else "Reddit didn’t take the pictures. Pick them again.") }
-                    }
-                    ask.put("files", shots.size)
-                }
-                if (stopped) return@go
-                early = false
-                busy = posting
-                flair?.let { ask.put("flair", it.id) }
-                if (adult) ask.put("adult", true)
-                if (spoiler) ask.put("spoiler", true)
-                if (affiliate) ask.put("affiliate", true)
-                val ended = live.actions.press("post", ask, words.ifEmpty { null }, if (files) 200_000 else 30_000)
-                if (ended.filled) { live.drafts[key] = kept(); return@go app.finish("Post") }
-                if (ended.outcome != Outcome.DONE) spent(live)
-                if (ended.outcome == Outcome.UNSURE) return@go say(anew.trim())
-                if (ended.outcome != Outcome.DONE) return@go if (ended.message.isEmpty() || ended.message == Actions.UNREAD) failed(app, word(ended) + anew) else say(ended.message + anew, "$place didn’t accept this yet")
-                live.desk.left()
-                live.drafts.remove(key)
-                clear(live)
-                posted(app, live, ended.result)
-            } finally { busy = ""; early = false }
-        }
-    }
-
-    private fun failed(app: App, why: String) {
-        say(why)
-        val drafts = app.live?.drafts ?: return
-        app.scope.launch { app.tell(if (drafts.keep(key, kept())) "Not posted. It’s in your drafts." else "Not posted. The draft couldn’t be saved, so keep this page open.") }
-    }
-
-    private fun posted(app: App, live: Live, id: String) {
-        val real = id.startsWith("t3_")
-        // Reddit gives every new post its author's own vote, and tells them about replies. Its warnings are known from here.
-        if (real) live.marks.of(id).let { it.nsfw = adult; it.spoiler = spoiler; it.vote = 1; it.score = 1; it.replies = true; it.at = System.currentTimeMillis() }
-        if (app.visits.top === this) app.replace(if (real) ThreadScreen(id, sub) else if (person) ProfileScreen(sub.drop(2)) else CommunityScreen(sub))
-        if (real) app.tell("Posted to $place", "Share") { app.share(form.removeSuffix("submit/") + "comments/${id.removePrefix("t3_")}/") } else app.tell("Posted to $place")
-        if (real && !replies) live.marks.replies(id, sub, aloud = false)
+        val words = draftCopy(title.trim(), body.text.trim(), if (kind == Kind.LINK) link.trim() else "", if (kind == Kind.PHOTO) notes() else "", emptyList(), days)
+        val open = if (cross != null) "$form?source_id=${cross.id}&composer_entry=crosspost_post_action_bar" else "$form?type=${if (files) "IMAGE" else kind.word}"
+        app.handOver(key, kept(), words, open, if (cross == null) "Post on Reddit" else "Crosspost on Reddit")
     }
 
     private fun kept() = JSONObject().put("sub", sub).put("kind", kind.name).put("title", title).put("body", body.text).put("link", link).put("adult", adult).put("spoiler", spoiler).put("flair", flair?.id ?: savedFlair)
@@ -437,7 +370,6 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         options.clear(); options.addAll(listOf("", ""))
         kind = Kind.TEXT; adult = false; spoiler = false; affiliate = false; replies = true; days = 3
         clear(live)
-        discard(live)
         say("")
     }
 
@@ -456,5 +388,5 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         return true
     }
 
-    override fun close(app: App) { app.live?.let { live -> stopped = true; clear(live); discard(live) } }
+    override fun close(app: App) { app.live?.let (::clear) }
 }

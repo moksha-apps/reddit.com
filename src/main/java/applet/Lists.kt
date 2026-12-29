@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 /** One list Reddit gives in parts. It lives in its screen, so it is still there when the reader comes back. [arrange] may add headings to one part, or leave rows out. */
 @Stable
 class Listing(private val live: Live, private val kind: String, private val at: String, private vararg val fields: Pair<String, Any>,
-              val hiddenPosts: Boolean = false, val guestPage: GuestPage? = null, private val arrange: (List<applet.Row>) -> List<applet.Row> = { it }) {
+              val guestPage: GuestPage? = null, private val arrange: (List<applet.Row>) -> List<applet.Row> = { it }) {
     val rows = mutableStateListOf<applet.Row>()
     val popular get() = kind == "popular"
     /** Its loading shapes look like posts and not like lines. */
@@ -151,7 +151,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                         return@withMutableSnapshot
                     }
                     if (from.isEmpty()) { ids.clear(); rows.clear(); head = answer.head; loaded = true; came = System.currentTimeMillis() }
-                    live.marks.take(answer.rows, hiddenPosts)
+                    live.marks.take(answer.rows)
                     rows += arrange(answer.rows).filter { ids.add(it.id) }
                     next = answer.next.takeIf { it != from } ?: ""
                 }

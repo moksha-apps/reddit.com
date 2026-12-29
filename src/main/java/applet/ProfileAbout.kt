@@ -40,7 +40,7 @@ fun Figure(name: String, value: String) = Row(Modifier.fillMaxWidth().ruled().he
 /** Joining needs the id of the community, so without an [id] the row only opens it. */
 @Composable
 private fun Haunt(app: App, live: Live, name: String, icon: String, id: String?, detail: String) = ListRow({ app.open(CommunityScreen(name)) }, lead = { Avatar(icon, 36.dp, name = name, square = true) }, trail = id?.let {
-    { JoinButton(live.marks.community(name).joined, Modifier.padding(end = 8.dp), main = true) { app.joinOrLeave(live, name, id) } }
+    { JoinButton(live.marks.community(name, id).joined, Modifier.padding(end = 8.dp), main = true) { live.marks.join(name) } }
 }) {
     Label("r/$name", size = 15, weight = FontWeight.Bold, lines = 1)
     if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13, colors.quiet, lines = 1)

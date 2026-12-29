@@ -5,6 +5,12 @@ import { excerpt, rich } from "./rich.ts";
 /** The widest picture a phone needs in a list. The viewer asks for the whole one. */
 const WIDE = 1080;
 
+/** How the reader voted. Reddit leaves the attribute out without a vote, and any other word is not known. */
+export const POST_VOTES: Record<string, number> = { "": 0, upvote: 1, downvote: -1 };
+const COMMENT_VOTES: Record<string, number> = { "": 0, NONE: 0, UP: 1, DOWN: -1 };
+/** The same for a comment, from the row of its buttons. */
+export const commentVote = (actions: Element | null): number | null => actions ? COMMENT_VOTES[attr(actions, "vote-state")] ?? null : null;
+
 function films(player: Element): { u: string; w: number; h: number; b: number }[] {
   try {
     const packaged = JSON.parse(attr(player, "packaged-media-json"));
@@ -109,8 +115,6 @@ export function post(node: Element, whole = false): Row | null {
   const content = text?.querySelector('[id$="-post-rtjson-content"], .md') ?? text;
   const flair = node.querySelector("shreddit-post-flair");
   const menu = node.querySelector("shreddit-post-overflow-menu");
-  const inside = node.querySelector('[slot="post-media-container"] a[href*="/comments/"], [slot="post-media-container"] shreddit-post');
-  const vote = attr(node, "vote-type");
   const body = whole ? rich(content) : null;
   return {
     k: "post", id, type,
@@ -126,25 +130,32 @@ export function post(node: Element, whole = false): Row | null {
     flair: words(flair?.querySelector('[aria-label^="Flair"]') ?? flair), language: attr(node, "post-language"),
     nsfw: warning(node, "nsfw"), spoiler: warning(node, "spoiler"), locked: has(node, "locked"), pinned: has(node, "stickied") || has(node, "pinned"),
     archived: !!node.querySelector('[slot="post-archived-banner"]'), removed: words(node.querySelector('[slot="post-removed-banner"]')),
-    vote: vote === "upvote" ? 1 : vote === "downvote" ? -1 : 0, saved: has(menu, "is-post-saved"), followed: has(menu, "is-post-followed"), replies: has(menu, "is-receiving-post-replies"),
+    vote: POST_VOTES[attr(node, "vote-type")] ?? null, saved: has(menu, "is-post-saved"), followed: has(menu, "is-post-followed"), replies: has(menu, "is-receiving-post-replies"),
     suggested: has(menu, "is-recommended-post") ? attr(menu, "recommendation-source") : "",
     joined: has(node, "is-subscribed"), crosspostable: has(node, "is-crosspostable"),
     text: whole ? "" : excerpt(content), ...(body ? { body: body.body, cut: body.cut } : {}),
     media: crossed ? null : media(node, type), poll: crossed ? null : poll(node),
-    cross: crossed && inside ? cross(inside) : null,
+    cross: crossed ? cross(node) : null,
   };
 }
 
-function cross(node: Element): Record<string, unknown> {
-  const box = node.closest('[slot="post-media-container"]') ?? node;
-  const type = attr(node, "post-type") || (box.querySelector("shreddit-player, shreddit-player-2") ? "video" : "image");
-  const address = link(attr(node, "href") || attr(node, "permalink"));
-  const community = /\/(r|user)\/([^/]+)\//.exec(address);
+/**
+ * The first post inside the crosspost [outer]. It counts only when the box holds one post whose own ID and link name
+ * the same thing, and everything about it is read from inside that post. Otherwise nothing is said about it, so the
+ * applet covers it and leads to the crosspost on Reddit.
+ */
+function cross(outer: Element): Record<string, unknown> {
+  const inside = [...outer.querySelectorAll('[slot="post-media-container"] shreddit-post')];
+  const node = inside.length === 1 ? inside[0]! : null;
+  const id = attr(node, "id");
+  const address = link(attr(node, "permalink"));
+  const path = address ? new URL(address).pathname : "";
+  const place = /^\/(r|user)\/([^/]+)\/comments\/([a-z0-9]+)\//.exec(path);
+  if (!node || !place || id !== `t3_${place[3]}`)
+    return { id: "", path: attr(outer, "permalink"), sub: "", title: "", media: null, text: "", nsfw: null, spoiler: null };
   return {
-    path: address ? new URL(address).pathname : "", sub: community ? `${community[1] === "r" ? "r" : "u"}/${community[2]}` : "",
-    title: words(box.querySelector('h2, h3, [id*="title"], [data-testid*=title]')) || attr(node, "aria-label") || words(node).slice(0, 300),
-    media: media(box, type), text: excerpt(box.querySelector('[id$="-post-rtjson-content"], .md'), 200),
-    nsfw: warning(node, "nsfw"), spoiler: warning(node, "spoiler"),
+    id, path, sub: `${place[1] === "r" ? "r" : "u"}/${place[2]}`, title: attr(node, "post-title"), media: media(node, attr(node, "post-type")),
+    text: excerpt(node.querySelector(`[id="${id}-post-rtjson-content"]`), 200), nsfw: warning(node, "nsfw"), spoiler: warning(node, "spoiler"),
   };
 }
 
@@ -168,12 +179,11 @@ function profileComment(node: Element): Row | null {
   const actions = node.querySelector("shreddit-comment-action-row");
   const title = node.querySelector("h2 a");
   const place = [...node.querySelectorAll('[data-testid="location-anchor"]')].find(link => words(link)) ?? null;
-  const vote = attr(actions, "vote-state");
   return {
     k: "said", id, path: attr(node, "href"), title: words(title), post: attr(node.querySelector("shreddit-overflow-menu"), "post-id"),
     sub: words(place) || (attr(node, "href").startsWith("/user/") ? `u/${attr(node, "href").split("/")[2]}` : ""), icon: link(attr(node.querySelector('[data-testid="location-anchor"] img'), "src")),
     author: words(node.querySelector('[id^="poster-info-"] a')), at: time(attr(node.querySelector("faceplate-timeago"), "ts")),
-    score: number(attr(actions, "score")), vote: vote === "UP" ? 1 : vote === "DOWN" ? -1 : 0, text: excerpt(node.querySelector('[id$="-post-rtjson-content"]'), 900),
+    score: number(attr(actions, "score")), vote: commentVote(actions), text: excerpt(node.querySelector('[id$="-post-rtjson-content"]'), 900),
   };
 }
 

@@ -46,7 +46,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     private fun state(of: Part) = states.getOrPut(of) { LazyListState() }
     private fun list(live: Live, of: Part): Listing {
         val order = if (of != Part.POSTS) "" else "?sort=${sort.name.lowercase()}" + if (sort == Sort.TOP) "&t=${span.name.lowercase()}" else ""
-        return lists.getOrPut("$of$order") { Listing(live, "posts", Site.user(name, of.path) + order, hiddenPosts = of == Part.HIDDEN) }
+        return lists.getOrPut("$of$order") { Listing(live, "posts", Site.user(name, of.path) + order) }
     }
 
     private suspend fun read(live: Live) {
@@ -69,7 +69,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
         val own = name.equals(live.account.self?.name, true)
         val parts = if (own) MINE else THEIRS
         val shown = part.takeIf { it in parts } ?: Part.ALL
-        val blocked = !own && live.marks.person(name).blocked
+        val blocked = !own && live.marks.person(name).blocked == true
         val state = state(shown)
         val top: LazyListScope.() -> Unit = {
             item("person", "person") {
@@ -181,9 +181,9 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                     if (trophies.isNotEmpty()) Label("${trophies.size} unlocked", size = 13, color = colors.quiet)
                     Icon(Icons.Right, colors.quiet, Modifier.padding(start = 8.dp), 17.dp)
                 }
-                tie.blocked -> Pill("Unblock", Modifier.padding(top = 6.dp).fillMaxWidth(), quiet = true, height = 46.dp, wide = true) { live.marks.block(name, person.id) }
+                tie.blocked == true -> Pill("Unblock on Reddit", Modifier.padding(top = 6.dp).fillMaxWidth(), quiet = true, height = 46.dp, wide = true) { live.marks.human(name, "unblock people", "Unblock u/$name") }
                 else -> Row(Modifier.padding(top = 6.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                    if (person.follows || tie.joined) Pill(if (tie.joined) "Following" else "Follow", Modifier.weight(1f), quiet = tie.joined, height = 46.dp, wide = true, glyph = if (tie.joined) Icons.Check else null) { live.marks.friend(name, person.id) }
+                    if (person.follows || tie.joined == true) Pill(if (tie.joined == true) "Following" else "Follow", Modifier.weight(1f), quiet = tie.joined == true, height = 46.dp, wide = true, glyph = Icons.Link) { live.marks.human(name, "follow people", if (tie.joined == true) "Stop following u/$name" else "Follow u/$name") }
                     if (person.chats) Pill("Chat", Modifier.weight(1f), quiet = true, height = 46.dp, wide = true, glyph = Icons.Chat) { app.chat(person) }
                 }
             }
@@ -193,14 +193,14 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     @Composable
     private fun Menu(app: App, live: Live, person: Profile) {
         fun act(run: () -> Unit) { app.hide(); run() }
-        val blocked = live.marks.person(name).blocked
+        val blocked = live.marks.person(name).blocked == true
         if (person.chats && !blocked) SheetRow("Start a chat", Icons.Chat, detail = "Opens on Reddit") { act { app.chat(person) } }
         if (!blocked) SheetRow("Send a message", Icons.Mail) { act { app.member("send messages") { app.open(MessageScreen("u/$name")) } } }
         if (person.place.isNotEmpty()) SheetRow("Add to a custom feed", Icons.Folder) { app.member("use custom feeds") { app.show { FolderSheet(app, live, person.place, "u/$name") } } }
         SheetRow("Search their posts", Icons.Search) { act { app.open(SearchScreen("author:$name ")) } }
         SheetRow("Copy profile link", Icons.Copy) { act { app.copy(Site.ORIGIN + address, "Link") } }
         SheetRow("Open original page", Icons.Globe) { app.reveal(address, "u/$name") }
-        SheetRow(if (blocked) "Unblock u/$name" else "Block u/$name", Icons.Block) { act { live.marks.block(name, person.id) } }
+        SheetRow(if (blocked) "Unblock u/$name" else "Block u/$name", Icons.Block, detail = THERE) { live.marks.human(name, "block people", if (blocked) "Unblock u/$name" else "Block u/$name") }
         SheetRow("Report profile", Icons.Flag, colors.danger, "Opens on Reddit") { app.reveal(address, "Report u/$name") }
     }
 
@@ -244,9 +244,9 @@ private fun HiddenRow(app: App, live: Live, post: Post) {
     val held = live.marks.of(post.id)
     if (held.gone) return
     ListRow({ app.open(ThreadScreen(post.id, post.sub, start = post)) }, label = "Open post", trail = {
-        Pill(if (held.hidden) "Unhide" else "Hide", Modifier.padding(end = 8.dp), quiet = true) { live.marks.hide(post.id, !held.hidden) }
+        Pill("Unhide", Modifier.padding(end = 8.dp), quiet = true, glyph = Icons.Link) { live.marks.item(post.id, "unhide posts", "Unhide post") }
     }) {
-        Label(post.subName + " · " + if (held.hidden) ago(post.at) else "Shown again", size = 13, color = colors.quiet, lines = 1)
-        Label(post.title, Modifier.padding(top = 2.dp), 15, if (held.hidden) colors.text else colors.quiet, FontWeight.Bold, 2, height = 20f)
+        Label(post.subName + " · " + ago(post.at), size = 13, color = colors.quiet, lines = 1)
+        Label(post.title, Modifier.padding(top = 2.dp), 15, weight = FontWeight.Bold, lines = 2, height = 20f)
     }
 }

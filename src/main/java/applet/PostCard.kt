@@ -9,7 +9,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -40,7 +39,7 @@ val Post.bare get() = media == null && poll == null && cross == null && text.isE
 val Post.filled get() = if (media == null && cross?.media != null) copy(media = cross.media) else this
 
 /** Whether the pictures of a post are out of sight, by its own warnings or by those of the post they come from. */
-fun App.covers(live: Live, post: Post) = covers(live.marks.of(post.id)) || post.cross?.let { covers(live.marks.of(it.id)) } == true
+fun App.covers(live: Live, post: Post) = covers(live.marks.of(post.id)) || post.cross?.takeIf { it.id.isNotEmpty() }?.let { covers(live.marks.of(it.id)) } == true
 
 /** A post in a list, in the shape the reader chose. [inside] is the community whose own page this is. */
 @Composable
@@ -49,14 +48,11 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
     if (held.gone) return
     Looks(live, held, !post.bare)
     Box(Modifier.animateContentSize(Motion.grow())) {
-        if (held.hidden) Row(Modifier.fillMaxWidth().background(colors.field).ruled().padding(start = 16.dp, end = 4.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label("Post hidden", Modifier.weight(1f), 14, colors.text, FontWeight.Bold)
-            TextButton(if (held.hideDone) "Undo" else "Show again", size = 14) { live.marks.hide(post.id, false) }
-        } else Swipes(app, { swipe ->
+        Swipes(app, { swipe ->
             when (swipe) {
-                Swipe.UPVOTE -> app.vote(live, post.id, post.sub, 1, post.archived)
-                Swipe.DOWNVOTE -> app.vote(live, post.id, post.sub, -1, post.archived)
-                Swipe.SAVE -> live.marks.save(post.id, post.sub)
+                Swipe.UPVOTE -> app.vote(live, post.id, 1, post.archived)
+                Swipe.DOWNVOTE -> app.vote(live, post.id, -1, post.archived)
+                Swipe.SAVE -> app.save(live, post.id)
                 Swipe.REPLY -> if (post.locked || post.archived || post.removed.isNotEmpty()) app.tell("Replies are closed")
                 else app.member("comment") {
                     app.open(ThreadScreen(post.id, post.sub, start = post))
@@ -86,7 +82,7 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
                     Label(post.title, Modifier.padding(vertical = 3.dp), 15, ink, FontWeight.Bold, 2, height = 20f)
                     Label(listOfNotNull(if (post.hidden) null else counted(held.score, "vote"), counted(post.comments, "comment"), if (held.nsfw == true) "18+" else null, if (held.spoiler == true) "Spoiler" else null).joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
                 }
-                VoteTap(1, held, post.archived) { app.vote(live, post.id, post.sub, 1, post.archived) }
+                VoteTap(1, held, post.archived) { app.vote(live, post.id, 1, post.archived) }
                 Tap(Icons.Dots, "More options", tint = colors.quiet, size = 20.dp, action = menu)
             }
             return@Column
@@ -126,30 +122,28 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
             Avatar(post.icon, 30.dp, Modifier.padding(end = 10.dp).spot(spot), if (home) post.author else post.sub, square = !home)
             Column {
                 Label(if (home) who(post) else post.subName, size = if (detail) 15 else 14, color = colors.text, weight = FontWeight.Bold, lines = 1)
-                val more = listOfNotNull(if (detail && !home) who(post) else null, if (post.promoted) "Promoted" else ago(post.at), if (post.suggested.isNotEmpty() && !detail) "Suggested for you" else null, if (held(live, post)) "edited" else null)
+                val more = listOfNotNull(if (detail && !home) who(post) else null, if (post.promoted) "Promoted" else ago(post.at), if (post.suggested.isNotEmpty() && !detail) "Suggested for you" else null)
                 Label(more.joinToString(" · "), if (!detail || post.gone || home) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Open profile") { app.open(ProfileScreen(post.author)) }, 13, colors.quiet, lines = 1)
             }
         }
-        val tie = live.marks.community(post.sub)
-        // Joining here keeps the button for a moment, so the reader sees that it worked.
-        val asked = remember(post.id) { !home && !tie.joined && (detail || post.suggested.isNotEmpty()) }
-        if (asked) JoinButton(tie.joined) { app.joinOrLeave(live, post.sub, post.subId) }
+        val tie = live.marks.community(post.sub, post.subId)
+        // The button stays for a moment after joining, so the reader sees that it worked.
+        val asked = remember(post.id) { !home && tie.joined != true && (detail || post.suggested.isNotEmpty()) }
+        if (asked) JoinButton(tie.joined) { live.marks.join(post.sub) }
         Tap(Icons.Dots, "More options", tint = colors.quiet, size = 20.dp, action = menu)
     }
 
-private fun held(live: Live, post: Post) = live.marks.of(post.id).edited != null
-
-/** Join, or Joined once Reddit's answer is awaited or in. */
+/** Whether the reader is in a community, or that only Reddit can tell. It opens the community on Reddit, where that is changed. */
 @Composable
-fun JoinButton(joined: Boolean, modifier: Modifier = Modifier, height: Dp = 36.dp, main: Boolean = false, action: () -> Unit) =
+fun JoinButton(joined: Boolean?, modifier: Modifier = Modifier, height: Dp = 36.dp, main: Boolean = false, action: () -> Unit) =
     AnimatedContent(joined, modifier, transitionSpec = { Motion.swap() }, label = "join") { on ->
-        Pill(if (on) "Joined" else "Join", quiet = on || !main, height = height, glyph = if (on && !main) Icons.Check else null, action = action)
+        Pill(when (on) { true -> "Joined"; false -> "Join"; null -> "Open" }, Modifier.semantics { onClick("Open on Reddit", null) }, quiet = on != false || !main, height = height, glyph = Icons.Link, action = action)
     }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Flags(post: Post, held: Held, modifier: Modifier) {
-    val flair = held.flair ?: post.flair
+    val flair = post.flair
     if (!post.affiliate && !post.promoted && !post.pinned && held.nsfw != true && held.spoiler != true && !post.locked && !post.archived && flair.isEmpty() && post.removed.isEmpty()) return
     FlowRow(modifier, Arrangement.spacedBy(6.dp), Arrangement.spacedBy(4.dp)) {
         if (post.pinned) Badge("Pinned", Icons.Pin)
@@ -175,9 +169,9 @@ fun Badge(text: String, glyph: Glyph? = null, ink: Color = colors.text, outline:
 /** The arrows with the score between them. The box takes the colour of the vote that was cast. */
 @Composable
 fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier = Modifier, height: Dp = 42.dp, shut: Boolean = false) {
-    val ground by animateColorAsState(colors.ground(held.vote), Motion.quick(), label = "ground")
-    val edge by animateColorAsState(if (held.vote == 0) colors.edge else colors.vote(held.vote), Motion.quick(), label = "edge")
-    val ink by animateColorAsState(colors.vote(held.vote), Motion.quick(), label = "ink")
+    val ground by animateColorAsState(colors.ground(held.vote ?: 0), Motion.quick(), label = "ground")
+    val edge by animateColorAsState(held.vote?.takeIf { it != 0 }?.let { colors.vote(it) } ?: colors.edge, Motion.quick(), label = "edge")
+    val ink by animateColorAsState(colors.vote(held.vote ?: 0), Motion.quick(), label = "ink")
     val shape = colors.button
     Box(modifier.heightIn(min = 48.dp), Alignment.Center) {
         Row(Modifier.height(height).clip(shape).background(ground).border(1.dp, edge, shape), verticalAlignment = Alignment.CenterVertically) {
@@ -191,9 +185,14 @@ fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier =
 }
 
 /** Votes, unless the post is archived: Reddit takes no more votes on it or on its comments. */
-fun App.vote(live: Live, id: String, sub: String, way: Int, archived: Boolean) {
-    if (archived) tell("This post is archived. Votes are closed.") else live.marks.vote(id, sub, way)
+fun App.vote(live: Live, id: String, way: Int, archived: Boolean) {
+    if (archived) tell("This post is archived. Votes are closed.") else live.marks.vote(id, way)
 }
+
+fun App.save(live: Live, id: String) = live.marks.item(id, "save this", if (live.marks.of(id).saved) "Remove from saved" else "Save on Reddit")
+
+/** Said about everything that only Reddit's own page can do. */
+const val THERE = "Opens on Reddit"
 
 /** One arrow. It fills and gives a small bounce when the vote is cast. */
 @Composable
@@ -202,7 +201,7 @@ private fun VoteTap(way: Int, held: Held, shut: Boolean, act: () -> Unit) {
     val on = held.vote == way
     val glyph = if (way > 0) { if (on) Icons.VoteUpFill else Icons.VoteUp } else if (on) Icons.VoteDownFill else Icons.VoteDown
     Box(Modifier.size(44.dp, 48.dp).clickable(role = Role.Button) { if (!shut) touch.performHapticFeedback(HapticFeedbackType.TextHandleMove); act() }
-        .semantics { contentDescription = if (way > 0) "Upvote" else "Downvote"; stateDescription = if (shut) "Closed" else if (on) "On" else "Off" }, Alignment.Center) {
+        .semantics { contentDescription = if (way > 0) "Upvote" else "Downvote"; stateDescription = if (shut) "Closed" else if (held.vote == null) "Unknown" else if (on) "On" else "Off" }, Alignment.Center) {
         Icon(glyph, if (on) colors.vote(way) else colors.quiet, Modifier.pops(on).alpha(if (shut && !on) .4f else 1f), 21.dp)
     }
 }
@@ -212,7 +211,7 @@ private fun VoteTap(way: Int, held: Held, shut: Boolean, act: () -> Unit) {
 fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, reply: (() -> Unit)? = null) {
     val held = live.marks.of(post.id)
     Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Votes(held, post.hidden, { app.vote(live, post.id, post.sub, it, post.archived) }, shut = post.archived)
+        Votes(held, post.hidden, { app.vote(live, post.id, it, post.archived) }, shut = post.archived)
         val source = remember { MutableInteractionSource() }
         Box(Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Open comments") { reply?.invoke() ?: app.open(ThreadScreen(post.id, post.sub, start = post)) }
             .semantics(true) { contentDescription = counted(post.comments, "comment") }, Alignment.Center) {
@@ -224,7 +223,7 @@ fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, rep
         Spacer(Modifier.weight(1f))
         if (held.waiting > 0) Spacer(Modifier.size(6.dp).background(colors.quiet, CircleShape).semantics { contentDescription = "Waiting for Reddit" })
         if (post.author.isNotEmpty() && post.author == live.account.self?.name) Tap(Icons.Stats, "Insights on Reddit", tint = colors.quiet, size = 22.dp) { app.reveal(post.path, "Post insights") }
-        else Tap(if (held.saved) Icons.BookmarkFill else Icons.Bookmark, if (held.saved) "Remove from saved" else "Save", Modifier.pops(held.saved), if (held.saved) colors.accent else colors.quiet, 22.dp) { live.marks.save(post.id, post.sub) }
+        else Tap(if (held.saved) Icons.BookmarkFill else Icons.Bookmark, if (held.saved) "Remove from saved on Reddit" else "Save on Reddit", Modifier.pops(held.saved), if (held.saved) colors.accent else colors.quiet, 22.dp) { app.save(live, post.id) }
         Tap(Icons.Share, "Share", tint = colors.quiet, size = 22.dp) { app.show { ShareSheet(app, live, post) } }
     }
 }
@@ -349,7 +348,7 @@ fun PostTile(app: App, live: Live, post: Post, modifier: Modifier) {
 @Composable
 private fun Looks(live: Live, post: Post) {
     Looks(live, live.marks.of(post.id), true)
-    post.cross?.let { Looks(live, live.marks.of(it.id), true) }
+    post.cross?.takeIf { it.id.isNotEmpty() }?.let { Looks(live, live.marks.of(it.id), true) }
 }
 
 /** The smallest picture that stands for the post. */
@@ -386,37 +385,34 @@ private fun Thumb(app: App, live: Live, shown: Post, modifier: Modifier) {
 fun Note(text: String, modifier: Modifier = Modifier) =
     Label(text, modifier.background(Color(0xd9231a1d), RoundedCornerShape(2.dp)).padding(horizontal = 7.dp, vertical = 2.dp), 12, Color.White, FontWeight.Medium, 1, mono = true)
 
-/** A poll. Its options can be chosen until the reader has voted, and then they show the results. */
+/** A poll. The vote is cast on Reddit, and once it is, the options show the results. */
 @Composable
-fun PollBox(app: App, live: Live, post: Post, first: Poll, modifier: Modifier = Modifier) = Column(modifier.padding(top = 8.dp).fillMaxWidth().border(1.dp, colors.line, Corner).padding(12.dp), Arrangement.spacedBy(8.dp)) {
-    val held = live.marks.of(post.id)
-    val poll = held.poll ?: first
+fun PollBox(app: App, live: Live, post: Post, poll: Poll, modifier: Modifier = Modifier) = Column(modifier.padding(top = 8.dp).fillMaxWidth().border(1.dp, colors.line, Corner).padding(12.dp), Arrangement.spacedBy(8.dp)) {
     val asks = poll.options.any { it.id.isNotEmpty() }
-    var choice by remember(post.id) { mutableStateOf("") }
     val fill = colors.field
     val lit = colors.accent
     for (option in poll.options) {
         val part = if (poll.total > 0 && !asks) option.votes.coerceAtLeast(0).toFloat() / poll.total else 0f
         val share by animateFloatAsState(part, Motion.grow(), label = "share")
-        val picked = asks && option.id == choice
         val shape = Corner
-        Row(Modifier.fillMaxWidth().heightIn(min = if (asks) 48.dp else 40.dp).clip(shape).border(1.dp, if (picked) lit else colors.line, shape)
+        Row(Modifier.fillMaxWidth().heightIn(min = if (asks) 48.dp else 40.dp).clip(shape).border(1.dp, colors.line, shape)
             .drawBehind { drawRect(fill, size = size.copy(width = size.width * share)) }
-            .then(if (asks) Modifier.selectable(picked, !held.voting, Role.RadioButton) { choice = option.id } else Modifier)
             .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(option.text, Modifier.weight(1f), 15, colors.text, if (option.chosen || picked) FontWeight.Bold else FontWeight.Normal)
-            if (option.chosen || picked) Icon(Icons.Check, lit, Modifier.padding(horizontal = 6.dp), 16.dp, if (option.chosen) "Your vote" else null)
+            Label(option.text, Modifier.weight(1f), 15, colors.text, if (option.chosen) FontWeight.Bold else FontWeight.Normal)
+            if (option.chosen) Icon(Icons.Check, lit, Modifier.padding(horizontal = 6.dp), 16.dp, "Your vote")
             if (!asks && option.votes >= 0) Label(short(option.votes), size = 13, color = colors.quiet)
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Label("${short(poll.total)} ${if (poll.total == 1L) "vote" else "votes"}" + if (!poll.open) " · Closed" else if (poll.ends > 0) " · Ends ${date(poll.ends)}" else "", Modifier.weight(1f), 13, colors.quiet)
-        if (asks) Pill(if (held.voting) "Voting…" else "Vote", quiet = choice.isEmpty() || held.voting) { poll.options.find { it.id == choice }?.let { live.marks.ballot(post, poll, it) } }
+        if (asks) Pill("Vote", Modifier.semantics { onClick("Vote on Reddit", null) }, glyph = Icons.Link) { live.marks.item(post.id, "vote", "Vote on Reddit") }
     }
 }
 
 @Composable
 fun CrossBox(app: App, live: Live, post: Post, cross: Cross, modifier: Modifier = Modifier) {
+    // Its parts did not all name the same post, so nothing of it is shown and nothing can be uncovered.
+    if (cross.id.isEmpty()) return Way("Crosspost", "Opens on Reddit", glyph = Icons.Cross) { app.reveal(cross.path.ifEmpty { post.path }, "Crosspost") }
     val held = live.marks.of(cross.id)
     val something = cross.media != null || cross.text.isNotEmpty()
     val source = remember(post) { post.filled }
@@ -440,24 +436,6 @@ fun CrossBox(app: App, live: Live, post: Post, cross: Cross, modifier: Modifier 
     }
 }
 
-/** The flairs that the post's community offers. */
-@Composable
-fun FlairSheet(app: App, live: Live, post: Post) {
-    val held = live.marks.of(post.id)
-    val now = held.flair ?: post.flair
-    var offered by remember { mutableStateOf<Answer?>(null) }
-    LaunchedEffect(post.id) { offered = live.reader.read("flairs", "name" to post.sub) }
-    val flairs = offered?.rows.orEmpty().filterIsInstance<Flair>()
-    fun pick(flair: Flair?) { app.hide(); live.marks.flair(post, flair) }
-    SheetTitle("Change flair")
-    when {
-        offered == null -> Label("Loading…", Modifier.padding(24.dp), 15, colors.quiet)
-        offered?.good != true -> Label("The flairs didn’t load. Try again in a moment.", Modifier.padding(24.dp), 15, colors.quiet)
-        flairs.isEmpty() -> Label("r/${post.sub} has no flairs to choose from.", Modifier.padding(24.dp), 15, colors.quiet)
-        else -> Box(Modifier.padding(bottom = 12.dp)) { Column { Flairs(flairs, { it.text == now }, offered?.head?.optBoolean("required") == true) { pick(it) } } }
-    }
-}
-
 /** Everything that can be done with a post, with what the reader wants most often first. */
 @Composable
 fun PostSheet(app: App, live: Live, post: Post) {
@@ -475,35 +453,35 @@ fun PostSheet(app: App, live: Live, post: Post) {
     fun crosspost() = SheetRow("Crosspost", Icons.Cross) { act { app.member("crosspost") { app.open(ComposeScreen("", post)) } } }
     SheetTitle(if (own) "Your post" else post.subName)
     if (own) {
-        if (post.type == "text" || post.body != null) SheetRow("Edit text", Icons.Edit) { act { app.open(EditScreen(post.id, post.sub, post.path, post.body, post.cut, held.edited, title = post.title)) } }
-        if (!post.sub.startsWith("u_")) SheetRow("Change flair", Icons.Tag) { app.show { FlairSheet(app, live, post) } }
-        SheetRow(if (held.nsfw == true) "Remove 18+ mark" else "Mark as 18+", Icons.Warn) { act { live.marks.adult(post.id) } }
-        SheetRow(if (held.spoiler == true) "Remove spoiler mark" else "Mark as spoiler", Icons.EyeOff) { act { live.marks.spoiler(post.id) } }
-        SheetRow(if (held.replies) "Turn off reply notifications" else "Turn on reply notifications", if (held.replies) Icons.BellOff else Icons.Bell) { act { live.marks.replies(post.id, post.sub) } }
+        if (post.type == "text" || post.body != null) SheetRow("Edit text", Icons.Edit) { act { app.open(EditScreen(post.id, post.sub, post.path, post.body, post.cut, title = post.title)) } }
+        if (!post.sub.startsWith("u_")) SheetRow("Change flair", Icons.Tag, detail = THERE) { live.marks.item(post.id, "change the flair", "Change flair") }
+        SheetRow(if (held.nsfw == true) "Remove 18+ mark" else "Mark as 18+", Icons.Warn, detail = THERE) { live.marks.item(post.id, "change this post", "18+ mark") }
+        SheetRow(if (held.spoiler == true) "Remove spoiler mark" else "Mark as spoiler", Icons.EyeOff, detail = THERE) { live.marks.item(post.id, "change this post", "Spoiler mark") }
+        SheetRow(if (held.replies) "Turn off reply notifications" else "Turn on reply notifications", if (held.replies) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(post.id, "change this", "Reply notifications") }
         SheetRow("Insights", Icons.Stats, detail = "Opens on Reddit") { app.reveal(post.path, "Post insights") }
         if (post.crosspostable) crosspost()
-    } else SheetRow(if (held.followed) "Stop following this post" else "Follow this post", if (held.followed) Icons.BellOff else Icons.Bell) { act { live.marks.follow(post.id, post.sub) } }
-    SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { act { live.marks.save(post.id, post.sub) } }
+    } else SheetRow(if (held.followed) "Stop following this post" else "Follow this post", if (held.followed) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(post.id, "follow this", "Follow post") }
+    SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark, detail = THERE) { app.save(live, post.id) }
     if (!own && post.crosspostable) crosspost()
-    if (post.text.isNotEmpty() || post.body != null) SheetRow("Copy text", Icons.Copy) { act { app.copy(post.title + "\n\n" + (held.edited ?: post.body?.let(::plain) ?: post.text), "Text") } }
+    if (post.text.isNotEmpty() || post.body != null) SheetRow("Copy text", Icons.Copy) { act { app.copy(post.title + "\n\n" + (post.body?.let(::plain) ?: post.text), "Text") } }
     SheetRow("Copy link", Icons.Link) { act { app.copy(Site.ORIGIN + post.path, "Link") } }
     if (post.flair.isNotEmpty() && !post.personal) SheetRow("More with ${post.flair}", Icons.Tag) {
         app.open(SearchScreen("flair:\"${post.flair.replace("\"", "")}\"", post.sub))
     }
-    if (post.suggested.isNotEmpty()) SheetRow("Show fewer like this", Icons.VoteDown) { act { live.marks.fewer(post) } }
-    SheetRow(if (held.hidden) "Show again" else "Hide", if (held.hidden) Icons.Eye else Icons.EyeOff) { act { live.marks.hide(post.id, !held.hidden) } }
+    if (post.suggested.isNotEmpty()) SheetRow("Show fewer like this", Icons.VoteDown, detail = THERE) { live.marks.item(post.id, "change your suggestions", "Show fewer like this") }
+    SheetRow("Hide", Icons.EyeOff, detail = THERE) { live.marks.item(post.id, "hide this post", "Hide post") }
     if (!post.personal && post.subId.isNotEmpty()) {
-        val muted = live.marks.community(post.sub).muted
-        SheetRow(if (muted) "Unmute ${post.subName}" else "Mute ${post.subName}", if (muted) Icons.SoundOn else Icons.SoundOff) { act { app.member("mute communities") { live.marks.mute(post.sub, post.subId) } } }
+        val muted = live.marks.community(post.sub, post.subId).muted == true
+        SheetRow(if (muted) "Unmute ${post.subName}" else "Mute ${post.subName}", if (muted) Icons.SoundOn else Icons.SoundOff, detail = THERE) { live.marks.place(post.sub, "mute communities", "Mute ${post.subName}") }
     }
     if (!own && !post.gone && !post.personal) SheetRow("Open u/${post.author}", Icons.Person) { app.open(ProfileScreen(post.author)) }
     if (!own && !post.gone) {
-        SheetRow("Block u/${post.author}", Icons.Block) { act { app.member("block people") { live.marks.block(post.author, post.authorId) } } }
+        SheetRow("Block u/${post.author}", Icons.Block, detail = THERE) { live.marks.human(post.author, "block people", "Block u/${post.author}") }
         SheetRow("Get help for the author", Icons.Help) {
             app.ask("Get them support", "Reddit can send a private message with crisis lines. They won’t know who asked. Choose Get them help and support in the menu on their profile.", "Open their profile") { app.reveal(Site.user(post.author), "Help and support") }
         }
     }
     SheetRow("Open original page", Icons.Globe) { app.reveal(post.path, "Reddit") }
-    if (own) SheetRow("Delete", Icons.Trash, colors.danger) { app.ask("Delete this post?", "Comments stay, but the post and your name go. This can’t be undone.", "Delete", danger = true) { live.marks.delete(post.id, post.sub) } }
+    if (own) SheetRow("Delete", Icons.Trash, colors.danger, THERE) { live.marks.item(post.id, "delete this", "Delete post") }
     else SheetRow("Report", Icons.Flag, colors.danger, "Opens on Reddit") { app.reveal(post.path, "Report this post") }
 }

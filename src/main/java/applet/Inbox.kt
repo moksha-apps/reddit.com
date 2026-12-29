@@ -28,8 +28,7 @@ class InboxScreen : Screen {
         (if (today.isEmpty()) today else listOf(Heading("heading:today", "Today")) + today) + if (earlier.isEmpty()) earlier else listOf(Heading("heading:earlier", "Earlier")) + earlier
     }
 
-    private fun readAll(app: App, live: Live, listing: Listing) = live.marks.readAll {
-        app.tell("Everything marked as read")
+    private fun readAll(live: Live, listing: Listing) = live.marks.there("mark notifications as read", "/notifications", "Mark all as read") {
         live.inbox.clear()
         listing.refresh()
     }
@@ -63,7 +62,7 @@ class InboxScreen : Screen {
                 group = if (notices) byDay else null,
                 // Only the first heading offers to read everything, and only while something is new.
                 row = { row ->
-                    if (row is Heading && row.id == first) { Eyebrow(row.title, link = "Mark all read") { readAll(app, live, listing) }; true } else false
+                    if (row is Heading && row.id == first) { Eyebrow(row.title, link = "Mark all read on Reddit") { readAll(live, listing) }; true } else false
                 })
         }
     }
@@ -71,7 +70,7 @@ class InboxScreen : Screen {
     @Composable
     private fun Menu(app: App, live: Live, listing: Listing) {
         SheetRow("New message", Icons.Mail) { app.open(MessageScreen()) }
-        if (side == Side.NOTICES) SheetRow("Mark all as read", Icons.Check) { app.hide(); readAll(app, live, listing) }
+        if (side == Side.NOTICES) SheetRow("Mark all as read", Icons.Check, detail = THERE) { readAll(live, listing) }
         else SheetRow("Show", Icons.Filter, value = folder.label) { app.show { Folders(app) } }
         SheetRow("Notification settings", Icons.Settings) { app.open(notificationSettings()) }
     }

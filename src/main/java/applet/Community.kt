@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -36,7 +35,6 @@ class CommunityScreen(val name: String) : Screen {
     private var checking by mutableStateOf(false)
     /** The word Reddit gives for a community that does not open. */
     private var gate by mutableStateOf("")
-    private var asked by mutableStateOf(false)
     private var sort by mutableStateOf(Sort.BEST)
     private var span by mutableStateOf(Span.DAY)
     private val lists = HashMap<String, Listing>()
@@ -143,9 +141,8 @@ class CommunityScreen(val name: String) : Screen {
         val back: () -> Unit = { app.back() }
         val page: () -> Unit = { listing(live).guestPage?.open(app, live) ?: app.reveal(address, "r/$name") }
         return when (gate) {
-            "private" -> if (asked) Bare("Request sent", "The moderators will message you.", Art.STILL, "Done", run = back)
-                else Bare("This community is private", "Only approved members can read it. You can ask the moderators to let you in.", Art.BLOOM, "Ask to join", other = "Go back", also = back) {
-                    app.member("ask to join") { app.open(MessageScreen.request("r/$name") { asked = true }) }
+            "private" -> Bare("This community is private", "Only approved members can read it. You can ask the moderators to let you in.", Art.BLOOM, "Ask to join", other = "Go back", also = back) {
+                    app.member("ask to join") { app.open(MessageScreen.request("r/$name")) }
                 }
             "gold_only" -> Bare("This community is for Premium members", "Reddit Premium opens it.", Art.PEAK, "Open original page", other = "Go back", also = back, run = page)
             "banned" -> Bare("Reddit closed this community", "It broke Reddit’s rules, so nothing in it can be read.", Art.STRATA, "Go home") { app.choose(Tab.HOME) }
@@ -181,13 +178,13 @@ class CommunityScreen(val name: String) : Screen {
     @Composable
     private fun Top(app: App, live: Live) {
         val about = about
-        val tie = live.marks.community(name)
+        val tie = live.marks.community(name, about?.id.orEmpty())
         // Large text leaves no room for the buttons beside the name.
         val large = largeText
         val buttons: @Composable () -> Unit = {
             if (about != null) {
-                if (tie.joined) Tap(if (tie.level == "OFF" || tie.level.isEmpty()) Icons.Bell else Icons.BellFill, "Notifications", tint = colors.accent) { app.show { Levels(app, live, name, about.id) } }
-                JoinButton(tie.joined, height = 44.dp, main = true) { app.joinOrLeave(live, name, about.id, about.type == "public") }
+                if (tie.joined == true) Tap(if (tie.level == "OFF" || tie.level.isEmpty()) Icons.Bell else Icons.BellFill, "Notifications", tint = colors.accent) { app.show { Levels(app, live, name) } }
+                JoinButton(tie.joined, height = 44.dp, main = true) { live.marks.join(name) }
             }
         }
         Column(Modifier.fillMaxWidth().background(colors.card).ruled()) {
@@ -238,19 +235,19 @@ class CommunityScreen(val name: String) : Screen {
 
     @Composable
     private fun Menu(app: App, live: Live, about: About) {
-        val tie = live.marks.community(name)
+        val tie = live.marks.community(name, about.id)
         fun act(run: () -> Unit) { app.hide(); run() }
         SheetTitle("r/${about.name}")
-        if (tie.joined) SheetRow(if (tie.favorite) "Remove from favorites" else "Add to favorites", if (tie.favorite) Icons.StarFill else Icons.Star) { act { live.marks.favorite(name, about.id) } }
+        if (tie.joined == true) SheetRow(if (tie.favorite == true) "Remove from favorites" else "Add to favorites", if (tie.favorite == true) Icons.StarFill else Icons.Star, detail = THERE) { live.marks.place(name, "choose favorites", "Favorites") }
         SheetRow("Add to a custom feed", Icons.Folder) { app.member("use custom feeds") { app.show { FolderSheet(app, live, about.id, "r/${about.name}") } } }
-        if (tie.joined) SheetRow("Notifications", Icons.Bell, value = when (tie.level) { "FREQUENT" -> "Frequent"; "LOW" -> "Low"; "OFF" -> "Off"; else -> "" }) { app.show { Levels(app, live, name, about.id) } }
+        if (tie.joined == true) SheetRow("Notifications", Icons.Bell, value = when (tie.level) { "FREQUENT" -> "Frequent"; "LOW" -> "Low"; "OFF" -> "Off"; else -> "" }) { app.show { Levels(app, live, name) } }
         SheetRow("Message the mods", Icons.Mail) { act { app.member("send messages") { app.open(MessageScreen("r/$name")) } } }
         SheetRow("About", Icons.Info) { app.open(AboutScreen(name, about)) }
         SheetRow("Copy link", Icons.Link) { act { app.copy(Site.ORIGIN + address, "Link") } }
         SheetRow("Open original page", Icons.Globe) { app.reveal(address, "r/$name") }
         if (about.moderator) SheetRow("Moderate", Icons.Mod, detail = "Opens on Reddit") { app.reveal("/mod/$name/queue/", "Moderate r/$name") }
-        SheetRow(if (tie.muted) "Unmute community" else "Mute community", Icons.SoundOff) { act { live.marks.mute(name, about.id) } }
-        if (tie.joined) SheetRow("Leave", Icons.Leave, colors.danger) { act { app.joinOrLeave(live, name, about.id, about.type == "public") } }
+        SheetRow(if (tie.muted == true) "Unmute community" else "Mute community", Icons.SoundOff, detail = THERE) { live.marks.place(name, "mute communities", "Mute r/$name") }
+        if (tie.joined == true) SheetRow("Leave", Icons.Leave, colors.danger, THERE) { live.marks.join(name) }
     }
 
     override suspend fun top(app: App) = state(section).toTop()
@@ -268,12 +265,6 @@ private fun Lens(glyph: Glyph, label: String, solid: () -> Float, action: () -> 
     }
 }
 
-/** Joins at once. Leaving asks first, because the posts stop coming. */
-fun App.joinOrLeave(live: Live, name: String, id: String, open: Boolean = true) {
-    if (live.marks.community(name).joined) ask("Leave r/$name?", "Its posts stop showing in Following. " + if (open) "You can join again at any time." else "You may need to be approved to come back.", "Leave", danger = true) { if (live.marks.community(name).joined) live.marks.join(name, id) }
-    else live.marks.join(name, id)
-}
-
 /** Says why there is nowhere to write in a community whose moderators have banned the reader. */
 fun App.barred(name: String) = ask("You can’t post in this community", "Its moderators have banned your account. You can still read it.", "Message mods", "OK") {
     member("send messages") { open(MessageScreen("r/$name")) }
@@ -283,10 +274,11 @@ private val LEVELS = listOf(Triple("FREQUENT", "Frequent", "All new posts"), Tri
 
 fun levelName(level: String) = LEVELS.find { it.first == level }?.second.orEmpty()
 
-/** How much the community called [name] may tell. */
+/** How much the community called [name] may tell. Only Reddit can change it. */
 @Composable
-fun Levels(app: App, live: Live, name: String, id: String) {
+fun Levels(app: App, live: Live, name: String) {
     SheetTitle("Tell me about")
     val now = live.marks.community(name).level
-    for ((level, label, detail) in LEVELS) SheetChoice(label, now == level, detail = detail) { app.hide(); live.marks.level(name, id, level) }
+    for ((level, label, detail) in LEVELS) SheetChoice(label, now == level, detail = detail) { live.marks.place(name, "change notifications", "Notifications of r/$name") }
+    Label(THERE, Modifier.padding(16.dp), 13, colors.quiet)
 }

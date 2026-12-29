@@ -51,7 +51,7 @@ private fun Side(app: App, live: Live) {
         Label("Communities", Modifier.weight(1f).semantics { heading() }, 20, colors.text, FontWeight.Bold)
         Tap(Icons.Settings, "Settings") { go { app.open(SettingsScreen()) } }
     }
-    val starred = mine.communities.filter { live.marks.community(it.name).favorite }
+    val starred = mine.communities.filter { live.marks.community(it.name, it.id).favorite == true }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
         if (!member) {
             item("guest") {
@@ -64,7 +64,7 @@ private fun Side(app: App, live: Live) {
             item("make") { SheetRow("Create a community", Icons.Plus, detail = "Opens on Reddit") { go { app.reveal(Site.CREATE_COMMUNITY, "Create a community") } } }
             if (starred.isNotEmpty()) item("head:star") { Eyebrow("Favourites") }
             items(starred, { "star:${it.id}" }) { Place(app, live, it, Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.fade())) }
-            item("head:custom") { Eyebrow("Custom feeds", link = if (mine.custom.isEmpty()) "New" else "Manage") { go { if (mine.custom.isEmpty()) app.open(FolderScreen()) else app.open(FeedsScreen()) } } }
+            item("head:custom") { Eyebrow("Custom feeds", link = if (mine.custom.isEmpty()) "New" else "Manage") { go { if (mine.custom.isEmpty()) live.marks.newFeed() else app.open(FeedsScreen()) } } }
             items(mine.custom, { "feed:${it.path}" }) { one -> SheetRow(one.name, Icons.Folder) { go { app.open(CustomScreen(one.path, one.name)) } } }
             item("head:joined") { Eyebrow("Joined") }
             items(mine.communities, { "joined:${it.id}" }) { Place(app, live, it, Modifier.animateItem(null, Motion.grow(), Motion.fade())) }
@@ -82,9 +82,9 @@ private fun Side(app: App, live: Live) {
 @Composable
 private fun Place(app: App, live: Live, one: Community, modifier: Modifier) =
     Row(modifier.fillMaxWidth().clickable(role = Role.Button) { app.open(CommunityScreen(one.name)) }.ruled().heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val tie = live.marks.community(one.name)
+        val tie = live.marks.community(one.name, one.id)
         Avatar(one.icon, 28.dp, Modifier.padding(end = 12.dp), one.name, square = true)
         Label("r/${one.name}", Modifier.weight(1f), 15, weight = FontWeight.Medium, lines = 1)
-        Tap(if (tie.favorite) Icons.StarFill else Icons.Star, if (tie.favorite) "Remove r/${one.name} from favourites" else "Add r/${one.name} to favourites", Modifier.pops(tie.favorite),
-            if (tie.favorite) colors.accent else colors.quiet, 21.dp) { live.marks.favorite(one.name, one.id) }
+        Tap(if (tie.favorite == true) Icons.StarFill else Icons.Star, if (tie.favorite == true) "Remove r/${one.name} from favourites on Reddit" else "Add r/${one.name} to favourites on Reddit", Modifier.pops(tie.favorite == true),
+            if (tie.favorite == true) colors.accent else colors.quiet, 21.dp) { live.marks.place(one.name, "choose favorites", "Favorites") }
     }

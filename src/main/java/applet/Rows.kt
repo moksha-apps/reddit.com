@@ -1,6 +1,5 @@
 package applet
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -78,7 +77,7 @@ fun SaidCard(app: App, live: Live, row: Said, by: Boolean = true) {
             Icon(Icons.Comment, colors.quiet, Modifier.padding(end = 7.dp), 15.dp)
             Label(listOf(place, row.title).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f), 13, colors.quiet, lines = 1)
         }
-        Label(held.edited ?: row.text, Modifier.padding(vertical = 4.dp), 15, lines = 3, height = 23f)
+        Label(row.text, Modifier.padding(vertical = 4.dp), 15, lines = 3, height = 23f)
         Label(listOf(if (!by || row.author.isEmpty()) "" else "u/${row.author.removePrefix("u/")}", counted(held.score, "vote"), ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
     }
 }
@@ -91,7 +90,7 @@ private val Found.post get() = Post(id, "", title, path, "", "", "", true, sub, 
 fun FoundCard(app: App, live: Live, row: Found) {
     val post = remember(row) { row.post }
     val held = live.marks.of(row.id)
-    if (held.gone || held.hidden) return
+    if (held.gone) return
     val opened = row.id in live.data.openedIds
     val open = { app.open(ThreadScreen(row.id, row.sub)) }
     Column(Modifier.fillMaxWidth().background(colors.card).ruled().semantics { if (opened) stateDescription = "Opened before" }.clickable(role = Role.Button, onClickLabel = "Open post", onClick = open)) {
@@ -135,10 +134,10 @@ fun TileRow(app: App, live: Live, row: Tiles, height: Dp, modifier: Modifier = M
 
 @Composable
 fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false, seen: () -> Unit = {}) {
-    val tie = live.marks.community(row.name)
+    val tie = live.marks.community(row.name, row.id)
     ListRow({ seen(); app.open(CommunityScreen(row.name)) }, lead = { Avatar(row.icon, 36.dp, name = row.name, square = true) }, trail = {
-        if (star) Tap(if (tie.favorite) Icons.StarFill else Icons.Star, if (tie.favorite) "Remove from favorites" else "Add to favorites", Modifier.pops(tie.favorite), if (tie.favorite) colors.accent else colors.quiet, 22.dp) { live.marks.favorite(row.name, row.id) }
-        else JoinButton(tie.joined, Modifier.padding(end = 8.dp)) { app.joinOrLeave(live, row.name, row.id) }
+        if (star) Tap(if (tie.favorite == true) Icons.StarFill else Icons.Star, if (tie.favorite == true) "Remove from favorites on Reddit" else "Add to favorites on Reddit", Modifier.pops(tie.favorite == true), if (tie.favorite == true) colors.accent else colors.quiet, 22.dp) { live.marks.place(row.name, "choose favorites", "Favorites") }
+        else JoinButton(tie.joined, Modifier.padding(end = 8.dp)) { live.marks.join(row.name) }
     }) {
         Label("r/${row.name}", size = 15, weight = FontWeight.Bold, lines = 1)
         if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), Modifier.padding(top = 1.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)

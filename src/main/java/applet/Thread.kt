@@ -62,7 +62,6 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private val branches = mutableSetOf<Job>()
     private val state = LazyListState()
     /** What the reader wrote here since the thread was read. */
-    private val own = mutableStateMapOf<String, Unit>()
 
     private val parents by derivedStateOf { rows.filterIsInstance<Remark>().associateBy { it.id } }
     private class Shown(val row: Branch, val under: Int)
@@ -168,16 +167,8 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         return true
     }
 
-    /** Puts what the reader just wrote under what it answers. */
-    fun added(remark: Remark) {
-        val at = rows.indexOfFirst { it.id == remark.parent }
-        val depth = if (at < 0) 0 else rows[at].depth + 1
-        if (rows.any { it.id == remark.id }) return
-        rows.add(at + 1, remark.copy(depth = depth))
-        own[remark.id] = Unit
-        post = post?.let { it.copy(comments = it.comments + 1) }
-        folded.remove(remark.parent)
-    }
+    /** Reads everything again after the reader was on Reddit, where they may have voted or written. */
+    fun reload(live: Live) = load(live, true)
 
     @Composable
     override fun Draw(app: App, live: Live) {
@@ -296,7 +287,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         if (folded.any { it.value }) SheetRow("Open all replies", Icons.Plus) { folded.keys.toList().forEach { folded[it] = false }; app.hide() }
         if (post != null && !post.gone) SheetRow(if (authorOnly) "Show everyone’s comments" else "Show only u/${post.author}’s comments", Icons.Person) { authorOnly = !authorOnly; app.hide() }
         val held = live.marks.of(id)
-        SheetRow(if (held.followed) "Stop following new comments" else "Follow new comments", if (held.followed) Icons.BellOff else Icons.Bell) { app.hide(); live.marks.follow(id, sub) }
+        SheetRow(if (held.followed) "Stop following new comments" else "Follow new comments", if (held.followed) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(id, "follow this", "Follow post") }
         SheetRow("Reload comments", Icons.Reload) { app.hide(); load(live, true) }
         if (address.isNotEmpty()) SheetRow("Open original page", Icons.Globe) { app.reveal(address, "Reddit") }
     }
@@ -332,11 +323,9 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             Flags(post, held, Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp))
             if (post.removed.isNotEmpty()) Label(post.removed, Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), 15, colors.danger)
             MediaBox(app, post, held, Modifier.padding(horizontal = 16.dp))
-            val edited = held.edited
             if (covered) {
                 if (post.media == null && !post.bare) Cover(app, held, Modifier.padding(horizontal = 16.dp)) { app.bare[id] = Unit }
             }
-            else if (edited != null) Prose(paragraphs(edited), Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), open = app::follow, show = app.lifting())
             else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = app::follow, show = app.lifting()) }
             else if (post.text.isNotEmpty()) Label(post.text, Modifier.padding(horizontal = 16.dp), 16, height = 23f)
             if (!covered && post.body != null && post.cut) Pill("Read the rest on Reddit", Modifier.padding(horizontal = 16.dp), quiet = true) { app.reveal(post.path, "Reddit") }
@@ -399,12 +388,12 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         val menu = { touch.performHapticFeedback(HapticFeedbackType.LongPress); app.show { RemarkSheet(app, live, row, sub, id, shut) { if (shut) folded[row.id] = false else fold(app, row.id) } } }
         val turn = { if (shut) folded[row.id] = false else fold(app, row.id) }
         val reply = { if (gone || still) app.tell("Replies are closed") else app.member("reply") { app.open(ReplyScreen(row.id, id, row.path, sub, glance(row.body), row.author)) } }
-        val lit = row.id in own || comment.isNotEmpty() && row.id.removePrefix("t1_") == comment.removePrefix("t1_")
+        val lit = comment.isNotEmpty() && row.id.removePrefix("t1_") == comment.removePrefix("t1_")
         val start = if (flat) 16 else row.inset + if (row.depth > 0) 2 else 0
         Swipes(app, { swipe -> when (swipe) {
-            Swipe.UPVOTE -> app.vote(live, row.id, sub, 1, post?.archived == true)
-            Swipe.DOWNVOTE -> app.vote(live, row.id, sub, -1, post?.archived == true)
-            Swipe.SAVE -> live.marks.save(row.id, sub)
+            Swipe.UPVOTE -> app.vote(live, row.id, 1, post?.archived == true)
+            Swipe.DOWNVOTE -> app.vote(live, row.id, -1, post?.archived == true)
+            Swipe.SAVE -> app.save(live, row.id)
             Swipe.REPLY -> reply()
             Swipe.OFF -> Unit
         } }) {
@@ -424,7 +413,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                         if (row.flair.isNotEmpty() && !gone) Label(row.flair, Modifier.padding(start = 6.dp).weight(1f, false).background(colors.field, RoundedCornerShape(2.dp)).padding(horizontal = 6.dp, vertical = 2.dp), 12, weight = FontWeight.Medium, lines = 1)
                         if (row.pinned) Icon(Icons.Pin, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Pinned")
                         if (row.locked) Icon(Icons.Lock, colors.quiet, Modifier.padding(start = 6.dp), 14.dp, "Locked")
-                        Label("· ${ago(row.at)}" + if (row.edited || held.edited != null) " · edited" else "", Modifier.padding(start = 6.dp), 13, colors.quiet, lines = 1)
+                        Label("· ${ago(row.at)}" + if (row.edited) " · edited" else "", Modifier.padding(start = 6.dp), 13, colors.quiet, lines = 1)
                     }
                     // A folded comment keeps its first words, so one that Reddit folds itself is not a mystery.
                     AnimatedVisibility(shut, enter = Motion.unfold(), exit = Motion.fold()) {
@@ -440,7 +429,6 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                             val find = if (search) query.trim() else ""
                             when {
                                 held.gone -> Label("Comment deleted by its author.", Modifier.padding(bottom = 12.dp), 15, colors.quiet)
-                                held.edited != null -> Prose(remember(held.edited) { paragraphs(held.edited.orEmpty()) }, Modifier.padding(end = 16.dp), 15, find = find, open = app::follow, show = app.lifting())
                                 row.gone && row.body.isEmpty() -> Label("This comment is no longer here.", Modifier.padding(bottom = 12.dp), 15, colors.quiet)
                                 else -> Prose(row.body, Modifier.padding(end = 16.dp, bottom = if (gone) 12.dp else 0.dp), 15, if (gone) colors.quiet else colors.text, find, app::follow, app.lifting())
                             }
@@ -452,7 +440,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                                     Icon(Icons.Reply, colors.text, Modifier.padding(end = 6.dp), 17.dp)
                                     Label("Reply", size = 14, weight = FontWeight.Bold)
                                 }
-                                Votes(held, row.hidden, { app.vote(live, row.id, sub, it, post?.archived == true) }, height = 36.dp, shut = post?.archived == true)
+                                Votes(held, row.hidden, { app.vote(live, row.id, it, post?.archived == true) }, height = 36.dp, shut = post?.archived == true)
                             }
                         }
                     }
@@ -506,17 +494,17 @@ private fun RemarkSheet(app: App, live: Live, row: Remark, sub: String, postId: 
     val own = row.author == live.account.self?.name
     SheetTitle(if (own) "Your comment" else "u/${row.author}")
     if (own) {
-        SheetRow("Edit", Icons.Edit) { act { app.open(EditScreen(row.id, sub, row.path, row.body, row.cut, held.edited, postId)) } }
-        SheetRow(if (held.replies) "Turn off reply notifications" else "Turn on reply notifications", if (held.replies) Icons.BellOff else Icons.Bell) { act { live.marks.replies(row.id, sub) } }
+        SheetRow("Edit", Icons.Edit) { act { app.open(EditScreen(row.id, sub, row.path, row.body, row.cut, postId)) } }
+        SheetRow(if (held.replies) "Turn off reply notifications" else "Turn on reply notifications", if (held.replies) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(row.id, "change this", "Reply notifications") }
     }
     SheetRow("Share", Icons.Share) { act { app.share(row.path) } }
-    SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { act { live.marks.save(row.id, sub) } }
-    SheetRow("Copy text", Icons.Copy) { act { app.copy(held.edited ?: plain(row.body), "Text") } }
+    SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark, detail = THERE) { app.save(live, row.id) }
+    SheetRow("Copy text", Icons.Copy) { act { app.copy(plain(row.body), "Text") } }
     SheetRow("Copy link", Icons.Link) { act { app.copy(Site.ORIGIN + row.path, "Link") } }
     SheetRow(if (shut) "Open thread" else "Fold thread", if (shut) Icons.Plus else Icons.Minus) { act(fold) }
-    if (own) SheetRow("Delete", Icons.Trash, colors.danger) { act { app.ask("Delete this comment?", "Replies stay, with your name removed. This can’t be undone.", "Delete", danger = true) { live.marks.delete(row.id, sub) } } }
+    if (own) SheetRow("Delete", Icons.Trash, colors.danger, THERE) { live.marks.item(row.id, "delete this", "Delete comment") }
     else {
-        SheetRow(if (held.followed) "Stop following replies" else "Follow replies", if (held.followed) Icons.BellOff else Icons.Bell) { act { live.marks.follow(row.id, sub) } }
+        SheetRow(if (held.followed) "Stop following replies" else "Follow replies", if (held.followed) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(row.id, "follow this", "Follow comment") }
         SheetRow("See profile", Icons.Person) { app.open(ProfileScreen(row.author)) }
         SheetRow("Report on Reddit", Icons.Flag, colors.danger) { app.reveal(row.path, "Report this comment") }
     }

@@ -1,25 +1,12 @@
-import type { Area, Ready, Result, Row } from "../area.ts";
-import { bring, need } from "../controls.ts";
+import type { Area, Result, Row } from "../area.ts";
 import { attr, link, time, words } from "../dom.ts";
 import { html, json } from "../transport.ts";
 import { following } from "../posts.ts";
 import { page, plain } from "./communities.ts";
 
-const ACTIVITY = "/svc/shreddit/notifications-inbox-content/20/route";
 const UNREAD = "rpl-inbox-row[selected]";
 
 export const inbox: Area = {
-  stages: {
-    /** The site's own button that marks all activity as read. */
-    async readAll(_, signal): Promise<Ready> {
-      const host = await bring(ACTIVITY, signal, 'faceplate-loader[name^="NotificationsInbox"]', "mark-all-messages-read", UNREAD);
-      const ready = { answers: ["MarkInboxAsRead"], names: "" };
-      if (!host.querySelector(UNREAD)) return { target: null, ...ready };
-      const button = await need(() => customElements.get("mark-all-messages-read") && host.querySelector<HTMLElement>("mark-all-messages-read button"), signal);
-      return { target: button, ...ready };
-    },
-  },
-
   reads: {
     /** The number on the bell: what came in since the activity was last opened. */
     async bell(_, signal): Promise<Result> {

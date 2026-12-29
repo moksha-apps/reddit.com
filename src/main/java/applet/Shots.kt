@@ -138,7 +138,7 @@ class CaptionScreen(private val shot: Shot, private val place: Int, private val 
     override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
         LaunchedEffect(Unit) { large = try { live.session.preview(shot.file, 900, 900) } catch (_: ClientFailure) { null } catch (_: FileFailure) { null } }
         val good = whole(link)
-        WriteBar(app, "Picture $place of $total", "Save", caption.length <= MOST && good, false) {
+        WriteBar(app, "Picture $place of $total", "Save", caption.length <= MOST && good) {
             shot.caption = caption.trim(); shot.description = description.trim(); shot.link = link
             app.leave()
         }

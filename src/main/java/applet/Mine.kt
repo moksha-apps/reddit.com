@@ -31,14 +31,8 @@ class Mine(private val live: Live) {
     var karma by mutableLongStateOf(-1)
         private set
     private var job: Job? = null
-    /** Reddit lists custom feeds from an old copy for a while after a change, so changes made here win over it. */
-    private var made = emptyList<Custom>()
-    private val gone = mutableSetOf<String>()
 
     fun start() { if (!loaded) stale() }
-    fun add(feed: Custom) { gone -= feed.path; made = made.filter { it.path != feed.path } + feed; custom = settled(custom) }
-    fun remove(path: String) { gone += path; made = made.filter { it.path != path }; custom = settled(custom) }
-    private fun settled(found: List<Custom>) = (found + made.filter { one -> found.none { it.path == one.path } }).filter { it.path !in gone }
     /** Something changed, so the list is read again. */
     fun stale() { job?.cancel(); job = live.scope.launch { refresh() } }
 
@@ -48,13 +42,17 @@ class Mine(private val live: Live) {
         failed = !answer.good
         if (failed) return false
         live.marks.take(answer.rows)
-        communities = answer.rows.filterIsInstance<Community>().sortedBy { it.name.lowercase() }
-        custom = settled(answer.rows.filterIsInstance<Custom>())
+        // An answer without one of the two lists says nothing about it, so the last known one stays.
+        if (answer.head.optBoolean("communities")) {
+            communities = answer.rows.filterIsInstance<Community>().sortedBy { it.name.lowercase() }
+            live.marks.members(communities)
+        }
+        if (answer.head.optBoolean("custom")) custom = answer.rows.filterIsInstance<Custom>()
         loaded = true
         return true
     }
 
-    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); made = emptyList(); gone.clear(); loaded = false; failed = false; picture = ""; karma = -1 }
+    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); loaded = false; failed = false; picture = ""; karma = -1 }
 }
 
 /** How much came in since the inbox was last open. Reddit is asked at most once a minute, and only when the reader comes by. */

@@ -1,6 +1,5 @@
-import type { Area, Ask, Result, Row } from "../area.ts";
-import { bring, choose, confirm, mine, names, need, question, toggle, told, Unready } from "../controls.ts";
-import { attr, all, deep, has, inside, link, number, wait, unwrap, words } from "../dom.ts";
+import type { Area, Result, Row } from "../area.ts";
+import { attr, has, link, number, unwrap, words } from "../dom.ts";
 import { rich } from "../rich.ts";
 import { html, json, Refused } from "../transport.ts";
 
@@ -20,96 +19,10 @@ const duties = (parts: unknown): string => {
   return known.includes("Everything") ? "Everything" : known.map((part, index) => index ? part.toLowerCase() : part).join(", ");
 };
 
-/** The buttons at the top of a community, which also hold its menus. */
-const header = (ask: Ask, signal: AbortSignal) => bring(`/r/${name(ask.name)}/`, signal,
-  ...["SubredditFeedPage", "SubredditHeader_", "CommunityJoinActions", "CustomFeedAddModal"].map(part => `faceplate-loader[name^="${part}"]`), "shreddit-subreddit-header-buttons");
-/** The reader's custom feeds, as the website lists them when a community or a person is to be put into one. */
+/** The reader's custom feeds, as the website lists them for a community or a person. */
 const FOLDERS = "/svc/shreddit/custom-feed-add-modal?subredditId=";
-const folder = (path: unknown) => { if (!/^\/user\/[\w-]+\/m\/\w+\/$/.test(String(path))) throw new Unready("missing"); return String(path); };
-/** Both names of a community. Its header can carry either. */
-const both = (ask: Ask) => [String(ask.id), `r/${name(ask.name)}`];
-/** The button of the menu with this [tag] in a community's header. */
-const button = (host: HTMLElement, tag: string) => () => deep<HTMLElement>(deep(host, tag)?.shadowRoot ?? document.createElement("i"), "button");
-const LEVELS: Record<string, RegExp> = { FREQUENT: /^all new posts/i, LOW: /^popular posts/i, OFF: /^off/i };
 
 export const communities: Area = {
-  stages: {
-    async join(ask, signal) {
-      // The page can be an old copy for a while after a change, and its button would then do the opposite.
-      const [host, about] = await Promise.all([header(ask, signal), json(`/r/${name(ask.name)}/about.json`, signal).catch(() => null)]);
-      const control = await need(() => { const found = mine(all<HTMLElement>(host, "shreddit-join-button"), ...both(ask)); return found?.shadowRoot?.querySelector("button") ? found : null; }, signal);
-      const joined = about?.data?.user_is_subscriber;
-      if (typeof joined !== "boolean") throw new Unready("unclear");
-      if (joined !== has(control, "subscribed")) { control.toggleAttribute("subscribed", joined); await wait(150); }
-      return { holds: () => has(control, "subscribed") === joined && mine([control], ...both(ask)) === control, target: joined === ask.value ? null : control.shadowRoot!.querySelector<HTMLElement>("button"), answers: ["UpdateSubredditSubscriptions"], names: String(ask.id) };
-    },
-    async favorite(ask, signal) {
-      const host = await header(ask, signal);
-      const found = await choose(button(host, "shreddit-subreddit-overflow-control"), /favorite/i, both(ask), signal);
-      return { ...toggle(found, ask.value), answers: ["UpdateSubredditFavoriteState"], names: String(ask.id) };
-    },
-    async mute(ask, signal) {
-      const answers = ["UpdateSubredditMuteSettings", "DeleteSubredditMuteSettings"];
-      if (ask.value) {
-        const modal = { subredditId: ask.id, prefixedName: `r/${ask.name}` };
-        // The question says which community it is about, in its words or in its own fields.
-        const shows = (open: HTMLElement, card: HTMLElement) => { const said = words(card).match(/\br\/[\w-]+/gi) ?? []; return said.length ? said.every(one => one.toLowerCase() === modal.prefixedName.toLowerCase()) : names(open, ...both(ask)); };
-        const ready = await confirm("/svc/shreddit/subreddit-mute-modal", "shreddit-subreddit-mute-modal", open => open.openModal(modal), shows, all => all.find(button => /^yes/i.test(words(button))), signal);
-        return { ...ready, answers, names: String(ask.id) };
-      }
-      const host = await header(ask, signal);
-      const found = await choose(button(host, "shreddit-subreddit-overflow-control"), /mute/i, both(ask), signal);
-      return { ...toggle(found, false), answers, names: String(ask.id) };
-    },
-    async level(ask, signal) {
-      const host = await header(ask, signal);
-      const { item, holds } = await choose(button(host, "shreddit-notification-frequency-control"), LEVELS[String(ask.value)] ?? /^$/, both(ask), signal);
-      const said = words(item);
-      return { target: item, holds: () => holds() && words(item) === said, answers: ["UpdateSubredditMuteAndNotificationLevelSettings"], names: String(ask.id) };
-    },
-    /** Puts a community or a person into a custom feed, or takes them out. */
-    async folder(ask, signal) {
-      const path = folder(ask.at);
-      const host = await bring(FOLDERS + name(ask.id), signal);
-      const row = await need(() => [...host.querySelectorAll("custom-feed-list-item")].find(one => attr(one, "label") === path), signal);
-      // Reddit's list never marks a person who is in a feed, and it can be a minute behind for a community. Without the
-      // mark nothing proves there is something to take out.
-      if (!ask.value && !has(row, "added")) throw new Unready("unclear");
-      const target = await need(() => deep(row.shadowRoot ?? row, "custom-feed-add-button")?.shadowRoot?.querySelector<HTMLElement>("button"), signal, 12_000);
-      return { target: has(row, "added") === ask.value ? null : target, holds: () => row.isConnected && has(row, "added") !== ask.value, answers: [ask.value ? "CustomFeedAddSubreddits" : "CustomFeedRemoveSubreddits"], names: String(ask.id) };
-    },
-    /** A new custom feed. A `value` of true keeps it from everybody else. */
-    async makeFolder(ask, signal) {
-      const host = await bring(`/svc/shreddit/custom-feed-create-modal?subredditIds=${name(ask.with ?? "")}`, signal);
-      // Reddit moves the open question to the end of the page, out of the part that brought it.
-      const made = host.querySelector("custom-feed-details-form");
-      const only = () => { const found = document.querySelectorAll("custom-feed-details-form"); return found.length === 1 ? found[0] : null; };
-      const form = await need(() => (made?.isConnected ? made : only())?.shadowRoot, signal, 12_000);
-      const field = await need(() => deep<HTMLElement>(form, 'input[name="displayName"]'), signal);
-      const secret = await need(() => deep<HTMLElement>(form, '[data-testid="private-toggle"]'), signal);
-      if (told(secret, "aria-checked") !== !!ask.value) { secret.click(); await wait(200); }
-      const target = await need(() => all<HTMLElement>(form, "button").find(one => /^(submit|create)/i.test(words(one))), signal);
-      return {
-        field, target, answers: ["CustomFeedCreate"], names: "",
-        holds: () => secret.isConnected && attr(secret, "aria-checked") === String(!!ask.value),
-        result: reply => {
-          const path = JSON.parse(reply)?.data?.createMultireddit?.multireddit?.path;
-          return typeof path === "string" && /^\/user\/[\w-]+\/m\/\w+\/?$/.test(path) ? path.replace(/\/?$/, "/") : "";
-        },
-      };
-    },
-    /** Reddit asks before it deletes. The applet has asked by then. */
-    async deleteFolder(ask, signal) {
-      const path = folder(ask.id);
-      const host = await bring(path, signal, 'faceplate-loader[name^="CustomFeed"]', "custom-feed-header");
-      const opener = await need(() => deep<HTMLElement>(host, 'button[aria-haspopup="true"]'), signal);
-      const { item } = await choose(() => opener, /^delete/i, [path], signal);
-      const { card, holds } = await question(item, () => item.click(), signal);
-      const target = await need(() => all<HTMLElement>(card, "button").find(one => /^(yes, )?delete/i.test(words(one))), signal);
-      return { target, holds: () => holds() && inside(target, card) && opener.isConnected && names(opener, path), answers: ["CustomFeedDelete"], names: path };
-    },
-  },
-
   reads: {
     /** The custom feeds of the reader, and which of them hold the community or person with this id. */
     async folders({ id }, signal): Promise<Result> {
@@ -128,7 +41,7 @@ export const communities: Area = {
         return { rows: [{
           k: "about", id: data.name, name: data.display_name, title: plain(data.title), text: plain(data.public_description), members: data.subscribers ?? 0, here: data.accounts_active ?? data.active_user_count ?? 0, at: (data.created_utc ?? 0) * 1000,
           icon: link(plain(data.community_icon) || plain(data.icon_img)), banner: link(plain(data.banner_background_image) || plain(data.mobile_banner_image) || plain(data.banner_img)), color: data.primary_color || data.key_color || "",
-          type: data.subreddit_type, nsfw: !!data.over18, quarantine: !!data.quarantine, joined: !!data.user_is_subscriber, favorite: !!data.user_has_favorited, muted: !!data.user_is_muted,
+          type: data.subreddit_type, nsfw: !!data.over18, quarantine: !!data.quarantine, joined: data.user_is_subscriber ?? null, favorite: !!data.user_has_favorited, muted: !!data.user_is_muted,
           level: String(data.notification_level ?? "").toUpperCase(), banned: !!data.user_is_banned, moderator: !!data.user_is_moderator, closed: !!data.restrict_posting && data.subreddit_type === "restricted" && !data.user_is_contributor,
           allows: data.submission_type ?? "any", images: !!data.allow_images, videos: !!data.allow_videos, polls: !!data.allow_polls, galleries: !!data.allow_galleries, flairs: !!data.link_flair_enabled, spoilers: !!data.spoilers_enabled,
           note: plain(data.submit_text).slice(0, 4000), wiki: data.wiki_enabled !== false,
@@ -192,15 +105,18 @@ export const communities: Area = {
     /** The communities and custom feeds of the person who is signed in. */
     async mine(_, signal): Promise<Result> {
       const [joined, custom] = await Promise.all([html("/svc/shreddit/left-nav-communities-section", signal), html("/svc/shreddit/left-nav-multireddits-section", signal).catch(() => null)]);
-      const list = (root: Document | null, tag: string): any[] => {
+      // Null is a list that Reddit did not give. It is not the same as an empty one.
+      const list = (root: Document | null, tag: string): any[] | null => {
         const text = attr(root?.querySelector(tag), "initialstatejson");
-        if (!text) return [];
+        if (!text) return null;
         const value = JSON.parse(text);
-        return Array.isArray(value) ? value : Object.values(value).find(Array.isArray) as any[] ?? [];
+        return Array.isArray(value) ? value : Object.values(value).find(Array.isArray) as any[] ?? null;
       };
-      return { rows: [
-        ...list(joined, "left-nav-communities-controller").filter(one => /^r\//.test(one.prefixedName ?? "")).map(one => ({ k: "community", id: one.id, name: one.prefixedName.slice(2), icon: link(one.styles?.icon64 || one.styles?.icon), text: "", weekly: 0, active: 0, joined: true, favorite: !!one.isFavorite })),
-        ...list(custom, "left-nav-multireddits-controller").map(one => ({ k: "custom", id: one.path, name: one.displayName, path: one.path, icon: link(one.icon), favorite: !!one.isFavorited })),
+      const places = list(joined, "left-nav-communities-controller");
+      const feeds = list(custom, "left-nav-multireddits-controller");
+      return { extra: { communities: !!places, custom: !!feeds }, rows: [
+        ...(places ?? []).filter(one => /^r\//.test(one.prefixedName ?? "")).map(one => ({ k: "community", id: one.id, name: one.prefixedName.slice(2), icon: link(one.styles?.icon64 || one.styles?.icon), text: "", weekly: 0, active: 0, joined: true, favorite: !!one.isFavorite })),
+        ...(feeds ?? []).map(one => ({ k: "custom", id: one.path, name: one.displayName, path: one.path, icon: link(one.icon), favorite: !!one.isFavorited })),
       ] };
     },
 

@@ -19,15 +19,6 @@ fun readingPath(address: String): String? {
     return path
 }
 
-private val customPath = Regex("/user/([A-Za-z0-9_-]+)/m/[A-Za-z0-9_]+/?")
-
-/** Only offer changes to a new copy when Reddit identified a different feed owned by this account. */
-fun copyDestination(path: String, source: String, owner: String): String? {
-    val match = customPath.matchEntire(path) ?: return null
-    if (!match.groupValues[1].equals(owner, true) || path.trimEnd('/').equals(source.trimEnd('/'), true)) return null
-    return path.trimEnd('/') + "/"
-}
-
 /** Only access refusals should put the original page ahead of retry. */
 fun guestRefusal(status: String, code: Int): String? = when {
     status == "gate" -> "Open the community on Reddit to review its notice."

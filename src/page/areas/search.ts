@@ -31,7 +31,7 @@ function found(node: Element): Row | null {
     const [score = 0] = numbers(node.querySelector('[data-testid="search-comment-content"]')?.nextElementSibling ?? null).concat(numbers(node.querySelector('[data-testid="search-comment-content"]')));
     return { k: "said", id, path: own, title: words(node.querySelector("h2")), post: `t3_${thread.split("/")[4] ?? ""}`, sub: community(thread)?.slice(1).join("/").replace("user/", "u/") ?? "",
       icon: link(attr(node.querySelector("img"), "src")), author: words(node.querySelector('[data-testid="search-comment-content"] a')), at: time(attr(node.querySelector('[data-testid="search-comment-content"] faceplate-timeago'), "ts")),
-      score, vote: 0, text: excerpt(text, 500) };
+      score, vote: null, text: excerpt(text, 500) };
   }
   if (kind === "search-media-post-unit" || kind === "search-sdui-post") {
     const title = node.querySelector('a[data-testid="post-title"], a[data-testid="post-title-text"]') ?? [...node.querySelectorAll('a[href*="/comments/"]')].find(one => words(one)) ?? node.querySelector('a[href*="/comments/"]');
