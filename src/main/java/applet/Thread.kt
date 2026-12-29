@@ -214,7 +214,9 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         // It counts as opened once its title can be read in front with nothing over it. Back only shows it from below, and a
         // later clear is not undone by coming back to it.
         val open by remember { derivedStateOf { app.shows(this@ThreadScreen) } }
-        val readable = open && !missing && post?.let { asked || live.marks.of(it.id).known } == true
+        // One thread of comments and a search stand without the post, so nobody has read it there.
+        val headed by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.any { it.key == "post" } } }
+        val readable = open && headed && !missing && post?.let { asked || live.marks.of(it.id).known } == true
         LaunchedEffect(readable) {
             if (readable && !noted) post?.let { noted = true; live.scope.launch(start = CoroutineStart.UNDISPATCHED) { live.data.opened(it, live.marks.of(it.id)) } }
         }
