@@ -140,10 +140,13 @@ fun AccountOptions(app: App, id: String) {
     else if (active) SheetRow("Notifications", Icons.Bell, value = if (live?.data?.read("alerts") == "true") "On" else "Off") { app.open(notificationSettings()) }
     else SheetRow("Switch to this account", Icons.Swap) { profiles.select(app, id) }
     if (!profiles.unfinished(id) && (!active || live?.account?.phase != Phase.READY)) SheetRow("Sign in again", Icons.Reload) { if (active) app.signIn() else profiles.join(app, id) }
-    if (active && id != "default" && live?.account?.owner != null) SheetRow("Remove from this phone", Icons.Leave, colors.danger) { removal(app) }
+    val owner = live?.account?.owner
+    val stays = if (active && id != "default" && owner != null) profiles.holds(owner) else null
+    if (active && id != "default" && owner != null && stays == null) SheetRow("Remove from this phone", Icons.Leave, colors.danger) { removal(app) }
     else if (active && live?.account?.phase == Phase.READY) SheetRow("Sign out", Icons.Leave, colors.danger) { app.signOut() }
     else if (id != "default") Label("To remove this account from the phone, open it first" + (if (active) " by signing in." else "."), Modifier.padding(16.dp), 13, colors.quiet)
     else if (!active) Label("The first account stays on this phone. Switch to it to sign it out.", Modifier.padding(16.dp), 13, colors.quiet)
+    if (stays != null) Label(stays, Modifier.padding(16.dp), 13, colors.quiet, height = 19f)
 }
 
 /** Asks the person whose removed account it is before the rest of it goes. The account in use stays signed in. */
@@ -159,13 +162,11 @@ private fun removal(app: App) {
     val live = app.live ?: return
     val owner = live.account.owner ?: return app.tell("Open this account first, then remove it.")
     val drafts = live.data.drafts().size
-    val (others, guest) = app.profiles.shared(owner)
     app.ask("Remove ${app.profiles.name(app.profiles.current)}?", "You’ll be signed out here only. Everything saved here for this account is deleted from this phone" + when (drafts) {
         0 -> "."
         1 -> ", with 1 draft."
         else -> ", with $drafts drafts."
-    } + (if (others) " Data from another account stays on this phone, closed." else "") +
-        (if (guest) " What was saved here while signed out stays on this phone, closed." else ""), "Remove", danger = true) {
+    }, "Remove", danger = true) {
         if (live.account.owner == owner) app.profiles.remove(app, owner) else app.tell("Reddit didn’t confirm who is signed in, so nothing was removed.")
     }
 }

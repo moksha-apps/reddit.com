@@ -20,8 +20,8 @@ class Face(val name: String, val icon: String, val karma: Long)
  */
 class Rest(val id: String, val person: String, val scope: String, val step: Step) {
     enum class Step(val left: String) {
-        BROWSER("Its sign-in, drafts and settings are still on this phone."),
-        DRAFTS("Its sign-in was erased, but its drafts and settings are still on this phone."),
+        BROWSER("Nothing confirms that its sign-in was erased. Its drafts and settings are still on this phone."),
+        DRAFTS("Its sign-in was erased, but its drafts and settings may still be on this phone."),
         RECORD("Its sign-in, drafts and settings were erased. Only a note that it was removed is left."),
     }
     fun at(step: Step) = Rest(id, person, scope, step)
@@ -148,8 +148,16 @@ class Profiles(private val context: Context) {
         return if (id == "default") "Main account" else if (id.isEmpty()) "your accounts" else if (number > 0) "Account $number" else "Unnamed account" + if (id in order) " " + order.indexOf(id) else ""
     }
 
-    /** Whether the account in use shares its slot with data that was not saved for its owner [scope]: of other accounts, and from signed out. */
-    fun shared(scope: String) = local().all.keys.filterNot { it.startsWith("$scope.") }.let { keys -> keys.any { !it.startsWith("guest.") } to keys.any { it.startsWith("guest.") } }
+    /**
+     * Why the account in use has to stay, or null. Its slot can hold what other accounts saved, or somebody who was
+     * signed out. Only this slot opens that, so it would be lost to them. An emptied list is nothing anybody saved.
+     */
+    fun holds(scope: String): String? {
+        val others = local().all.filter { (key, value) -> !key.startsWith("$scope.") && value != "[]" }.keys
+        return if (others.any { !it.startsWith("guest.") }) "Another account was signed in here before, and what it saved is kept with this one. Removing this account would lock that away, so it can’t be removed. To reach it, sign out here and sign in with that account."
+        else if (others.isNotEmpty()) "Something was saved here while nobody was signed in. Removing this account would lock that away, so it can’t be removed. You can still sign out."
+        else null
+    }
 
     fun local() = context.getSharedPreferences("local.$current", Context.MODE_PRIVATE)
 
@@ -173,16 +181,19 @@ class Profiles(private val context: Context) {
         return failed.firstOrNull()
     }
 
-    /** Goes on with the first step that is not done, and stores each one that is. Returns what is left, or null. */
+    /**
+     * Goes on with the first step that is not done, and stores each one that is before the next begins. What can't be
+     * stored ends it. Doing a step again changes nothing when its part is already gone. Returns what is left, or null.
+     */
     private suspend fun erase(rest: Rest): Rest? {
         val id = rest.id
         val local = context.getSharedPreferences("local.$id", Context.MODE_PRIVATE)
         fun reached(step: Rest.Step) = prefs.edit().putString("removal.$id", rest.at(step).text).commit()
         if (rest.step == Rest.Step.BROWSER && !erased(id)) return rest
         return withContext(Dispatchers.IO) {
-            if (rest.step == Rest.Step.BROWSER) reached(Rest.Step.DRAFTS)
+            if (rest.step == Rest.Step.BROWSER && !reached(Rest.Step.DRAFTS)) return@withContext rest.at(Rest.Step.DRAFTS)
             if (!local.edit().apply { local.all.keys.filter { it.startsWith("${rest.scope}.") }.forEach(::remove) }.commit()) return@withContext rest.at(Rest.Step.DRAFTS)
-            reached(Rest.Step.RECORD)
+            if (!reached(Rest.Step.RECORD)) return@withContext rest.at(Rest.Step.RECORD)
             // What somebody else saved here stays, so this slot goes on being closed.
             val empty = local.all.isEmpty()
             val done = prefs.edit().apply { if (empty) putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() - id) }
@@ -193,10 +204,10 @@ class Profiles(private val context: Context) {
         }
     }
 
-    /** The page that used this profile may need a moment to close. */
+    /** The page that used this profile may need a moment to close. A failure can come after some of it was erased, so false says nothing about what is left. */
     private suspend fun erased(id: String): Boolean {
         repeat(5) {
-            if (try { Session.removeProfile(context, Bindings.CONFIG, Bindings.MODULE, id) } catch (_: ClientFailure) { false }) return true
+            if (try { Session.removeProfile(context, Bindings.CONFIG, Bindings.MODULE, id) } catch (stopped: CancellationException) { throw stopped } catch (_: Exception) { false }) return true
             delay(200)
         }
         return false
@@ -233,6 +244,7 @@ class Profiles(private val context: Context) {
     fun remove(app: App, owner: String) {
         val rest = Rest(current, ownerKey(app.live?.account?.self?.id ?: return), owner, Rest.Step.BROWSER)
         change(app, owner = owner, erase = rest) { edit, order ->
+            holds(owner)?.let { app.tell(it); return@change null }
             if (current == "default" || !order.remove(current)) return@change null
             edit.remove("face.$current").putStringSet("removals.2", ids(prefs.all["removals.2"]).toSet() + current).putString("removal.$current", rest.text)
             ""
