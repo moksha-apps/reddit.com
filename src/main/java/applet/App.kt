@@ -67,6 +67,8 @@ class Live(private val app: App, val session: Session, val scope: CoroutineScope
     val data = LocalData(app.profiles, account)
     val recents = Recents(this, app.profiles.handle == null)
     val drafts get() = data
+    /** Home has its first posts, or knows that they did not come. */
+    var fed by mutableStateOf(false)
     init { scope.launch { data.follow() } }
     /** Waits until no page moves. */
     suspend fun rest() = app.visits.rest()
@@ -142,6 +144,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         this.live = live
         if (profiles.wasUnsent()) tell("Your last vote here was not sent, because you changed the account.")
         if (profiles.wasUnconfirmed()) tell("The previous sign-in may need to be renewed.")
+        var rest: Job? = null
         scope.launch {
             snapshotFlow { listOf(live.account.phase, live.account.ownerScope, live.account.signedOut, live.account.open) }.collect { (phase, _, out, open) ->
                 if (this@App.live !== live) return@collect
@@ -154,12 +157,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
                     (profiles.joined() ?: profiles.left())?.let { from ->
                         tell("Now using u/" + live.account.self?.name.orEmpty(), "Undo") { profiles.select(this@App, from) }
                     }
-                    // Signed-in recovery includes receipts from the second page.
-                    live.actionPage.start()
-                    live.actions.recover()
-                    live.mine.start()
-                    live.inbox.look()
-                    live.recents.start()
+                    if (rest?.isActive != true) rest = scope.launch { follow(live) }
                     try { withTimeoutOrNull(3_000) { live.session.flushProfile() } } catch (_: ClientFailure) { }
                 }
             }
@@ -174,6 +172,23 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
             }
         }
         return live
+    }
+
+    /**
+     * Everything the first posts can do without. The second page alone loads all of Reddit's home once more, so together it
+     * would hold them up. They are not waited for longer than ten seconds, since the reader may have opened something else.
+     */
+    private suspend fun follow(live: Live) {
+        val owner = live.account.self?.id ?: return
+        // A write from before that never got an answer is looked up at once. One made on the second page needs that page.
+        if (live.journal.left(owner)?.none { it.identity.context == ACTION } != true) live.actionPage.start()
+        if (live.account.self?.id == owner) live.actions.recover()
+        withTimeoutOrNull(10_000) { snapshotFlow { live.fed }.first { it } }
+        if (this.live !== live || live.account.phase != Phase.READY) return
+        live.actionPage.start()
+        live.mine.start()
+        live.inbox.look()
+        live.recents.start()
     }
 
     fun open(screen: Screen) {
