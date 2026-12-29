@@ -39,7 +39,7 @@ fun Shell(app: App, reconnect: () -> Unit) {
             AskHost(app)
         }
         if (!app.ended && live?.account?.covered != true) ToastHost(app)
-        if (app.profiles.switching) Box(Modifier.fillMaxSize().background(colors.page)
+        if (app.profiles.switching) Box(Modifier.fillMaxSize().background(colors.ground)
             .pointerInput(Unit) { detectTapGestures { } }, Alignment.TopCenter) { Column(Modifier.statusBarsPadding().padding(top = BarHeight + TabsHeight).semantics(mergeDescendants = true) { contentDescription = "Switching accounts" }) { Bones(count = 6, posts = false) } }
     }
 }
@@ -66,7 +66,7 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                         val upper = index == pages.lastIndex && pages.size > 1
                         val under = index < pages.lastIndex
                         // The view behind all pages has this colour already. Only a page that moves over another one paints its own.
-                        val paper = colors.page
+                        val paper = colors.ground
                         // Covered, it cannot be reached. It is still drawn when the page above lets it through.
                         val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
                         Box(Modifier.fillMaxSize().graphicsLayer {
@@ -93,8 +93,8 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
             AskHost(app)
         }
         LaunchedEffect(app.unproven) { if (app.unproven) app.settle() }
-        if (app.opening) Box(Modifier.fillMaxSize().background(colors.page.copy(alpha = .7f)).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
-        if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.page).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
+        if (app.opening) Box(Modifier.fillMaxSize().background(colors.ground.copy(alpha = .7f)).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
+        if (live.account.covered) Box(Modifier.fillMaxSize().background(colors.ground).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) { Ring() }
     }
 }
 

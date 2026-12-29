@@ -235,7 +235,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                         if (!taken && (post != null || failed) && !(search && query.isBlank())) item("foot", "foot") {
                             when {
                                 failed -> Failure("The comments didn’t load", "Check your connection, then try again.", open = if (address.isEmpty()) null else ({ app.reveal(address, "Reddit") })) { load(live) }
-                                !loaded -> Bones(count = 4, pictures = false)
+                                !loaded -> Bones(count = 2, posts = false)
                                 shown.isEmpty() && (authorOnly || query.isNotBlank()) -> Blank("No comments match", "Only comments that are already loaded are searched.", art = Art.STRATA, action = "Show all comments") { authorOnly = false; query = ""; search = false }
                                 rows.isEmpty() -> Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 26.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
                                     Label("No comments yet", size = 17, weight = FontWeight.Bold)
@@ -419,7 +419,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                     }
                     // A folded comment keeps its first words, so one that Reddit folds itself is not a mystery.
                     AnimatedVisibility(shut, enter = Motion.unfold(), exit = Motion.fold()) {
-                        val first = if (gone) "" else glance(row.body).replace('\n', ' ').let { if (it.length > 90) it.take(90).trimEnd() + "…" else it }
+                        val first = if (gone) "" else glance(row.body).replace('\n', ' ').let { if (it.length > 90) it.take(90).trimEnd(' ', '.', ',', ';', ':', '…') + "…" else it }
                         val low = row.folded && !row.mod && held.score < -5
                         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open thread", onClick = turn).padding(start = (start + if (row.depth > 0) 31 else 31).dp, end = 16.dp, bottom = 10.dp)) {
                             Label(listOfNotNull(if (first.isEmpty()) null else "“$first”", if (under > 0) "$under ${if (under == 1) "reply" else "replies"} folded" else null).joinToString(" · ").ifEmpty { "Folded" }, size = 14, color = colors.quiet, lines = 2)

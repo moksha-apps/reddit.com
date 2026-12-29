@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -40,9 +41,9 @@ enum class Art(val ink: List<Color>) {
     ORBIT(sand),
 }
 
-/** Draws [art] on a square of two hundred units. */
+/** Draws [art] on a square of two hundred units. A [wide] one fills its width and is cut off below. */
 @Composable
-fun Artwork(art: Art, modifier: Modifier = Modifier, wide: Boolean = false) = Spacer((if (wide) modifier else modifier.size(120.dp).clip(colors.box)).drawWithCache {
+fun Artwork(art: Art, modifier: Modifier = Modifier, wide: Boolean = false) = Spacer((if (wide) modifier.clipToBounds() else modifier.size(120.dp).clip(colors.box)).drawWithCache {
     val sky = Brush.verticalGradient(art.ink.take(2))
     onDrawBehind {
         drawRect(sky)

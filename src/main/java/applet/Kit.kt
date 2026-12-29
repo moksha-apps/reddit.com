@@ -211,7 +211,7 @@ fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp) {
     })
 }
 
-/** The shapes of a few posts. They appear after a moment, so a fast answer never flashes them. */
+/** The shapes of a few posts, or of rows with a round picture such as comments. They appear after a moment, so a fast answer never flashes them. */
 @Composable
 fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = true, now: Boolean = false, posts: Boolean = true) {
     val shown = remember { Animatable(if (now) 1f else 0f) }
@@ -221,9 +221,9 @@ fun Bones(modifier: Modifier = Modifier, count: Int = 5, pictures: Boolean = tru
         Spacer(Modifier.padding(top = top).fillMaxWidth(width).height(height).background(fill, RoundedCornerShape(2.dp)))
     Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }.graphicsLayer { alpha = shown.value }) {
         if (!posts) repeat(count * 2) {
-            Row(Modifier.fillMaxWidth().background(colors.card).padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.padding(end = 12.dp).size(40.dp).background(fill, CircleShape))
-                Column(Modifier.weight(1f)) { bar(.5f, 14.dp, 0.dp); bar(.8f, 12.dp, 8.dp) }
+            Row(Modifier.fillMaxWidth().background(colors.card).ruled().padding(16.dp, 13.dp)) {
+                Spacer(Modifier.padding(end = 11.dp).size(37.dp).background(fill, CircleShape))
+                Column(Modifier.weight(1f)) { bar(.55f, 11.dp, 0.dp); bar(.97f, 9.dp, 9.dp); bar(.68f, 9.dp, 9.dp) }
             }
         } else repeat(count) { index ->
             Column(Modifier.fillMaxWidth().background(colors.card)) { Column(Modifier.padding(16.dp)) {
@@ -386,7 +386,7 @@ fun Way(name: String, value: String = "", detail: String = "", glyph: Glyph? = n
             Label(name, size = 15, weight = FontWeight.Medium)
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 3)
         }
-        if (value.isNotEmpty()) Label(value, Modifier.padding(start = 12.dp).widthIn(max = 150.dp), 13, colors.quiet, lines = 1)
+        if (value.isNotEmpty()) Label(value, Modifier.padding(start = 12.dp).widthIn(max = 150.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
         Icon(Icons.Right, colors.quiet, Modifier.padding(start = 6.dp), 17.dp)
     }
 

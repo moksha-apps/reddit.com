@@ -181,6 +181,8 @@ private fun Table(block: Block, size: Int, open: (String) -> Unit) {
         Column(Modifier.clip(colors.box).border(1.dp, edge, colors.box)) {
             block.cells.forEachIndexed { index, row ->
                 val head = index == 0 && block.number == 1
+                // People leave the first row empty when a table needs no heading.
+                if (head && row.all { it.text.isBlank() }) return@forEachIndexed
                 Row(Modifier.height(IntrinsicSize.Min).then(if (head) Modifier.background(colors.field) else Modifier)) {
                     repeat(columns) { at ->
                         Linked(row.getOrNull(at) ?: Words("", emptyList()), style(size - 1, colors.text, if (head) FontWeight.Bold else FontWeight.Normal),

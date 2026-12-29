@@ -141,7 +141,7 @@ fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false, se
         if (star) Tap(if (tie.favorite == true) Icons.StarFill else Icons.Star, if (tie.favorite == true) "Remove from favorites on Reddit" else "Add to favorites on Reddit", Modifier.pops(tie.favorite == true), if (tie.favorite == true) colors.accent else colors.quiet, 22.dp) { live.marks.place(row.name, "choose favorites", "Favorites") }
         else JoinButton(tie.joined, Modifier.padding(end = 8.dp)) { live.marks.join(row.name) }
     }) {
-        Label("r/${row.name}", size = 15, weight = FontWeight.Bold, lines = 1)
+        Label("r/${row.name}", size = 15, weight = FontWeight.Bold, lines = if (largeText) 2 else 1)
         if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), Modifier.padding(top = 1.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
         if (row.text.isNotEmpty()) Label(row.text, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 2)
     }

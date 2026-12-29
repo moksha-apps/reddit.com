@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
                 val palette = appearance.palette()
                 val tall = app.visits.top.tall && app.live?.account?.phase in setOf(Phase.READY, Phase.GUEST)
                 // Its own opaque background is the only one the graphics chip has to paint.
-                SideEffect { setBackgroundColor(palette.page.argb()) }
+                SideEffect { setBackgroundColor(palette.ground.argb()) }
                 LaunchedEffect(palette, tall) { paint(palette, tall) }
                 val system = LocalDensity.current
                 val size = androidx.compose.ui.unit.Density(system.density, system.fontScale * appearance.textSize.scale)
@@ -160,7 +160,7 @@ class MainActivity : ComponentActivity() {
                         react(live, signal)
                     }
                 }
-                opened.mount(MAIN, root, screen, app.palette.page.argb()) { error ->
+                opened.mount(MAIN, root, screen, app.palette.ground.argb()) { error ->
                     if (app.live === live && (error == "unavailable" || error == "contextReplaced" ||
                             error == "readerFailed" && live.account.phase == Phase.STARTING)) live.account.unavailable()
                 }
@@ -195,7 +195,7 @@ class MainActivity : ComponentActivity() {
         back()
     }
 
-    private fun back() = window.setBackgroundDrawable(if (filled) null else ColorDrawable(app.palette.page.argb()))
+    private fun back() = window.setBackgroundDrawable(if (filled) null else ColorDrawable(app.palette.ground.argb()))
 
     override fun onStart() {
         super.onStart()

@@ -15,7 +15,9 @@ import androidx.compose.ui.unit.dp
 @Immutable
 class Palette(
     val dark: Boolean,
-    /** The surround behind cards, and the ground of bars and sheets. */
+    /** What lies under every screen, and shows where no row does. */
+    val ground: Color,
+    /** Bars, sheets and small raised boxes. */
     val page: Color,
     /** A post, a row or a menu, which reads on its own. */
     val card: Color,
@@ -81,7 +83,7 @@ private val Square = RoundedCornerShape(3.dp)
 
 /** Reddit Classic light: familiar neutral surfaces with a legible blue accent. */
 val Light = Palette(
-    dark = false, page = Color(0xfff5f5f5), card = Color(0xffffffff), field = Color(0xffeceef0), line = Color(0xffdadde0),
+    dark = false, ground = Color(0xfff5f5f5), page = Color(0xfff5f5f5), card = Color(0xffffffff), field = Color(0xffeceef0), line = Color(0xffdadde0),
     text = Color(0xff191c1b), quiet = Color(0xff454746), strong = Color(0xff174ea6), onStrong = Color.White,
     accent = Color(0xff174ea6), onAccent = Color.White, link = Color(0xff1a66c9), danger = Color(0xffa02020), onDanger = Color.White,
     chip = Color(0xffe8ba5c), onChip = Color(0xff2a1406), unread = Color(0xffe6efff), up = Color(0xffae3509), down = Color(0xff5b67b0),
@@ -91,7 +93,7 @@ val Light = Palette(
 
 /** Reddit Classic dark: familiar neutral surfaces with a legible blue accent. */
 val Dark = Palette(
-    dark = true, page = Color(0xff121212), card = Color(0xff202124), field = Color(0xff2a2d31), line = Color(0xff3a3d42),
+    dark = true, ground = Color(0xff121212), page = Color(0xff121212), card = Color(0xff202124), field = Color(0xff2a2d31), line = Color(0xff3a3d42),
     text = Color(0xfff5f5f5), quiet = Color(0xffc4c7c5), strong = Color(0xffa8c7fa), onStrong = Color(0xff062e6f),
     accent = Color(0xffa8c7fa), onAccent = Color(0xff062e6f), link = Color(0xffa8c7fa), danger = Color(0xffffb4ab), onDanger = Color(0xff410002),
     chip = Color(0xffe8ba5c), onChip = Color(0xff2a1406), unread = Color(0xff253856), up = Color(0xffff8a65), down = Color(0xff9aa6ff),
@@ -101,7 +103,7 @@ val Dark = Palette(
 
 /** The warm, paper-like Moksha theme. Reading stays white; bars and sheets are cream. */
 val MokshaLight = Palette(
-    dark = false, page = Color(0xfffbf7ef), card = Color.White, field = Color(0xfff1e8da), line = Color(0x1f3c1828),
+    dark = false, ground = Color.White, page = Color(0xfffbf7ef), card = Color.White, field = Color(0xfff1e8da), line = Color(0x1f3c1828),
     text = Color(0xff1e1419), quiet = Color(0xff65585e), strong = Color(0xff5e1a14), onStrong = Color(0xffffffff),
     accent = Color(0xff5e1a14), onAccent = Color.White, link = Color(0xff254ca3), danger = Color(0xffa0322f), onDanger = Color.White,
     chip = Color(0xffe8ba5c), onChip = Color(0xff2a1406), unread = Color(0xfff7f1e6), up = Color(0xffb4491f), down = Color(0xff4e4a78),

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +19,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -117,13 +119,15 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
         val home = inside.isNotEmpty() || post.personal
         val spot = rememberSpot()
         val open = { if (home) { if (!post.gone) app.open(ProfileScreen(post.author, from = spot.rect)) } else app.open(CommunityScreen(post.sub)) }
+        val author = { app.open(ProfileScreen(post.author)) }
         val plain = remember { MutableInteractionSource() }
-        Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(plain, null, role = Role.Button, onClickLabel = if (home) "Open profile" else "Open community", onClick = open), verticalAlignment = Alignment.CenterVertically) {
+        // One target for a screen reader. A second one inside it would cover the community's name, so the writer is an action of the first.
+        Row(Modifier.weight(1f).heightIn(min = 48.dp).semantics { if (detail && !home && !post.gone) customActions = listOf(CustomAccessibilityAction("Open profile") { author(); true }) }.clickable(plain, null, role = Role.Button, onClickLabel = if (home) "Open profile" else "Open community", onClick = open), verticalAlignment = Alignment.CenterVertically) {
             Avatar(post.icon, 30.dp, Modifier.padding(end = 10.dp).spot(spot), if (home) post.author else post.sub, square = !home)
             Column {
-                Label(if (home) who(post) else post.subName, size = if (detail) 15 else 14, color = colors.text, weight = FontWeight.Bold, lines = 1)
+                Label(if (home) who(post) else post.subName, size = if (detail) 15 else 14, color = colors.text, weight = FontWeight.Bold, lines = if (largeText) 2 else 1)
                 val more = listOfNotNull(if (detail && !home) who(post) else null, if (post.promoted) "Promoted" else ago(post.at), if (post.suggested.isNotEmpty() && !detail) "Suggested for you" else null)
-                Label(more.joinToString(" · "), if (!detail || post.gone || home) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Open profile") { app.open(ProfileScreen(post.author)) }, 13, colors.quiet, lines = 1)
+                Label(more.joinToString(" · "), if (!detail || post.gone || home) Modifier else Modifier.pointerInput(post.author) { detectTapGestures { author() } }, 13, colors.quiet, lines = 1)
             }
         }
         val tie = live.marks.community(post.sub, post.subId)
