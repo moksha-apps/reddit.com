@@ -34,7 +34,7 @@ const DAY = 86_400;
 /** The seconds in a `Retry-After` header. A date there, or anything else that is no plain number, names no time. */
 const pause = (header: string | null) => header && /^\d{1,5}$/.test(header) && Number(header) <= DAY ? Number(header) : 0;
 
-async function request(address: string, signal: AbortSignal, accept: string, form?: Record<string, string>): Promise<string> {
+async function request(address: string, signal: AbortSignal, accept: string, form?: Record<string, string>, fresh = false): Promise<string> {
   const anonymous = strangers.has(signal);
   const init: RequestInit = { signal, headers: { Accept: accept } };
   if (anonymous) {
@@ -42,6 +42,7 @@ async function request(address: string, signal: AbortSignal, accept: string, for
     init.redirect = "error";
     init.cache = "no-store";
   }
+  if (fresh) init.cache = "no-store";
   if (form) {
     if (!MORE.test(readable(address)) || Object.keys(form).join() !== "cursor") throw new Error("Not a form this applet sends");
     init.method = "POST";
@@ -76,6 +77,10 @@ async function early(address: string): Promise<string | null> {
 
 export const html = async (address: string, signal: AbortSignal, form?: Record<string, string>): Promise<Document> =>
   new DOMParser().parseFromString((form || strangers.has(signal) ? null : await early(address)) ?? await request(address, signal, PARTIAL, form), "text/html");
+
+/** A whole page as Reddit gives it to the person who is signed in right now. No earlier copy of it is ever used. */
+export const wholeHtml = async (address: string, signal: AbortSignal): Promise<Document> =>
+  new DOMParser().parseFromString(await request(address, signal, "text/html", undefined, true), "text/html");
 
 /** No session, prefetch, form or redirect while a public page lacks an account marker. */
 export async function publicHtml(address: string, signal: AbortSignal): Promise<Document> {

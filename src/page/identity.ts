@@ -1,5 +1,5 @@
 /** An absent account marker alone never proves sign-out. */
-export function viewer(doc: Document): { id: string; name: string } | null | undefined {
+export function viewer(doc: ParentNode): { id: string; name: string } | null | undefined {
   const app = doc.querySelector("shreddit-app");
   if (!app) return undefined;
   const state = app.getAttribute("user-logged-in");
@@ -10,6 +10,13 @@ export function viewer(doc: Document): { id: string; name: string } | null | und
   // A guest document can omit the boolean attribute. Wait for a mounted sign-in control.
   if (state === "false" || state == null && app.querySelector?.('#login-button, a[href^="/login"], shreddit-login')) return null;
   return undefined;
+}
+
+/** The one outer element of a page, which says who is signed in there. Null when nobody is, or when there are two of them. */
+export function shell(doc: ParentNode): { node: Element; id: string; name: string } | null {
+  const all = doc.querySelectorAll("shreddit-app");
+  const person = all.length === 1 ? viewer(doc) : null;
+  return person ? { node: all[0]!, ...person } : null;
 }
 
 export function account(doc: Document): string | false | null {

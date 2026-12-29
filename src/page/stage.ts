@@ -8,7 +8,7 @@ import { note } from "./record.ts";
 import { Refused } from "./transport.ts";
 
 /** A change that was asked for: this effect on this thing, from the state the reader saw to the one they chose. */
-interface Wanted { kind: string; id: string; from: number; to: number }
+interface Wanted { kind: string; id: string; path: string; from: number; to: number }
 /** Its control, found in the one part of the loaded page that is the thing itself. */
 interface Prepared extends Wanted { key: string; effect: Effect; node: HTMLElement; target: HTMLElement; feed: FeedHandle }
 /** One press that went out, until it is known how it ended. */
@@ -38,8 +38,8 @@ function release() {
 }
 
 /** The thing on the loaded page, once it says plainly how it stands. Reddit's code can still be building its buttons. */
-async function ready(effect: Effect, id: string, signal: AbortSignal): Promise<HTMLElement> {
-  const node = effect.find(id);
+async function ready(effect: Effect, { id, path }: Wanted, signal: AbortSignal): Promise<HTMLElement> {
+  const node = effect.find(id, path);
   if (!node) throw new Unready("absent");
   if (!await until(() => effect.state(node) !== null, signal, 1500) && !signal.aborted) throw new Unready("unclear");
   return node;
@@ -60,10 +60,10 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
   feed.set({ phase: "preparing" });
   try {
     const ask = JSON.parse(key) as Ask;
-    const wanted: Wanted = { kind: ask.kind, id: String(ask.id), from: Number(ask.from), to: Number(ask.value) };
+    const wanted: Wanted = { kind: ask.kind, id: String(ask.id), path: String(ask.path ?? ""), from: Number(ask.from), to: Number(ask.value) };
     const effect = find(wanted.kind);
     for (let pass = 0; ; pass++) {
-      const node = await ready(effect, wanted.id, signal);
+      const node = await ready(effect, wanted, signal);
       if (signal.aborted) return;
       const now = effect.state(node);
       if (now === null) throw new Unready("unclear");
@@ -91,12 +91,12 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
 }
 
 /**
- * The one gate in front of every press. The person, the thing, the action, its direction and the state it starts from
- * are all read again from the page in the same step as the press. Anything missing or different, and nothing is pressed.
+ * The one gate in front of every press. The person, the thing, its address, the action, its direction and the state it
+ * starts from are all read again from the page in the same step as the press. Anything missing or different, and nothing is pressed.
  */
-function allows({ effect, node, target, id, from, to }: Prepared, element: Element | null, owner: string): boolean {
+function allows({ effect, node, target, id, path, from, to }: Prepared, element: Element | null, owner: string): boolean {
   try {
-    return element === target && target.isConnected && account(document) === owner && attr(node, "id") === id && effect.find(id) === node &&
+    return element === target && target.isConnected && account(document) === owner && attr(node, "id") === id && effect.find(id, path) === node &&
       effect.state(node) === from && effect.control(node, from, to) === target;
   } catch { return false; }
 }

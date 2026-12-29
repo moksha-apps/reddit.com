@@ -1,9 +1,9 @@
 import type { Area, Effect, Read, Result, Row } from "../area.ts";
 import { attr, has, link, number, pause, time, unwrap, words } from "../dom.ts";
-import { viewer } from "../identity.ts";
-import { commentVote, following, leads, place, post, posts, POST_VOTES, stray } from "../posts.ts";
+import { shell } from "../identity.ts";
+import { commentVote, following, leads, place, post, posts, POST_VOTES, route, stray } from "../posts.ts";
 import { rich } from "../rich.ts";
-import { html, MORE, publicHtml } from "../transport.ts";
+import { html, MORE, publicHtml, wholeHtml } from "../transport.ts";
 
 /** Some communities show a question or a notice where their posts would be. */
 export function gate(root: Document): string {
@@ -104,25 +104,41 @@ const visible = (node: HTMLElement): boolean => {
 const strange = (node: Element, id: string): boolean => [...node.attributes].some(({ name, value }) =>
   /^(data-)?(thing|post|target)-?id$/.test(name) ? value !== id : (value.match(/\bt[13]_[a-z0-9]+\b/gi) ?? []).some(other => other !== id));
 
+/** Where Reddit says whose page this is. Who wrote a post is another matter, and never counts as the one who votes. */
+const OWNER = /^(logged-in-user|current-user|viewer|voter|user)-?id$/;
+/** Whether an element speaks of somebody else than the person [id] called [name] as the one who is signed in, or of nobody. */
+const foreign = (node: Element, id: string, name: string): boolean => [...node.attributes].some(({ name: mark, value }) =>
+  mark === "user-logged-in" ? !/^(true)?$/.test(value) : mark === "logged-in-username" ? value !== name : OWNER.test(mark) ? value !== id :
+    !/^(author|subreddit|profile)-/.test(mark) && (value.match(/\bt2_[a-z0-9]+\b/gi) ?? []).some(other => other !== id));
+
+/** What is inside a post. A page that was only fetched still has it in the template it came in. */
+const inside = (node: Element): ParentNode | null =>
+  node.shadowRoot ?? [...node.children].find((part): part is HTMLTemplateElement => part.localName === "template" && part.hasAttribute("shadowrootmode"))?.content ?? null;
+
 /**
  * Both arrows of a post, or null unless everything around them names this very post: its link, the bar of its buttons,
- * the part that holds the arrows, which also says that somebody is signed in, and the arrows themselves. Each arrow has
- * to say one direction only, in both places where it says so, and be there to be used.
+ * the part that holds the arrows, and the arrows themselves. The part that holds them has the empty mark of somebody who
+ * is signed in, as it was observed, and nothing up to the one outer element of the page speaks of another person. Each
+ * arrow has to say one direction only, in both places where it says so. On the [loaded] page it is there to be used.
  */
-function arrows(node: HTMLElement): { up: HTMLElement; down: HTMLElement } | null {
+function arrows(node: HTMLElement, loaded = true): { up: HTMLElement; down: HTMLElement } | null {
   const id = attr(node, "id");
-  const bar = only(node.shadowRoot, "rpl-action-bar");
+  const home = shell(node.ownerDocument);
+  const root = inside(node);
+  if (!home || !root || node.closest("shreddit-app") !== home.node) return null;
+  for (let part: Element | null = node; part; part = part.parentElement) if (foreign(part, home.id, home.name)) return null;
+  const bar = only(root, "rpl-action-bar");
   const holder = only(bar, "shreddit-vote-animations");
   if (!POST.test(id) || !leads(attr(node, "permalink"), id) || attr(bar, "thing-id") !== id || attr(holder, "thing-id") !== id) return null;
-  if (only(node.shadowRoot, "shreddit-vote-animations") !== holder || !/^(true)?$/.test(holder?.getAttribute("logged-in") ?? "no")) return null;
-  if (attr(node, "user-logged-in") === "false" || strange(node, id) || node.closest(SHUT) || !visible(node)) return null;
+  if (only(root, "shreddit-vote-animations") !== holder || holder?.getAttribute("logged-in") !== "") return null;
+  if (strange(node, id) || node.closest(SHUT) || loaded && !visible(node)) return null;
   const [up, down] = WAYS.map((way, index) => {
     const button = only(holder, `button[${way}]`);
-    if (!button || button.hasAttribute(WAYS[1 - index]!) || attr(button, "data-action-bar-action") !== way || button.closest(SHUT) || !visible(button)) return null;
-    // Neither the arrow nor anything between it and the post may name something else.
-    for (let part: Element | null = button; part; part = part.parentElement) if (strange(part, id)) return null;
+    if (!button || button.hasAttribute(WAYS[1 - index]!) || attr(button, "data-action-bar-action") !== way || button.closest(SHUT) || loaded && !visible(button)) return null;
+    // Neither the arrow nor anything between it and the post may name something or somebody else.
+    for (let part: Element | null = button; part; part = part.parentElement) if (strange(part, id) || foreign(part, home.id, home.name)) return null;
     // A second arrow anywhere else in the card makes it unclear which one belongs to it.
-    return only(node.shadowRoot, `button[${way}]`) === button && !node.querySelectorAll(`button[${way}]`).length ? button : null;
+    return only(root, `button[${way}]`) === button && !node.querySelectorAll(`button[${way}]`).length ? button : null;
   });
   return up && down ? { up, down } : null;
 }
@@ -135,41 +151,29 @@ const vote = (node: Element): number | null => {
 };
 
 /** How the post stands, or null while its own mark and its two arrows do not all say the same. */
-function voted(node: HTMLElement): number | null {
+function voted(node: HTMLElement, loaded = true): number | null {
   const said = vote(node);
-  const both = arrows(node);
+  const both = arrows(node, loaded);
   return both && said !== null && attr(both.up, "aria-pressed") === String(said === 1) && attr(both.down, "aria-pressed") === String(said === -1) ? said : null;
 }
 
+/** The one post [id] of a page, whose own link is the address the reader's post has. Two of them leave it open which one is meant. */
+function card(root: Document, id: string, path: string): HTMLElement | null {
+  const node = POST.test(id) && leads(path, id) ? only(root, `[id="${id}"]`) : null;
+  return node?.localName === "shreddit-post" && node.isConnected && route(attr(node, "permalink")) === path && !node.parentElement?.closest("shreddit-post, shreddit-ad-post") ? node : null;
+}
+
 /**
- * The upvote of a post that has no vote yet, on the page where that was observed: the loaded front page, or the post's
- * own thread, as Reddit drew it. How a post looks after a vote was not observed, so nothing is ever taken back here, and
+ * The upvote of a post that has no vote yet, on the page where that was observed: the loaded front page as Reddit
+ * drew it. How a post looks after a vote was not observed, so nothing is ever taken back here, and
  * the downvote is never pressed.
  */
 const votePost: Effect = {
-  find(id) {
-    if (!POST.test(id) || location.pathname !== "/" && !leads(location.pathname, id)) return null;
-    // Two of them, wherever they are, leave it open which one the reader means.
-    const node = only(document, `[id="${id}"]`);
-    return node?.localName === "shreddit-post" && node.isConnected && !node.parentElement?.closest("shreddit-post, shreddit-ad-post") ? node : null;
-  },
-  state: voted,
+  find: (id, path) => location.pathname === "/" ? card(document, id, path) : null,
+  state: node => voted(node),
   control: (node, from, to) => from === 0 && to === 1 ? arrows(node)?.up ?? null : null,
   request: to => ({ operation: "UpdatePostVoteState", target: "postId", field: "voteState", state: to === 1 ? "UP" : "NONE", reply: "updatePostVoteState" }),
 };
-
-/**
- * How the post [id] stands for the person [owner], from an answer of Reddit about it. Null when the answer holds it twice
- * or not at all, when its link or anything else on it names another post, when it does not say that somebody is signed
- * in, or when it does not say its vote plainly. No vote and no answer are different things.
- */
-function standing(root: ParentNode, id: string, owner: string | null) {
-  const node = only(root, `[id="${id}"]`);
-  if (!owner || node?.localName !== "shreddit-post" || node.parentElement?.closest("shreddit-post, shreddit-ad-post")) return null;
-  if (!leads(attr(node, "permalink"), id) || !has(node, "user-logged-in") || strange(node, id)) return null;
-  const now = vote(node);
-  return now === null ? null : { id, owner, vote: now };
-}
 
 function pages(page: typeof publicHtml): Record<string, Read> {
   return {
@@ -189,14 +193,11 @@ function pages(page: typeof publicHtml): Record<string, Read> {
 
     async post({ id }, signal): Promise<Result> {
       if (!POST.test(String(id))) return { rows: [], status: "unavailable" };
-      const owner = viewer(document)?.id ?? null;
       const root = await page(`/svc/shreddit/partial-feed-post/${id}?pvc=CommentsPage`, signal);
       const node = root.querySelector(`shreddit-post[id="${id}"]`);
       const row = node && post(node, true);
       if (!row && root.querySelector("shreddit-post")) return { rows: [], status: "unavailable" };
-      // The same person before and after, or it is not known whose vote this shows.
-      const seen = owner && owner === viewer(document)?.id ? standing(root, String(id), owner) : null;
-      return { rows: row ? [row] : [], ...(seen ? { extra: { standing: seen } } : {}) };
+      return { rows: row ? [row] : [] };
     },
 
     async thread({ at }, signal, early): Promise<Result> {
@@ -220,6 +221,18 @@ export const reading: Area = {
 
   reads: {
     ...pages(html),
+
+    /**
+     * How a post stands for the person whom its own page, asked for anew, names as signed in. It says nothing unless that
+     * page has exactly this post under its own address, with both arrows and its mark saying the same.
+     */
+    async standing({ id, path }, signal): Promise<Result> {
+      if (!leads(String(path), String(id))) return { rows: [], status: "unavailable" };
+      const root = await wholeHtml(String(path), signal);
+      const node = card(root, String(id), String(path));
+      const now = node && voted(node, false), owner = shell(root)?.id;
+      return owner && typeof now === "number" ? { rows: [], extra: { standing: { id, path, owner, vote: now } } } : { rows: [], status: "unavailable" };
+    },
 
     /** The replies behind a "more" row. The website takes them with a form it gave with that row. */
     async more({ at, form, post }, signal): Promise<Result> {

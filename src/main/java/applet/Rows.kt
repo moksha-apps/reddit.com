@@ -102,7 +102,7 @@ fun FoundCard(app: App, live: Live, row: Found) {
         }
         Flags(post, held, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         // A search row says too little about the post to vote from it.
-        PostBar(app, live, post, reply = open, away = true) { live.marks.item(row.id, "vote", "Vote on Reddit") }
+        PostBar(app, live, post, reply = open, here = false) { live.marks.item(row.id, "vote", "Vote on Reddit") }
     }
 }
 

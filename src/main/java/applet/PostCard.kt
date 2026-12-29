@@ -85,7 +85,7 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
                     Label(post.title, Modifier.padding(vertical = 3.dp), 15, ink, FontWeight.Bold, 2, height = 20f)
                     Label(listOfNotNull(if (post.hidden) null else counted(held.score, "vote"), post.comments?.let { counted(it, "comment") }, if (held.nsfw == true) "18+" else null, if (held.spoiler == true) "Spoiler" else null).joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
                 }
-                VoteTap(1, held, post.archived) { app.vote(live, post.id, 1, post.archived) }
+                VoteTap(1, held, post.archived, live.marks.here(post.id)) { app.vote(live, post.id, 1, post.archived, tapped = true) }
                 Tap(Icons.Dots, "More options", tint = colors.quiet, size = 20.dp, action = menu)
             }
             return@Column
@@ -193,7 +193,7 @@ fun tall(least: Dp): Dp = with(LocalDensity.current) { maxOf(least, 21.sp.toDp()
 
 /** The arrows with the score between them. The box takes the colour of the vote that was cast. */
 @Composable
-fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier = Modifier, height: Dp = 42.dp, shut: Boolean = false, away: Boolean = false) {
+fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier = Modifier, height: Dp = 42.dp, shut: Boolean = false, here: Boolean = false) {
     // The arrow answers the tap at once. The box takes the colour when Reddit has it.
     val cast = if (held.step == null) held.vote ?: 0 else 0
     val ground by animateColorAsState(colors.ground(cast), Motion.quick(), label = "ground")
@@ -202,21 +202,21 @@ fun Votes(held: Held, hidden: Boolean, vote: (Int) -> Unit, modifier: Modifier =
     val shape = colors.button
     Box(modifier.heightIn(min = 48.dp), Alignment.Center) {
         Row(Modifier.height(tall(height)).clip(shape).background(ground).border(1.dp, edge, shape), verticalAlignment = Alignment.CenterVertically) {
-            VoteTap(1, held, shut, away) { vote(1) }
+            VoteTap(1, held, shut, here) { vote(1) }
             // While a vote is under way, how far it is takes the place of the score, which nobody has confirmed yet.
             val step = held.step
             Box(Modifier.clearAndSetSemantics { contentDescription = if (step != null) step.state else if (hidden) "Score hidden" else counted(held.score, "point") }) {
                 if (step != null) Label(step.word, size = 12, color = colors.quiet, weight = FontWeight.Bold, lines = 1)
                 else if (hidden) Label("Vote", size = 14, color = ink, weight = FontWeight.Bold) else Count(held.score, ink, held.touched)
             }
-            VoteTap(-1, held, shut, away) { vote(-1) }
+            VoteTap(-1, held, shut) { vote(-1) }
         }
     }
 }
 
 /** Votes, unless the post is archived: Reddit takes no more votes on it or on its comments. */
-fun App.vote(live: Live, id: String, way: Int, archived: Boolean) {
-    if (archived) tell("This post is archived. Votes are closed.") else live.marks.vote(id, way)
+fun App.vote(live: Live, id: String, way: Int, archived: Boolean, tapped: Boolean = false) {
+    if (archived) tell("This post is archived. Votes are closed.") else live.marks.vote(id, way, tapped)
 }
 
 fun App.save(live: Live, id: String) = live.marks.save(id)
@@ -224,14 +224,14 @@ fun App.save(live: Live, id: String) = live.marks.save(id)
 /** Said about everything that only Reddit's own page can do. */
 const val THERE = "Opens on Reddit"
 
-/** One arrow. It fills and gives a small bounce when the vote is cast. With [away] it leads to Reddit, as every arrow does that can't be pressed from here. */
+/** One arrow. It fills and gives a small bounce when the vote is cast. It leads to Reddit, unless it can be pressed from [here]. */
 @Composable
-private fun VoteTap(way: Int, held: Held, shut: Boolean, away: Boolean = false, act: () -> Unit) {
+private fun VoteTap(way: Int, held: Held, shut: Boolean, here: Boolean = false, act: () -> Unit) {
     val touch = LocalHapticFeedback.current
     val on = held.vote == way
     val glyph = if (way > 0) { if (on) Icons.VoteUpFill else Icons.VoteUp } else if (on) Icons.VoteDownFill else Icons.VoteDown
     Box(Modifier.size(44.dp, 48.dp).clickable(role = Role.Button, onClickLabel = if (on && !shut && held.step == null) "Take back on Reddit" else null) { if (!shut) touch.performHapticFeedback(HapticFeedbackType.TextHandleMove); act() }
-        .semantics { contentDescription = (if (way > 0) "Upvote" else "Downvote") + if (!away && held.id.startsWith("t3_") && Actions.reaches("votePost", way)) "" else " on Reddit"; stateDescription = held.step?.state ?: if (shut) "Closed" else if (held.vote == null) "Unknown" else if (on) "On" else "Off" }, Alignment.Center) {
+        .semantics { contentDescription = (if (way > 0) "Upvote" else "Downvote") + if (here) "" else " on Reddit"; stateDescription = held.step?.state ?: if (shut) "Closed" else if (held.vote == null) "Unknown" else if (on) "On" else "Off" }, Alignment.Center) {
         Icon(glyph, if (on) colors.vote(way) else colors.quiet, Modifier.pops(on).alpha(if (shut && !on) .4f else 1f), 21.dp)
     }
 }
@@ -249,10 +249,10 @@ fun CheckVote(live: Live, id: String, modifier: Modifier = Modifier, ink: Color 
 /** What a reader does with a post most: vote, read the comments, save and share. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, reply: (() -> Unit)? = null, away: Boolean = false, vote: (Int) -> Unit = { app.vote(live, post.id, it, post.archived) }) = Column {
+fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, reply: (() -> Unit)? = null, here: Boolean = live.marks.here(post.id), vote: (Int) -> Unit = { app.vote(live, post.id, it, post.archived, tapped = true) }) = Column {
     val held = live.marks.of(post.id)
     val edge = modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
-    val votes: @Composable () -> Unit = { Votes(held, post.hidden, vote, shut = post.archived, away = away) }
+    val votes: @Composable () -> Unit = { Votes(held, post.hidden, vote, shut = post.archived, here = here) }
     val say: @Composable () -> Unit = {
         val source = remember { MutableInteractionSource() }
         Box(Modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Open comments") { reply?.invoke() ?: app.open(ThreadScreen(post.id, post.sub, start = post)) }

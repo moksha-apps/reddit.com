@@ -51,11 +51,14 @@ class Ended(val outcome: Outcome, val message: String = "", val now: Int? = null
 /** A change to one kind of thing, from the state the reader saw to the one they chose. */
 data class Change(val kind: String, val from: Int, val to: Int)
 
+/** Leave for one press: this person, on this post. */
+private class Permit(val owner: String, val id: String)
+
 /**
  * Everything that makes Reddit do something, and the one place that sends it to Reddit's page.
  *
- * Only a change in [ENABLED] is ever sent. Its control on Reddit was seen to carry the thing's own ID and the action.
- * Every other change is made by the reader on Reddit's own page. The page first prepares the control and reads how it
+ * Only the one press that [PERMIT] allows is ever sent, and at the moment there is none. Every other change is made by the
+ * reader on Reddit's own page. The page first prepares the control and reads how it
  * stands now, so nothing is pressed from a remembered state. A press whose answer was lost is never repeated.
  */
 class Actions(private val session: Session, private val account: Account, private val journal: Journal, private val scope: CoroutineScope,
@@ -89,11 +92,10 @@ class Actions(private val session: Session, private val account: Account, privat
     /**
      * Prepares the control for [change] of the thing [id] and presses it once. Nothing is sent for a change that is off.
      * Only the preparing and the press need Reddit's page for themselves, so the next one goes out while this one still
-     * waits for its answer. [at] hears how far it is. [answered] is the one unconfirmed attempt that the reader was
-     * asked about and chose to go on from. [pass] is from the tap itself. Once it ends, nothing is sent for that tap any more.
+     * waits for its answer. [path] is the thing's own address, and [at] hears how far it is. [pass] is from the tap itself. Once it ends, nothing is sent for that tap any more.
      */
-    suspend fun press(pass: Pass, change: Change, id: String, answered: String? = null, at: (Step) -> Unit = {}): Ended {
-        if (change !in ENABLED || !holds(pass)) return Ended(Outcome.FAILED)
+    suspend fun press(pass: Pass, change: Change, id: String, path: String, at: (Step) -> Unit = {}): Ended {
+        if (!opens(change, id) || !holds(pass)) return Ended(Outcome.FAILED)
         unsent++
         var waits = true
         fun left() { if (waits) { waits = false; unsent-- } }
@@ -102,7 +104,7 @@ class Actions(private val session: Session, private val account: Account, privat
             at(Step.WAITING)
             val unsent = lane.withLock {
                 at(Step.SENDING)
-                send(pass, change, id, answered, ::left) { flight = it }
+                send(pass, change, id, path, ::left) { flight = it }
             }
             val gone = flight ?: return unsent
             at(Step.SENT)
@@ -121,12 +123,12 @@ class Actions(private val session: Session, private val account: Account, privat
     private class Flight(val identity: Submission, val watch: Watch, var settled: Boolean = false)
 
     /** Looks for the control and presses it. What went out is handed to [gone]. Otherwise it returns why nothing did. */
-    private suspend fun send(pass: Pass, change: Change, id: String, answered: String?, leaves: () -> Unit, gone: (Flight) -> Unit): Ended {
+    private suspend fun send(pass: Pass, change: Change, id: String, path: String, leaves: () -> Unit, gone: (Flight) -> Unit): Ended {
         val target = target(change.kind, id)
         repeat(2) {
             if (frozen) return Ended(Outcome.FAILED, SWITCHING)
             if (!holds(pass)) return Ended(Outcome.FAILED)
-            val watch = try { Watch(change, id).also { it.start() } } catch (_: ClientFailure) { return@repeat }
+            val watch = try { Watch(change, id, path).also { it.start() } } catch (_: ClientFailure) { return@repeat }
             var kept = false
             try {
                 val ready = withTimeoutOrNull(25_000) { watch.ready.await() }
@@ -135,7 +137,11 @@ class Actions(private val session: Session, private val account: Account, privat
                     "already" -> return Ended(Outcome.SAME)
                     "changed" -> return Ended(Outcome.CHANGED, now = ready.getInt("now"))
                     "ready" -> {
-                        recall(pass.owner, target, answered)?.let { return Ended(Outcome.HELD, it) }
+                        recall(pass.owner, target)?.let { return Ended(Outcome.HELD, it) }
+                        // The leave ends here, whatever becomes of the press.
+                        if (!opens(change, id)) return Ended(Outcome.FAILED)
+                        spent = true
+                        if (!journal.spend("permit ${pass.owner} $id")) return Ended(Outcome.FAILED)
                         val sent = submit(pass, target, JSONObject().put("key", watch.key), leaves) ?: return Ended(Outcome.FAILED, if (frozen) SWITCHING else "")
                         if (sent.outcome == Outcome.FAILED) { finish(pass.owner, sent.identity); return Ended(Outcome.FAILED) }
                         kept = true
@@ -158,8 +164,8 @@ class Actions(private val session: Session, private val account: Account, privat
      * Watches one control, from preparing it to its answer. What it says is caught as it arrives, so that no step is
      * missed. A page that goes away ends both, because its next one knows nothing of this press.
      */
-    private inner class Watch(change: Change, id: String) {
-        val key = JSONObject().put("kind", change.kind).put("id", id).put("from", change.from).put("value", change.to).put("nonce", count.incrementAndGet()).toString()
+    private inner class Watch(change: Change, id: String, path: String) {
+        val key = JSONObject().put("kind", change.kind).put("id", id).put("path", path).put("from", change.from).put("value", change.to).put("nonce", count.incrementAndGet()).toString()
         val ready = CompletableDeferred<JSONObject>()
         val answer = CompletableDeferred<JSONObject>()
         private var open: Subscription<String>? = null
@@ -242,6 +248,11 @@ class Actions(private val session: Session, private val account: Account, privat
         return true
     }
 
+    /** The leave was used, or is being used. */
+    private var spent by mutableStateOf(false)
+    /** Whether this very change may be pressed for the person who is signed in. Otherwise it leads to Reddit at once. */
+    fun opens(change: Change, id: String) = change == UPVOTE && !spent && PERMIT?.let { it.id == id && it.owner == account.self?.id } == true
+
     private class Sent(val identity: Submission, val outcome: Outcome)
 
     /**
@@ -319,13 +330,12 @@ class Actions(private val session: Session, private val account: Account, privat
 
     /**
      * Settles what earlier attempts left for [target] right before the next one is sent, because the host refuses it
-     * until then. An unconfirmed attempt is let go only when it is the very one the reader [answered] for. Null when the
-     * way is free, or else why nothing may be sent. Then nothing stored has changed.
+     * until then. An unconfirmed attempt stays until the reader checked it. Null when the way is free, or else why nothing may be sent. Then nothing stored has changed.
      */
-    private suspend fun recall(owner: String, target: String, answered: String?): String? {
+    private suspend fun recall(owner: String, target: String): String? {
         val left = journal.left(owner)?.filter { it.identity.context == MAIN && it.identity.target == target && it.identity.submissionId !in flying }
             ?: return "Couldn’t read your earlier votes on this phone, so nothing was sent."
-        for (one in left) if (!one.known && one.identity.attemptId != answered && status(one.identity) !in SETTLED) {
+        for (one in left) if (!one.known && status(one.identity) !in SETTLED) {
             unsure[target] = one.identity
             return "Reddit didn’t confirm an earlier vote here, so nothing was sent. Use “Check vote” first."
         }
@@ -387,10 +397,12 @@ class Actions(private val session: Session, private val account: Account, privat
 
     companion object {
         /**
-         * What may be pressed on Reddit's page: nothing for now, so every vote is given on Reddit itself. The upvote of a
-         * post without a vote, `Change("votePost", 0, 1)`, is the only one whose control was ever seen there.
+         * The one press on Reddit's page that is allowed: none for now, so every vote is given on Reddit itself. A trial
+         * that somebody watches can name one person and one post here. It is good for one upvote, once.
          */
-        private val ENABLED = emptySet<Change>()
+        private val PERMIT: Permit? = null
+        /** The upvote of a post without a vote, the only change whose control was ever seen there. */
+        val UPVOTE = Change("votePost", 0, 1)
         private const val TURN = "turn"
         /** Reddit's page judges a press after eight seconds. */
         private const val ANSWER = 9_000L
@@ -399,9 +411,6 @@ class Actions(private val session: Session, private val account: Account, privat
         private val KEPT = setOf("votepost", "comment", "post", "message", "makefolder")
         /** The host knows how it ended, or never took it. Everything else may have reached Reddit. */
         private val SETTLED = setOf(null, "confirmed", "cancelled", "rejected")
-        fun on(change: Change) = change in ENABLED
-        /** Whether a tap in this direction can ever be sent from here. Otherwise it leads to Reddit at once. */
-        fun reaches(kind: String, way: Int) = ENABLED.any { it.kind == kind && it.to == way }
         /** What a write is for: its kind, and the thing or place on Reddit. */
         fun target(kind: String, id: String) = "$kind $id".trim().lowercase()
     }
