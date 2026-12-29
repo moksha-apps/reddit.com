@@ -134,7 +134,8 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
         stuck -> "The browser couldn’t read Reddit. Check the website or choose a browser in Moksha Settings."
         slow -> "The browser is taking longer than usual. Restart or choose a browser in Moksha Settings."
         waiting -> "Connecting to Reddit…"
-        attempt != null -> (if (attempt.made) "Sign in to add this account" else "Sign in again to use this account") + ", or cancel to go back to ${app.profiles.label(attempt.from)}."
+        attempt?.made == true -> "This opens a separate session. Your other accounts stay signed in. Cancel goes back to ${app.profiles.label(attempt.from)}."
+        attempt != null -> "Sign in again to use this account, or cancel to go back to ${app.profiles.label(attempt.from)}."
         app.profiles.lapsed -> "Reddit signed this account out. Sign in again to see your feeds, drafts and inbox."
         else -> "Read Popular and explore communities, or sign in for your own feed."
     }
