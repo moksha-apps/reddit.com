@@ -136,9 +136,9 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
                 Label(joined(if (home) who(post) else post.subName), size = if (detail) 15 else 14, color = colors.text, weight = FontWeight.Bold, lines = if (large) 3 else 1)
                 val more = listOfNotNull(if (post.promoted) "Promoted" else ago(post.at), if (post.suggested.isNotEmpty() && !detail) "Suggested for you" else null)
                 // Only the name itself leads to the writer. The time beside it belongs to the row. Large text puts the two on their own lines.
-                if (detail && !home) FlowRow {
+                if (detail && !home) FlowRow(horizontalArrangement = Arrangement.spacedBy(if (large) 8.dp else 0.dp)) {
                     Label(joined(who(post)), if (post.gone) Modifier else Modifier.pointerInput(post.author) { detectTapGestures { author() } }, 13, colors.quiet, lines = if (large) 3 else 1)
-                    Label(" · " + more.joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
+                    Label((if (large) "" else " · ") + more.joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
                 } else Label(more.joinToString(" · "), size = 13, color = colors.quiet, lines = if (large) 3 else 1)
             }
         }
@@ -219,7 +219,7 @@ fun App.vote(live: Live, id: String, way: Int, archived: Boolean) {
     if (archived) tell("This post is archived. Votes are closed.") else live.marks.vote(id, way)
 }
 
-fun App.save(live: Live, id: String) = live.marks.item(id, "save this", if (live.marks.of(id).saved) "Remove from saved" else "Save on Reddit")
+fun App.save(live: Live, id: String) = live.marks.save(id)
 
 /** Said about everything that only Reddit's own page can do. */
 const val THERE = "Opens on Reddit"
@@ -252,10 +252,10 @@ fun CheckVote(live: Live, id: String, modifier: Modifier = Modifier, ink: Color 
 fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, reply: (() -> Unit)? = null, away: Boolean = false, vote: (Int) -> Unit = { app.vote(live, post.id, it, post.archived) }) = Column {
     val held = live.marks.of(post.id)
     val edge = modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
-    val say: @Composable RowScope.() -> Unit = {
-        Votes(held, post.hidden, vote, shut = post.archived, away = away)
+    val votes: @Composable () -> Unit = { Votes(held, post.hidden, vote, shut = post.archived, away = away) }
+    val say: @Composable () -> Unit = {
         val source = remember { MutableInteractionSource() }
-        Box(Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Open comments") { reply?.invoke() ?: app.open(ThreadScreen(post.id, post.sub, start = post)) }
+        Box(Modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Open comments") { reply?.invoke() ?: app.open(ThreadScreen(post.id, post.sub, start = post)) }
             .semantics(true) { contentDescription = counted(post.comments, "comment") }, Alignment.Center) {
             Row(Modifier.height(tall(42.dp)).clip(colors.button).indication(source, LocalIndication.current).background(colors.well).border(1.dp, colors.edge, colors.button).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Comment, colors.text, size = 19.dp)
@@ -268,11 +268,12 @@ fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, rep
         else Tap(if (held.saved) Icons.BookmarkFill else Icons.Bookmark, if (held.saved) "Remove from saved on Reddit" else "Save on Reddit", Modifier.pops(held.saved), if (held.saved) colors.accent else colors.quiet, 22.dp) { app.save(live, post.id) }
         Tap(Icons.Share, "Share", tint = colors.quiet, size = 22.dp) { app.show { ShareSheet(app, live, post) } }
     }
-    // Large numbers take the room of the buttons beside them, which then go below.
-    if (largeText) FlowRow(edge, Arrangement.SpaceBetween) {
-        Row(verticalAlignment = Alignment.CenterVertically, content = say)
+    // Large numbers need more room, so what no longer fits beside them goes below.
+    if (largeText) FlowRow(edge, Arrangement.spacedBy(8.dp)) {
+        votes()
+        say()
         Row(verticalAlignment = Alignment.CenterVertically, content = keep)
-    } else Row(edge, verticalAlignment = Alignment.CenterVertically) { say(); Spacer(Modifier.weight(1f)); keep() }
+    } else Row(edge, verticalAlignment = Alignment.CenterVertically) { votes(); Spacer(Modifier.width(8.dp)); say(); Spacer(Modifier.weight(1f)); keep() }
     CheckVote(live, post.id)
 }
 
@@ -332,7 +333,7 @@ private fun Gallery(app: App, post: Post, media: Stills, wide: Int) {
 private fun One(app: App, post: Post, media: Stills, index: Int, ratio: Float, wide: Int, fit: Boolean = false) {
     val still = media.items[index]
     Picture(still.url, wide, Modifier.fillMaxWidth().aspectRatio(ratio).clip(Corner).lifts(app, "${post.id}/$index", "Open picture") { app.open(ViewerScreen(media.items, index, post, from = it)) }, Corner,
-        still.text.ifEmpty { "Picture ${index + 1} of ${media.items.size}: ${post.title}" }, before = still.small, fit = fit)
+        still.text.ifEmpty { "Picture ${index + 1} of ${media.items.size}: ${post.title}" }, before = still.small, also = still.also, fit = fit)
 }
 
 @Composable
@@ -387,7 +388,7 @@ fun PostTile(app: App, live: Live, post: Post, modifier: Modifier) {
         when {
             still.isEmpty() -> Icon(if (source.media is Preview) Icons.Link else Icons.Photo, colors.quiet)
             covered -> Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture")
-            else -> Picture(still, 480, Modifier.fillMaxSize(), label = "Preview")
+            else -> Picture(still, 480, Modifier.fillMaxSize(), label = "Preview", also = source.spare)
         }
         (source.media as? Video)?.takeIf { it.seconds > 0 }?.let { Note(clock(it.seconds), Modifier.align(Alignment.BottomEnd).padding(5.dp)) }
     }
@@ -407,6 +408,13 @@ private val Post.still get() = when (val media = media) {
     null -> ""
 }
 
+/** Other addresses of that picture, for when it does not load. */
+private val Post.spare get() = when (val media = media) {
+    is Stills -> media.items.firstOrNull()
+    is Preview -> media.items.firstOrNull()
+    else -> null
+}?.let { listOf(it.url) + it.also }.orEmpty()
+
 @Composable
 private fun Thumb(app: App, live: Live, shown: Post, modifier: Modifier) {
     val post = remember(shown) { shown.filled }
@@ -422,7 +430,7 @@ private fun Thumb(app: App, live: Live, shown: Post, modifier: Modifier) {
         when (media) { is Video -> app.open(ViewerScreen(video = media, post = post, from = from)); is Stills -> app.open(ViewerScreen(media.items, 0, post, from = from)); else -> app.article(post) }
     }, Alignment.Center) {
         if (app.appearance.asks) Icon(Icons.Photo, colors.quiet)
-        else Picture(still, 320, Modifier.fillMaxSize(), label = "Preview")
+        else Picture(still, 320, Modifier.fillMaxSize(), label = "Preview", also = post.spare)
         if (media is Video) Icon(Icons.Play, Color.White, Modifier.background(Color.Black.copy(alpha = .6f), Corner).padding(6.dp), 16.dp)
         if (media is Stills && media.items.size > 1) Note(media.items.size.toString(), Modifier.align(Alignment.BottomEnd).padding(4.dp))
     }
@@ -477,7 +485,7 @@ fun CrossBox(app: App, live: Live, post: Post, cross: Cross, modifier: Modifier 
         source.still.takeIf { it.isNotEmpty() && !film }?.let {
             val place = Modifier.padding(start = 12.dp).size(72.dp)
             if (covered) Box(place.background(colors.field, Corner), Alignment.Center) { Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture") }
-            else Picture(it, 320, place, Corner)
+            else Picture(it, 320, place, Corner, also = source.spare)
         }
     }
         if (film) MediaBox(app, source, held, Modifier.padding(top = 10.dp))

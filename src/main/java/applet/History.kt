@@ -33,9 +33,18 @@ fun LocalData.opened(post: Post, held: Held) {
 /** Forgets what was opened, once the reader agrees. */
 fun App.clearHistory(live: Live) = ask("Clear your history?", "Removes posts you’ve opened from this list.", "Clear", danger = true) { live.data.write("opened", null) }
 
-/** The posts opened on this phone, newest first. */
-fun LazyListScope.phoneHistory(app: App, live: Live) {
-    val entries = live.data.history
+/** How the posts opened on this phone are ordered. */
+enum class Past(val label: String, val detail: String) {
+    RECENT("Recent", "Opened last"), OLDEST("Oldest", "Opened first"), COMMUNITY("Community", "Together, by name")
+}
+
+/** The posts opened on this phone, newest first unless [order] says otherwise. */
+fun LazyListScope.phoneHistory(app: App, live: Live, order: Past = Past.RECENT) {
+    val entries = when (order) {
+        Past.RECENT -> live.data.history
+        Past.OLDEST -> live.data.history.asReversed()
+        Past.COMMUNITY -> live.data.history.sortedBy { it.community.lowercase() }
+    }
     if (entries.isEmpty()) item("none") {
         if (live.data.read("historyOff") == "true") Blank("History is off", "Turn it on under Feeds on this phone in Settings.", art = Art.STILL, action = "Open settings") { app.open(SettingsScreen()) }
         else if (live.data.openedPosts == null) Blank("Couldn’t read this list", "What’s stored is kept as it is. Posts you open now aren’t added.", art = Art.STRATA)

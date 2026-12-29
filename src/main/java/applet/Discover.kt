@@ -101,6 +101,9 @@ enum class Find(val label: String) { POSTS("Posts"), COMMUNITIES("Communities"),
 
 enum class Rank(val label: String) { RELEVANCE("Relevance"), HOT("Hot"), TOP("Top"), NEW("New"), COMMENTS("Most comments") }
 
+/** What finds every post with the flair [name]. */
+fun flaired(name: String) = "flair:\"${name.replace("\"", "")}\""
+
 /** Search in all of Reddit, or only [inside] one community, which may bring the [flairs] of its posts. */
 class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS, private val flairs: List<String> = emptyList()) : Screen {
     private var inside by mutableStateOf(inside)
@@ -182,7 +185,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
             else {
                 val (listing, state) = held(live)
                 val wider = ranked && span != Span.ALL
-                Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = Bare("Nothing for “$asked”" + if (wider) " " + span.label.lowercase() else "", if (wider) "Check the spelling or look further back." else "Check the spelling, or use fewer words.", Art.STRATA,
+                Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), empty = Bare("Nothing for “$asked”" + if (wider) " " + span.past.lowercase() else "", if (wider) "Check the spelling or look further back." else "Check the spelling, or use fewer words.", Art.STRATA,
                     if (wider) "Search all time" else if (inside.isNotEmpty()) "Search all of Reddit" else "") { if (wider) span = Span.ALL else inside = "" },
                     bones = ranked && find != Find.MEDIA, group = if (find == Find.MEDIA) ::pairs else null, header = {
                     val page = listing.guestPage
@@ -192,7 +195,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
                         Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().background(colors.card).ruled().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
                             if (inside.isNotEmpty()) Within()
                             if (ranked) Chip(rank.label, glyph = Icons.Sort, more = true) { app.show { SheetTitle("Sort by"); for (one in Rank.entries) if (find != Find.COMMENTS || one != Rank.HOT && one != Rank.COMMENTS) SheetChoice(one.label, one == rank) { rank = one; app.hide() } } }
-                            if (ranked) Chip(span.label, on = span != Span.ALL, more = true) { app.show { SheetTitle("Posted in"); for (one in Span.entries.reversed()) SheetChoice(one.label, one == span) { span = one; app.hide() } } }
+                            if (ranked) Chip(span.past, on = span != Span.ALL, more = true) { app.show { SheetTitle("Posted in"); for (one in Span.entries.reversed()) SheetChoice(one.past, one == span) { span = one; app.hide() } } }
                         }
                     }
                 })
@@ -245,7 +248,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
         if (inside.isNotEmpty() && words.isEmpty() && flairs.isNotEmpty()) {
             item("flair") { Eyebrow("Flair") }
             item("flairs") {
-                FlowRow(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) { for (one in flairs) Chip(one) { go("flair:\"${one.replace("\"", "")}\"") } }
+                FlowRow(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) { for (one in flairs) Chip(one) { go(flaired(one)) } }
             }
         }
     }

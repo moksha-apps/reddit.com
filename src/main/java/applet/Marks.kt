@@ -225,6 +225,16 @@ class Marks(private val app: App, private val live: Live) {
 
     /** Opens the post or comment [id] on Reddit, where the reader makes a change themselves. [word] says which, for a guest. */
     fun item(id: String, word: String, title: String) = there(word, of(id).path.ifEmpty { "/comments/${id.removePrefix("t3_")}/" }, title) { reread(id) }
+    /** Only Reddit's own answer afterwards can say that something was saved, and only when it was not saved before. */
+    fun save(id: String) {
+        val one = of(id)
+        val before = one.saved.takeIf { one.vote != null }
+        there("save this", one.path.ifEmpty { "/comments/${id.removePrefix("t3_")}/" }, if (one.saved) "Remove from saved" else "Save on Reddit") {
+            if (!reread(id) || before == null || one.saved == before) return@there
+            if (!one.saved) app.tell("Removed from saved")
+            else app.tell("Saved", "See saved", Icons.BookmarkFill) { live.account.self?.let { app.open(ProfileScreen(it.name, Part.SAVED)) } }
+        }
+    }
     fun place(name: String, word: String, title: String) = there(word, "/r/$name/", title) {
         community(name).forget()
         take(live.reader.read("community", "name" to name).rows)
@@ -241,14 +251,18 @@ class Marks(private val app: App, private val live: Live) {
     /** The reader is back from Reddit. What they went there for is read again, because only Reddit knows what they did. */
     fun returned() { review?.let { after -> review = null; live.scope.launch { after() } } }
 
-    private suspend fun reread(id: String) {
+    /** Whether Reddit answered about the post [id]. */
+    private suspend fun reread(id: String): Boolean {
         val one = of(id)
         if (POST.matches(id)) {
             one.vote = null
-            take(live.reader.read("post", "id" to id).rows.filter { it.id == id }, sure = true)
+            val rows = live.reader.read("post", "id" to id).rows.filter { it.id == id }
+            take(rows, sure = true)
+            return rows.isNotEmpty()
         }
         // Comments are only read with their thread.
-        else (app.visits.top as? ThreadScreen)?.reload(live)
+        (app.visits.top as? ThreadScreen)?.reload(live)
+        return false
     }
 
     private companion object { val POST = Regex("t3_[a-z0-9]+") }

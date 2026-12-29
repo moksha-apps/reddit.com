@@ -159,7 +159,7 @@ fun SortChip(app: App, sort: Sort, span: Span, orders: List<Sort> = Sort.entries
                 if (one != Sort.TOP) { app.hide(); pick(one, span) }
                 else app.show {
                     SheetTitle("Top posts from")
-                    for (time in Span.entries) SheetChoice(time.label, sort == Sort.TOP && time == span) { app.hide(); pick(Sort.TOP, time) }
+                    for (time in Span.entries) SheetChoice(time.label, time == span) { app.hide(); pick(Sort.TOP, time) }
                 }
             }
         }

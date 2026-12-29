@@ -37,6 +37,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     private var failed by mutableStateOf(false)
     private var sort by mutableStateOf(Sort.NEW)
     private var span by mutableStateOf(Span.entries.last())
+    private var past by mutableStateOf(Past.RECENT)
     private var kept by mutableStateOf(Kept.ALL)
     /** History comes from this phone until the reader asks for Reddit's. */
     private var onReddit by mutableStateOf(false)
@@ -110,7 +111,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                         item("facts") { Wide { PersonFacts(app, live, name, person, trophies, moderates, active(live)) } }
                     }
                 }
-                shown == Part.HISTORY && !onReddit -> Plain(state) { top(); phoneHistory(app, live) }
+                shown == Part.HISTORY && !onReddit -> Plain(state) { top(); phoneHistory(app, live, past) }
                 else -> Rows(app, live, list(live, shown), state, topInset(), refresh = { live.scope.launch { read(live) } }, empty = empty(app, shown, own), header = top,
                     viewKey = "profile".takeIf { shown == Part.POSTS || shown == Part.ALL },
                     view = when (shown) { Part.SAVED, Part.UPVOTED, Part.DOWNVOTED -> Density.CLASSIC; Part.HISTORY -> Density.COMPACT; else -> null },
@@ -130,6 +131,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     private fun Plain(state: LazyListState, content: LazyListScope.() -> Unit) = LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = topInset(), bottom = BarHeight + 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         horizontalAlignment = Alignment.CenterHorizontally, content = content)
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun Tools(app: App, live: Live, shown: Part) {
         val content: @Composable RowScope.() -> Unit = when (shown) {
@@ -147,13 +149,20 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                     }
                 }
                 if (!onReddit && live.data.history.isNotEmpty()) {
+                    Chip(past.label, glyph = Icons.Sort, more = true) {
+                        app.show {
+                            SheetTitle("Sort by")
+                            for (one in Past.entries) SheetChoice(one.label, one == past, detail = one.detail) { app.hide(); past = one }
+                        }
+                    }
                     Spacer(Modifier.weight(1f))
                     TextButton("Clear", size = 14) { app.clearHistory(live) }
                 }
             })
             else -> return
         }
-        Row(Modifier.fillMaxWidth().ruled().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically, content)
+        // Large text needs a second line.
+        FlowRow(Modifier.fillMaxWidth().ruled().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) { content() }
     }
 
     @Composable
@@ -179,8 +188,13 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
             when {
                 own -> Row(Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 48.dp).background(colors.page, colors.box).border(1.dp, colors.edge, colors.box).clickable(role = Role.Button) { app.open(AchievementsScreen(name, trophies)) }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Crown, colors.accent, Modifier.padding(end = 10.dp), 18.dp)
-                    Label("Achievements", Modifier.weight(1f), 15, weight = FontWeight.Bold)
-                    if (trophies.isNotEmpty()) Label("${trophies.size} unlocked", size = 13, color = colors.quiet)
+                    val large = largeText
+                    val won = if (trophies.isEmpty()) "" else "${trophies.size} unlocked"
+                    Column(Modifier.weight(1f)) {
+                        Label("Achievements", size = 15, weight = FontWeight.Bold)
+                        if (large && won.isNotEmpty()) Label(won, size = 13, color = colors.quiet)
+                    }
+                    if (!large && won.isNotEmpty()) Label(won, size = 13, color = colors.quiet)
                     Icon(Icons.Right, colors.quiet, Modifier.padding(start = 8.dp), 17.dp)
                 }
                 tie.blocked == true -> Pill("Unblock on Reddit", Modifier.padding(top = 6.dp).fillMaxWidth(), quiet = true, height = 46.dp, wide = true) { live.marks.human(name, "unblock people", "Unblock u/$name") }

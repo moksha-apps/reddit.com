@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 /** The part of time a list of the best posts covers. */
-enum class Span(val label: String) { HOUR("Past hour"), DAY("Today"), WEEK("Past week"), MONTH("Past month"), YEAR("Past year"), ALL("All time") }
+enum class Span(val label: String, val past: String = label) { HOUR("Past hour"), DAY("Today"), WEEK("This week", "Past week"), MONTH("This month", "Past month"), YEAR("This year", "Past year"), ALL("All time") }
 
 private val BannerHeight = 112.dp
 
@@ -93,7 +93,7 @@ class CommunityScreen(val name: String) : Screen {
                 none = when (section) {
                     Section.HIGHLIGHTS -> Bare("Nothing is pinned", "Posts the moderators pin show here.", Art.STILL)
                     Section.MEDIA -> Bare("No pictures yet", "None of the posts loaded so far has a picture or video.", Art.STILL)
-                    else -> Bare("No matching posts", "Try another flair or change your hidden words in Settings.", Art.STRATA)
+                    else -> Bare("No matching posts", "No loaded post with this flair can be shown. Search all posts for it, or check your hidden words in Settings.", Art.STRATA)
                 },
                 include = if (!posts) null else ({ row -> row is Post && when (section) {
                     Section.MEDIA -> (row.media ?: row.cross?.media).let { it is Stills || it is Video }
@@ -220,7 +220,11 @@ class CommunityScreen(val name: String) : Screen {
     @Composable
     private fun Tools(app: App, live: Live, flairs: List<String>) = Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).ruled().padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         SortChip(app, sort, span) { to, time -> sort = to; span = time }
-        if (flair.isNotEmpty()) Chip(flair, on = true, close = true) { flair = "" }
+        if (flair.isNotEmpty()) {
+            Chip(flair, on = true, close = true) { flair = "" }
+            // The filter knows only the posts that were loaded.
+            Chip("Search all posts", glyph = Icons.Search) { app.open(SearchScreen(flaired(flair), name, flairs = flairs)) }
+        }
         else {
             ViewChip(app, live, key)
             if (flairs.isNotEmpty()) Chip("Flair", more = true) {

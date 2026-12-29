@@ -141,7 +141,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                             offline -> "Reconnect, then try again."
                             popular -> "No public posts came through. Try a community or search Reddit."
                             reconnect -> "Reddit may have changed its pages, or has a notice for you. Its own page shows which."
-                            answer.code == 429 -> "Reddit says you’re doing that too much. Wait a few minutes before trying again."
+                            answer.code == 429 -> "Reddit says you’re doing that too much. " + waiting(answer.head.optInt("wait"))
                             answer.code == 401 && live.account.phase == Phase.GUEST -> "Reddit requires sign-in for this page."
                             answer.code == 401 -> "Your sign-in expired. Sign in again on Reddit."
                             answer.code == 403 -> "Reddit restricted access. Open the original page for details."
@@ -161,6 +161,13 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         // Reddit's first part is only a few posts, so the second is on its way before anybody scrolls.
         job?.invokeOnCompletion { cause -> if (cause == null) live.scope.launch { if (from.isEmpty() && rows.size < 8) more() } }
     }
+}
+
+/** When to try again, in the time Reddit gave as [seconds]. Without one, no time is named. */
+private fun waiting(seconds: Int) = when {
+    seconds <= 0 -> "Wait a little before trying again."
+    seconds < 60 -> "Try again in ${counted(seconds.toLong(), "second")}."
+    else -> "Try again in ${counted((seconds + 59) / 60L, "minute")}."
 }
 
 /** Pull down at the top of a list to run [refresh]. */

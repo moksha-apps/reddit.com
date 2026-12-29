@@ -19,7 +19,7 @@ const HELD_MAX = 6;
 const held = new Map<string, { owner: string; kind: string; rows: Row[] }>();
 let count = 0;
 
-const problem = (error: unknown): Result => ({ rows: [], status: navigator.onLine === false ? "offline" : "error", extra: { code: error instanceof Refused ? error.status : 0 } });
+const problem = (error: unknown): Result => ({ rows: [], status: navigator.onLine === false ? "offline" : "error", extra: error instanceof Refused ? { code: error.status, wait: error.wait } : { code: 0 } });
 
 /** A row that fits into one record. A body too long for that goes, and the row says so. */
 function fitting(row: Row): Row[] {

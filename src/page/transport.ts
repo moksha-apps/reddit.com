@@ -12,8 +12,8 @@ const READABLE = [
 ];
 
 export class Refused extends Error {
-  /** `reason` is the word Reddit gives for closing a community, such as "private" or "banned". */
-  constructor(readonly status: number, readonly reason = "") { super(`Reddit answered ${status}`); }
+  /** `reason` is the word Reddit gives for closing a community, such as "private" or "banned". `wait` is how many seconds it asks to wait, or 0. */
+  constructor(readonly status: number, readonly reason = "", readonly wait = 0) { super(`Reddit answered ${status}`); }
 }
 
 export function readable(address: string): string {
@@ -30,6 +30,10 @@ export const MORE = /^\/svc\/shreddit\/more-comments\/(?:r\/)?[a-z0-9_-]+\/(t3_[
 const strangers = new WeakSet<AbortSignal>();
 export const anonymously = (signal: AbortSignal) => { strangers.add(signal); };
 
+const DAY = 86_400;
+/** The seconds in a `Retry-After` header. A date there, or anything else that is no plain number, names no time. */
+const pause = (header: string | null) => header && /^\d{1,5}$/.test(header) && Number(header) <= DAY ? Number(header) : 0;
+
 async function request(address: string, signal: AbortSignal, accept: string, form?: Record<string, string>): Promise<string> {
   const anonymous = strangers.has(signal);
   const init: RequestInit = { signal, headers: { Accept: accept } };
@@ -45,7 +49,7 @@ async function request(address: string, signal: AbortSignal, accept: string, for
     init.body = new URLSearchParams(anonymous ? form : { ...form, csrf_token: token() }).toString();
   }
   const response = await fetch(readable(address), init);
-  if (!response.ok) throw new Refused(response.status, /"reason": *"([a-z_]+)"/.exec((await response.text()).slice(0, 500))?.[1]);
+  if (!response.ok) throw new Refused(response.status, /"reason": *"([a-z_]+)"/.exec((await response.text()).slice(0, 500))?.[1], response.status === 429 ? pause(response.headers.get("retry-after")) : 0);
   // Reddit sends a visitor it does not trust to another page with status 200.
   if (new URL(response.url).pathname.startsWith("/login")) throw new Refused(401);
   return response.text();

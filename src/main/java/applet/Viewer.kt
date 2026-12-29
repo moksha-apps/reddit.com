@@ -167,7 +167,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
                 drawContent()
                 val line = 2.dp.toPx()
                 if (on > 0f) drawRoundRect(Peach, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()), androidx.compose.ui.graphics.drawscope.Stroke(line), on)
-            }.padding(2.dp)) { Picture(still.small.ifEmpty { still.url }, 320, Modifier.fillMaxSize(), RoundedCornerShape(2.dp), "Picture ${index + 1}", Shade) }
+            }.padding(2.dp)) { Picture(still.small.ifEmpty { still.url }, 320, Modifier.fillMaxSize(), RoundedCornerShape(2.dp), "Picture ${index + 1}", Shade, also = listOf(still.url) + still.also) }
         }
         if (items.size <= 5) Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(6.dp)) { items.indices.forEach { One(it, Modifier.weight(1f)) } }
         else {
@@ -188,7 +188,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         }.semantics(true) { contentDescription = counted(post.comments, "comment") }, Alignment.Center) {
             Row(Modifier.height(tall(42.dp)).clip(colors.button).indication(source, LocalIndication.current).background(colors.well).border(1.dp, colors.edge, colors.button).padding(horizontal = 14.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 Icon(Icons.Comment, colors.text, size = 19.dp)
-                Label(if (words) counted(post.comments, "comment") else short(post.comments), Modifier.clearAndSetSemantics { }, 14, colors.text, FontWeight.Bold, 1)
+                Label(if (words && !largeText) counted(post.comments, "comment") else short(post.comments), Modifier.clearAndSetSemantics { }, 14, colors.text, FontWeight.Bold, 1)
             }
         }
     }
@@ -261,7 +261,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
         }) {
             val wide = (constraints.maxWidth * 2).coerceAtMost(2400)
             Picture(still.full.ifEmpty { still.url }, wide, Modifier.fillMaxSize().graphicsLayer { scaleX = scale.value; scaleY = scale.value; translationX = shift.x; translationY = shift.y },
-                label = still.text.ifEmpty { "Picture ${index + 1} of ${items.size}" }, back = Color.Transparent, before = still.url, fit = true)
+                label = still.text.ifEmpty { "Picture ${index + 1} of ${items.size}" }, back = Color.Transparent, before = still.url, fit = true, also = listOf(still.url) + still.also)
         }
     }
 
