@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
@@ -28,6 +30,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -68,9 +71,9 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private var asked by mutableStateOf(false)
     private var job: Job? = null
     private val branches = mutableSetOf<Job>()
-    /** Comments just outside the screen are built between frames, and those just left stay built. */
+    /** The next screen of comments is built between frames, before the first slide needs it, and those just left stay built. */
     @OptIn(ExperimentalFoundationApi::class)
-    private val state = LazyListState(cacheWindow = LazyLayoutCacheWindow(aheadFraction = .6f, behindFraction = .3f))
+    private val state = LazyListState(cacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = .3f))
     /**
      * Works out the next list away from the main thread, one change after another, and shows it in one step together with
      * what [also] does. Null changes nothing.
@@ -291,9 +294,20 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                 // It comes while the end of the post still shows, as long as there is another comment to go to.
                 val past by remember { derivedStateOf { state.firstVisibleItemIndex.let { at -> (at > 0 || state.firstVisibleItemScrollOffset > 0) && talk.tops > if (at > above() - 1) 1 else 0 } } }
                 val touch = LocalHapticFeedback.current
-                androidx.compose.animation.AnimatedVisibility(past && !search && live.data.read("jump") != "false", Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                    fadeIn(Motion.quick()) + scaleIn(Motion.quick(), .85f), fadeOut(Motion.press()) + scaleOut(Motion.press(), .85f)) {
-                    Box(Modifier.size(52.dp).clip(colors.button).background(Brush.verticalGradient(0f to colors.gold[0], .48f to colors.gold[1], 1f to colors.gold[2])).border(1.dp, colors.goldEdge, colors.button)
+                val shown = past && !search && live.data.read("jump") != "false"
+                // Out of sight it is built and drawn once the comments are there and nothing moves, so the first scroll only shows it.
+                var built by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    snapshotFlow { open && talk.tops > 1 }.first { it }
+                    repeat(2) { withFrameNanos { } }
+                    app.visits.rest()
+                    built = true
+                }
+                if (shown || built) {
+                    val here = animateFloatAsState(if (shown) 1f else 0f, if (shown) Motion.quick() else Motion.press(), label = "next")
+                    Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).graphicsLayer {
+                        if (here.value == 0f && !shown) aside() else { alpha = here.value; scaleX = .85f + .15f * here.value; scaleY = scaleX }
+                    }.leaves { !shown }.size(52.dp).clip(colors.button).background(Brush.verticalGradient(0f to colors.gold[0], .48f to colors.gold[1], 1f to colors.gold[2])).border(1.dp, colors.goldEdge, colors.button)
                         .combinedClickable(role = Role.Button, onClickLabel = "Next top comment", onLongClickLabel = "Previous top comment", onLongClick = { touch.performHapticFeedback(HapticFeedbackType.LongPress); scope.launch { next(-1) } }) { scope.launch { next(1) } }
                         .semantics { contentDescription = "Next top comment" }, Alignment.Center) { Icon(Icons.Down, colors.onChip) }
                 }
