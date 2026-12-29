@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
             try {
                 app.profiles.clean()?.let { app.tell("The account is off your list, but removing it didn’t finish. ${it.left}") }
                 if (app.profiles.choosing) return@launch
+                app.profiles.settle()
                 val opened = Session.open(this@MainActivity, Bindings.CONFIG, Bindings.MODULE, profile = app.profiles.handle)
                 session = opened
                 root.removeAllViews()

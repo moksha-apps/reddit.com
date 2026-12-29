@@ -56,8 +56,16 @@ class Profiles(private val context: Context) {
         prefs.all.filterKeys { it.startsWith("order") }.values.flatMap(::ids) +
         file.parentFile?.list().orEmpty().map { it.removePrefix("local.").removeSuffix(".xml") }
             .filter { shape.matches(it) && context.getSharedPreferences("local.$it", Context.MODE_PRIVATE).all.isNotEmpty() }).distinct()
-    /** Only one account was ever used here, so there is nothing to choose between. */
-    private val single = !damaged && traces.isEmpty() && !flag("joining") && prefs.all.keys.none { it in setOf("order", "active", "last", "attempt") }
+    /**
+     * Nothing was ever stored here: no account, no setting, nothing of the browser, and no file that can't be read. Only
+     * then does the first account open by itself. Anything else without a choice that can be trusted waits for the reader,
+     * also with one account.
+     */
+    private val fresh = prefs.all.isEmpty() && files("app_webview")?.isEmpty() == true &&
+        files("shared_prefs")?.filter { file -> listOf("profiles.", "local.", "appearance.").any(file.name::startsWith) }
+            ?.all { runCatching { "<map />" in it.readText() }.getOrDefault(false) } == true
+    /** What a folder of this applet holds, or null when it can't be read. */
+    private fun files(folder: String) = File(context.dataDir, folder).let { if (it.exists()) it.listFiles()?.toList() else emptyList() }
     /** The accounts that can be opened. Only a list that reads as one names any besides the first, and never one that is [gone] or [doubtful]. */
     val order = mutableStateListOf<String>().apply { addAll(listed.orEmpty().filterNot { it in gone || doubtful(it) }.ifEmpty { listOf("default") }) }
     /**
@@ -73,8 +81,12 @@ class Profiles(private val context: Context) {
         JSONObject(text("removal.$id")!!).let { Rest(id, it.getString("person"), it.getString("scope"), Rest.Step.valueOf(it.getString("step"))) }
     }.getOrNull()
     /** The account in use. It is empty when the stored choice can't be trusted. Then nothing opens until the reader chooses. */
-    val current = if (single) "default" else text("active")?.takeIf { listed != null && it in order }.orEmpty()
+    val current = if (fresh) "default" else text("active")?.takeIf { listed != null && it in order }.orEmpty()
     val choosing get() = current.isEmpty()
+    /** Stores the choice of a new start before anything else is stored, so a choice that is missing later is known to be lost. */
+    suspend fun settle() {
+        if (fresh && text("active") == null) withContext(Dispatchers.IO) { prefs.edit().putString("order", "default").putString("active", "default").commit() }
+    }
 
     /** A sign-in that never ended, unless it is the one in use and still under way. Earlier versions made such records of removed accounts too. */
     private fun doubtful(id: String): Boolean {
@@ -327,7 +339,7 @@ class Profiles(private val context: Context) {
                 val saved = withContext(Dispatchers.IO) {
                     // What could not be read is kept beside the new list.
                     if (damaged && runCatching { file.copyTo(File(context.noBackupFilesDir, "profiles.${System.currentTimeMillis()}.xml")) }.isFailure) return@withContext false
-                    if (listed == null) prefs.all["order"]?.let { edit.putString("order.unread.${System.currentTimeMillis()}", it.toString()) }
+                    if (listed == null && !fresh) prefs.all["order"]?.let { edit.putString("order.unread.${System.currentTimeMillis()}", it.toString()) }
                     if (destination.isEmpty()) edit.remove("active") else edit.putString("active", destination)
                     edit.putString("order", next.joinToString(",")).commit()
                 }
