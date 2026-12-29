@@ -17,7 +17,7 @@ open class SettingsPage(private val title: String, override val address: String 
     private val scroll = ScrollState(0)
 
     @Composable
-    override fun Draw(app: App, live: Live) = Page(app, title, scroll) { body(app, live) }
+    override fun Draw(app: App, live: Live) = Page(app, title, scroll) { ShutNote(app, live); body(app, live) }
 
     override suspend fun top(app: App) = scroll.animateScrollTo(0, Motion.page())
 }

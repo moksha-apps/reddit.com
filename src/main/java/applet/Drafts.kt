@@ -31,7 +31,8 @@ class DraftsScreen(private val from: String = "") : Screen {
         TopBar(app, if (choosing) "${chosen.size} selected" else "Drafts") {
             if (rows.isNotEmpty() || choosing) TextButton(if (choosing) "Done" else "Select", size = 14) { choosing = !choosing; chosen = emptySet() }
         }
-        if (rows.isEmpty()) Blank("No drafts", "Anything you start and don’t post waits here.", Modifier.weight(1f))
+        if (live.data.shut) Blank("Couldn’t read your drafts", "What this phone saved for this account can’t be read. Nothing new is being stored.", Modifier.weight(1f), action = "Details") { app.reopen() }
+        else if (rows.isEmpty()) Blank("No drafts", "Anything you start and don’t post waits here.", Modifier.weight(1f))
         else LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
             items(rows, { it.key }) { one ->
                 val on = one.key in chosen

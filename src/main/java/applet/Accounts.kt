@@ -164,6 +164,7 @@ private fun finish(app: App, rest: Rest) {
 private fun removal(app: App) {
     val live = app.live ?: return
     val owner = live.account.owner ?: return app.tell("Open this account first, then remove it.")
+    if (live.data.shut) return app.reopen()
     val drafts = live.data.drafts().size
     app.ask("Remove ${app.profiles.name(app.profiles.current)}?", "You’ll be signed out here only. Everything saved here for this account is deleted from this phone" + when (drafts) {
         0 -> "."

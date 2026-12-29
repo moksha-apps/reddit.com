@@ -121,7 +121,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
             if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", changed, { DraftsLink(app, true) }) { app.keepDraft(paper, ::kept) }
             else WriteBar(app, if (cross == null) "New post" else "Crosspost", "Open Reddit", idle && sub.isNotEmpty() && title.isNotBlank(), { if (cross == null) DraftsLink(app, idle) }) { check(app, live) }
-            Unsaved(live, paper, ::kept)
+            Unsaved(app, live, paper, ::kept)
             Row(Modifier.fillMaxWidth().background(colors.page).ruled().heightIn(min = 52.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clickable(idle, role = Role.Button, onClickLabel = "Choose where to post") { app.open(PickScreen(if (cross == null) "Post to" else "Crosspost to") { go(it) }) }.heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (sub.isEmpty()) Icon(Icons.Communities, colors.accent, Modifier.padding(end = 10.dp), 22.dp)

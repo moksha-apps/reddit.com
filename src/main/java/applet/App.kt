@@ -64,7 +64,7 @@ class Live(private val app: App, val session: Session, val scope: CoroutineScope
     val alerts = Alerts(app, this)
     val inbox = Unread(this)
     val desk = Desk(session, account, scope, actionPage)
-    val data = LocalData(app.profiles.local(), account)
+    val data = LocalData(app.profiles, account)
     val recents = Recents(this, app.profiles.handle == null)
     val drafts get() = data
     init { scope.launch { data.follow() } }

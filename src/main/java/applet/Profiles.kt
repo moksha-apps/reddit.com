@@ -42,9 +42,7 @@ class Profiles(private val context: Context) {
     private fun number(key: String) = prefs.all[key] as? Int ?: 0
     private fun ids(value: Any?) = ((value as? Set<*>)?.map { it.toString() } ?: value?.toString()?.split(",")).orEmpty().filter(shape::matches)
 
-    private val file = File(context.dataDir, "shared_prefs/profiles.xml")
-    /** Android reads a damaged file as an empty one, and the next change would replace it. */
-    private val damaged = prefs.all.isEmpty() && runCatching { file.exists() && "<map />" !in file.readText() }.getOrDefault(true)
+    private val damaged = context.unreadable("profiles")
     /** The stored list, or null when there is none or it does not read as one. */
     private val listed = text("order")?.split(",")
         ?.takeIf { list -> "default" in list && list.toSet().size == list.size && list.all { it == "default" || shape.matches(it) } }
@@ -54,8 +52,8 @@ class Profiles(private val context: Context) {
     /** Everything else that left a trace here: removed, taken off the list by an earlier version, or named by a list that can't be read. */
     private val traces = (gone + prefs.all.keys.map { it.substringAfterLast(".") }.filter(shape::matches) +
         prefs.all.filterKeys { it.startsWith("order") }.values.flatMap(::ids) +
-        file.parentFile?.list().orEmpty().map { it.removePrefix("local.").removeSuffix(".xml") }
-            .filter { shape.matches(it) && context.getSharedPreferences("local.$it", Context.MODE_PRIVATE).all.isNotEmpty() }).distinct()
+        files("shared_prefs").orEmpty().map { it.name.removePrefix("local.").removeSuffix(".xml") }
+            .filter { shape.matches(it) && (context.getSharedPreferences("local.$it", Context.MODE_PRIVATE).all.isNotEmpty() || context.unreadable("local.$it")) }).distinct()
     /**
      * Nothing was ever stored here: no account, no setting, nothing of the browser, and no file that can't be read. Only
      * then does the first account open by itself. Anything else without a choice that can be trusted waits for the reader,
@@ -63,7 +61,7 @@ class Profiles(private val context: Context) {
      */
     private val fresh = prefs.all.isEmpty() && files("app_webview")?.isEmpty() == true &&
         files("shared_prefs")?.filter { file -> listOf("profiles.", "local.", "appearance.").any(file.name::startsWith) }
-            ?.all { runCatching { "<map />" in it.readText() }.getOrDefault(false) } == true
+            ?.all(::blank) == true
     /** What a folder of this applet holds, or null when it can't be read. */
     private fun files(folder: String) = File(context.dataDir, folder).let { if (it.exists()) it.listFiles()?.toList() else emptyList() }
     /** The accounts that can be opened. Only a list that reads as one names any besides the first, and never one that is [gone] or [doubtful]. */
@@ -175,6 +173,7 @@ class Profiles(private val context: Context) {
      * signed out. Only this slot opens that, so it would be lost to them. An emptied list is nothing anybody saved.
      */
     fun holds(scope: String): String? {
+        if (shut) return "What is saved for this account can’t be read, so it can’t be removed. You can still sign out."
         val others = others(local(), scope)
         return if (others.any { !it.startsWith("guest.") }) "Another account was signed in here before, and what it saved is kept with this one. Removing this account would lock that away, so it can’t be removed. To reach it, sign out here and sign in with that account."
         else if (others.isNotEmpty()) "Something was saved here while nobody was signed in. Removing this account would lock that away, so it can’t be removed. You can still sign out."
@@ -189,10 +188,8 @@ class Profiles(private val context: Context) {
     /** The number of drafts [rest] would delete, or null when its file can't be read. */
     fun remains(rest: Rest): Int? {
         val name = "local.${rest.id}"
-        val kept = context.getSharedPreferences(name, Context.MODE_PRIVATE).all
-        val stored = File(context.dataDir, "shared_prefs/$name.xml")
-        if (kept.isEmpty() && !runCatching { !stored.exists() || "<map />" in stored.readText() }.getOrDefault(false)) return null
-        return kept.keys.count { it.startsWith("${rest.scope}.draft.") }
+        if (context.unreadable(name)) return null
+        return context.getSharedPreferences(name, Context.MODE_PRIVATE).all.keys.count { it.startsWith("${rest.scope}.draft.") }
     }
 
     /** Why [rest] can't be finished, or null. Its sign-in stays while it is the last thing that leads to what somebody else saved there. */
@@ -205,6 +202,20 @@ class Profiles(private val context: Context) {
     }
 
     fun local() = context.getSharedPreferences("local.$current", Context.MODE_PRIVATE)
+    /** What is saved for the account in use is there but can't be read. Nothing is written over it until the reader wants to start with an empty store. */
+    var shut by mutableStateOf(false)
+        private set
+    /** Looks at that before a session opens, so before anything can be stored there. */
+    suspend fun inspect() { shut = withContext(Dispatchers.IO) { context.unreadable("local.$current") } }
+    /** Keeps the bytes that can't be read and puts an empty store in their place. False when either did not work, and then it stays shut. */
+    suspend fun reopen(): Boolean = withContext(NonCancellable) {
+        shut = !withContext(Dispatchers.IO) {
+            // Android writes nothing when nothing changes, so a value goes in and out again.
+            val prefs = local()
+            context.keepAside("local.$current") && prefs.edit().putString("reopened", "").commit().also { prefs.edit().remove("reopened").apply() }
+        }
+        !shut
+    }
 
     fun move(id: String, by: Int) {
         val index = order.indexOf(id)
@@ -338,7 +349,7 @@ class Profiles(private val context: Context) {
                 if (open != null && destination == current) edit.putString("attempt", open.text)
                 val saved = withContext(Dispatchers.IO) {
                     // What could not be read is kept beside the new list.
-                    if (damaged && runCatching { file.copyTo(File(context.noBackupFilesDir, "profiles.${System.currentTimeMillis()}.xml")) }.isFailure) return@withContext false
+                    if (damaged && !context.keepAside("profiles")) return@withContext false
                     if (listed == null && !fresh) prefs.all["order"]?.let { edit.putString("order.unread.${System.currentTimeMillis()}", it.toString()) }
                     if (destination.isEmpty()) edit.remove("active") else edit.putString("active", destination)
                     edit.putString("order", next.joinToString(",")).commit()

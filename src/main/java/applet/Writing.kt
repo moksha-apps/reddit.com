@@ -153,10 +153,23 @@ fun Live.store(draft: LocalData.Paper?, text: () -> String) {
 
 /** Stays on a page for writing while its words are not stored. */
 @Composable
-fun Unsaved(live: Live, draft: LocalData.Paper?, text: () -> String) = when (draft?.trouble) {
+fun Unsaved(app: App, live: Live, draft: LocalData.Paper?, text: () -> String) = when (draft?.trouble) {
+    // Once there is an empty store, these words go into it by themselves.
+    Trouble.SHUT -> { ShutNote(app, live, "These words are only on this page, because what is saved on this phone can’t be read."); LaunchedEffect(live.data.shut) { if (!live.data.shut) live.store(draft, text) } }
     Trouble.FAILED -> Banner("Couldn’t save your draft. These words are only on this page.", action = "Try again") { live.store(draft, text) }
     Trouble.MOVED -> Banner("This draft was changed or deleted somewhere else, so these words aren’t being saved.", action = "Save these") { draft.claim(); live.store(draft, text) }
     null -> Unit
+}
+
+/** Says that nothing is stored for this account, for as long as that is so, and leads to the way out. */
+@Composable
+fun ShutNote(app: App, live: Live, text: String = "What this phone saved for this account can’t be read. Nothing new is being stored.") {
+    if (live.data.shut) Banner(text, glyph = Icons.Warn, action = "Details") { app.reopen() }
+}
+
+/** Offers to start with an empty store. What can't be read is kept aside first, and only the reader decides this. */
+fun App.reopen() = ask("Your saved data can’t be read", "The file with this account’s drafts, history, hidden words and settings on this phone is damaged. It has not been changed. You can start with an empty one. The damaged file is kept on this phone, but nothing here can open it.", "Start empty", "Not now") {
+    scope.launch { tell(if (profiles.reopen()) "Started empty. Drafts and settings are saved again." else "Couldn’t keep a copy of the damaged file, so nothing was changed.") }
 }
 
 /** Says why [draft] could not be stored, on the page that still has the words. */

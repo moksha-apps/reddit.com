@@ -51,7 +51,7 @@ internal fun wholeJson(text: String): Any? = runCatching { JSONTokener(text).run
 fun LocalData.wasOpened(id: String): Boolean = remember(this, id) { derivedStateOf { id in openedIds } }.value
 
 /** Forgets what was opened, once the reader agrees. */
-fun App.clearHistory(live: Live) = ask("Clear your history?", "Removes posts you’ve opened from this list.", "Clear", danger = true) { live.data.forgetOpened() }
+fun App.clearHistory(live: Live) = if (live.data.shut) reopen() else ask("Clear your history?", "Removes posts you’ve opened from this list.", "Clear", danger = true) { live.data.forgetOpened() }
 
 /** How the posts opened on this phone are ordered. */
 enum class Past(val label: String, val detail: String) {
@@ -66,7 +66,8 @@ fun LazyListScope.phoneHistory(app: App, live: Live, order: Past = Past.RECENT) 
         Past.COMMUNITY -> live.data.history.sortedBy { it.community.lowercase() }
     }
     if (entries.isEmpty()) item("none") {
-        if (live.data.read("historyOff") == "true") Blank("History is off", "Turn it on under Feeds on this phone in Settings.", art = Art.STILL, action = "Open settings") { app.open(SettingsScreen()) }
+        if (live.data.shut) Blank("Couldn’t read your history", "What this phone saved for this account can’t be read. Nothing new is being stored.", art = Art.STRATA, action = "Details") { app.reopen() }
+        else if (live.data.read("historyOff") == "true") Blank("History is off", "Turn it on under Feeds on this phone in Settings.", art = Art.STILL, action = "Open settings") { app.open(SettingsScreen()) }
         else if (live.data.openedDamaged) Blank("Couldn’t read this list", "What’s stored is kept as it is. Posts you open now aren’t added.", art = Art.STRATA)
         else Blank("Nothing opened yet", "Posts you open show here.", art = Art.STILL)
     }

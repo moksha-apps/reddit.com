@@ -314,7 +314,8 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                         Banner((if (listing.offline) "You’re offline. " else "Couldn’t refresh. ") + shows, glyph = if (listing.offline) Icons.Offline else Icons.Warn, action = "Try again") { pull.run() }
                     }
                 }
-                if (stored == null && listing.posts) item("unread words") {
+                if (live.data.shut) { if (listing.posts) item("shut") { ShutNote(app, live) } }
+                else if (stored == null && listing.posts) item("unread words") {
                     Banner("Your hidden words couldn’t be read, so no post is hidden by them.", glyph = Icons.Warn, action = "Details") { app.open(HiddenWordsScreen()) }
                 }
                 itemsIndexed(if (whole) shown else shown.take(built), { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->

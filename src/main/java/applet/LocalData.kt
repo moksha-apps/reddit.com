@@ -1,6 +1,5 @@
 package applet
 
-import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -13,7 +12,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** A separate preferences file per browser profile, and a separate key space per verified owner. */
-class LocalData(private val prefs: SharedPreferences, private val account: Account) {
+class LocalData(private val profiles: Profiles, private val account: Account) {
+    private val prefs = profiles.local()
+    /** What is stored can't be read. It counts as unreadable everywhere below, and nothing is written, taken out or imported. */
+    val shut get() = profiles.shut
     private val prefix: String?
         get() = if (account.covered) null else when (account.phase) {
             Phase.READY -> account.ownerScope?.let { it + "." }
@@ -27,6 +29,7 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     fun read(key: String): String? {
         changes
         val owner = prefix ?: return null
+        if (shut) return DAMAGED
         // A value of another kind counts as unreadable, not as missing, since a missing one may be replaced.
         return try { prefs.getString(owner + key, null) } catch (_: ClassCastException) { DAMAGED }
     }
@@ -36,7 +39,7 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     /** Stores several values in one step, so none of them is ever on the disk without the others. */
     fun write(vararg values: Pair<String, String?>) {
         val owner = prefix ?: return
-        if (values.all { (key, value) -> read(key) == value }) return
+        if (shut || values.all { (key, value) -> read(key) == value }) return
         prefs.edit().apply { for ((key, value) in values) putString(owner + key, value) }.apply()
         changes++
     }
@@ -141,6 +144,7 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
 
     /** On the disk in one step, or false. It is never stopped halfway, so what is known of it here stays right. */
     private suspend fun commit(values: Map<String, String?>): Boolean = withContext(NonCancellable) {
+        if (shut) return@withContext false
         val done = withContext(Dispatchers.IO) { prefs.edit().apply { for ((key, value) in values) putString(key, value) }.commit() }
         changes++
         done
@@ -175,6 +179,7 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
         suspend fun save(still: () -> Boolean = { true }, words: () -> String): String? = lane.withLock {
             repeat(3) {
                 if (dropped || !open || !still()) return null
+                if (shut) { trouble = Trouble.SHUT; return null }
                 if (moved) { trouble = Trouble.MOVED; return null }
                 val now = words()
                 if (!put(now) || moved) return null
@@ -189,7 +194,7 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
         /** Deletes it, and nothing of this page is stored afterwards. What was stored elsewhere since then stays. False when it may still be there. */
         suspend fun drop(): Boolean {
             dropped = true
-            return lane.withLock { if (!open) false else moved || put("") }
+            return lane.withLock { if (!open) false else moved || text == null || put("") }
         }
 
         private suspend fun put(words: String): Boolean {
@@ -245,8 +250,8 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     }
 }
 
-/** Why the words on a page are not stored: the disk took none, or another place has changed the draft since. */
-enum class Trouble { FAILED, MOVED }
+/** Why the words on a page are not stored: the disk took none, another place has changed the draft since, or what is stored can't be read. */
+enum class Trouble { FAILED, MOVED, SHUT }
 
 /** Stands for a stored value that is not text. No list and no setting reads like this. */
 private const val DAMAGED = "\u0000"
