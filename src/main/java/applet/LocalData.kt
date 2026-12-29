@@ -74,14 +74,15 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     /** When a draft was last changed. */
     fun drafted(key: String) = read("drafted.$key")?.toLongOrNull() ?: 0
 
-    fun saveDraft(key: String, text: String, parent: String?) {
+    /** Stores the words together with what they answer, so their page can be opened again from the drafts. */
+    fun saveDraft(key: String, text: String, parent: String?, place: JSONObject? = null) {
         if (text.isEmpty()) return remove(key)
-        this[key] = text
-        if (key.substringAfter(':').startsWith("t1_")) write("parent.$key", draftDiscussion(key, parent)?.first)
+        val at = if (this[key] == text) read("drafted.$key") else System.currentTimeMillis().toString()
+        write("draft.$key" to text, "drafted.$key" to at,
+            "parent.$key" to if (key.substringAfter(':').startsWith("t1_")) draftDiscussion(key, parent)?.first else read("parent.$key"),
+            "place.$key" to (place?.toString() ?: read("place.$key")))
     }
 
-    /** What an unsent comment answers, so its page can be opened again from the drafts. */
-    fun place(key: String, place: JSONObject) = write("place.$key", place.toString())
     fun place(key: String) = read("place.$key")?.let { runCatching { JSONObject(it) }.getOrNull() }
 
     fun remove(key: String) = write(*Array(DRAFT.size) { "${DRAFT[it]}.$key" to null })

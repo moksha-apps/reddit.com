@@ -25,12 +25,10 @@ class MessageScreen(private val to: String = "", title: String = "", private val
     @Composable
     override fun Draw(app: App, live: Live) {
         LaunchedEffect(Unit) {
-            var unreadable = false
             live.drafts.ready()
             if (text.isEmpty()) live.drafts[key]?.let { saved ->
                 val old = runCatching { JSONObject(saved) }.getOrNull()
                 if (old == null) {
-                    unreadable = true
                     trouble = "This draft couldn’t be opened. Check Drafts on this phone."
                 } else {
                     if (to.isEmpty()) name = old.optString("to")
@@ -39,8 +37,11 @@ class MessageScreen(private val to: String = "", title: String = "", private val
                     text = old.optString("text")
                 }
             }
-            // Preserve an unreadable draft until the author starts a replacement.
-            snapshotFlow { savedMessage() }.drop(if (unreadable) 1 else 0).collect {
+            // A draft stays as it was stored, readable or not, until the reader changes something.
+            var untouched = if (live.drafts[key] != null) savedMessage() else null
+            snapshotFlow { savedMessage() }.collect {
+                if (it == untouched) return@collect
+                untouched = null
                 if (app.visits.top === this@MessageScreen && !live.account.covered) {
                     if (text.isNotBlank() || title != first || name != to) live.drafts[key] = it
                     else live.drafts.remove(key)

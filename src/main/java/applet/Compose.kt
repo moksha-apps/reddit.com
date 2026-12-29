@@ -48,6 +48,10 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private var affiliate by mutableStateOf(false)
     private var replies by mutableStateOf(true)
     private var restored = false
+    /** What the stored draft looks like in here. It stays as it was stored, readable or not, until the reader changes something. */
+    private var untouched: String? = null
+    /** How many pictures the draft had. The reader has to pick them again. */
+    private var missing by mutableIntStateOf(0)
 
     /** What this community lets people post, and its flairs. */
     private var rules by mutableStateOf<Answer?>(null)
@@ -64,7 +68,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     private val titleLimit get() = rules?.head?.optInt("titleLimit")?.takeIf { it > 0 } ?: 300
     private val needsFlair get() = rules?.head?.optBoolean("required") == true
     private val needsBody get() = kind == Kind.TEXT && cross == null && rules?.head?.optBoolean("body") == true
-    private val changed get() = title != cross?.title.orEmpty() || body.text.isNotBlank() || link.isNotBlank() || shots.isNotEmpty() || unassigned.isNotEmpty() || options.any { it.isNotBlank() }
+    private val changed get() = title != cross?.title.orEmpty() || body.text.isNotBlank() || link.isNotBlank() || shots.isNotEmpty() || unassigned.isNotEmpty() || missing > 0 || options.any { it.isNotBlank() }
 
     private val types get() = rules?.head?.optJSONArray("types")?.words().orEmpty()
     private fun allowed(one: Kind) = one == Kind.POLL || cross != null || types.isEmpty() || one.word in types || one == Kind.PHOTO && "GALLERY" in types
@@ -89,11 +93,12 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
             live.mine.start()
             if (!restored) {
                 live.drafts.ready()
-                live.drafts[key]?.let { restore(it) }
+                live.drafts[key]?.let { restore(it); untouched = kept() }
                 restored = true
             }
             snapshotFlow { if (busy.isEmpty() && !live.account.covered) kept() else null }.collect { value ->
-                if (value == null) return@collect
+                if (value == null || value == untouched) return@collect
+                untouched = null
                 if (app.visits.top === this@ComposeScreen && !live.account.covered && busy.isEmpty()) {
                     if (changed) live.drafts[key] = value else live.drafts.remove(key)
                 }
@@ -106,11 +111,14 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
             if (sub.isEmpty()) return@LaunchedEffect
             val found = live.reader.read("flairs", "name" to sub)
             if (found.good) {
+                val same = untouched == kept()
                 rules = found
                 if (!allowed(kind)) kind = Kind.entries.firstOrNull(::allowed) ?: kind
                 if (!found.head.optBoolean("affiliate")) affiliate = false
                 savedFlair?.let { id -> flair = found.rows.filterIsInstance<Flair>().find { it.id == id } }
                 savedFlair = null
+                // What the community's rules change here is not the reader's edit.
+                if (same) untouched = kept()
             } else if (found.status == "gate") barred = true else rulesFailed = true
         }
         val idle = busy.isEmpty()
@@ -332,6 +340,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
                     val shot = Shot(file)
                     selectionKind = kind
                     shots += shot
+                    missing = 0
                     live.scope.launch { shot.picture = try { live.session.preview(file, 480, 480) } catch (_: ClientFailure) { null } catch (_: FileFailure) { null } }
                 }
             } catch (_: ClientFailure) { say("Couldn’t open your files.") } catch (_: FileFailure) { say("Couldn’t open your files.") } finally { busy = "" }
@@ -348,12 +357,12 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
     }
 
     private fun kept() = JSONObject().put("sub", sub).put("kind", kind.name).put("title", title).put("body", body.text).put("link", link).put("adult", adult).put("spoiler", spoiler).put("flair", flair?.id ?: savedFlair)
-        .put("affiliate", affiliate).put("silent", !replies).put("options", JSONArray(options)).put("days", days).put("files", shots.size)
+        .put("affiliate", affiliate).put("silent", !replies).put("options", JSONArray(options)).put("days", days).put("files", if (shots.isEmpty()) missing else shots.size)
         .put("notes", listOf(unassigned, notes()).filter { it.isNotBlank() }.joinToString("\n\n")).toString()
 
     private fun restore(draft: String) {
         if (cross == null && title.isNotEmpty() || body.text.isNotEmpty() || link.isNotEmpty()) return
-        val old = runCatching { JSONObject(draft) }.getOrNull() ?: return
+        val old = runCatching { JSONObject(draft) }.getOrNull() ?: return say("The draft you kept couldn’t be opened. It stays as it is until you write here.")
         affiliate = old.optBoolean("affiliate")
         replies = !old.optBoolean("silent")
         unassigned = old.optString("notes")
@@ -365,12 +374,13 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         adult = old.optBoolean("adult")
         spoiler = old.optBoolean("spoiler")
         title = old.optString("title"); body.text = old.optString("body"); link = old.optString("link")
-        if (files && old.optInt("files", 1) > 0) say(if (kind == Kind.VIDEO) "Pick the video again before posting." else "Pick the pictures again before posting.")
+        missing = if (files) old.optInt("files", 1) else 0
+        if (missing > 0) say(if (kind == Kind.VIDEO) "Pick the video again before posting." else "Pick the pictures again before posting.")
     }
 
     /** Forgets everything written here, because its draft was deleted. */
     fun empty(live: Live) {
-        title = cross?.title.orEmpty(); body.text = ""; link = ""; unassigned = ""; flair = null; savedFlair = null
+        title = cross?.title.orEmpty(); body.text = ""; link = ""; unassigned = ""; missing = 0; untouched = null; flair = null; savedFlair = null
         options.clear(); options.addAll(listOf("", ""))
         kind = Kind.TEXT; adult = false; spoiler = false; affiliate = false; replies = true; days = 3
         clear(live)
