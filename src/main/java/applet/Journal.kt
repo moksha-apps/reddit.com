@@ -21,7 +21,7 @@ class Journal(private val session: Session) {
             .put("attempt", identity.attemptId).put("revision", identity.beforeRevision))
     }
 
-    suspend fun close(owner: String, identity: Submission) { change(owner) { it.remove(identity.submissionId) } }
+    suspend fun close(owner: String, identity: Submission): Boolean = change(owner) { it.remove(identity.submissionId) }
 
     /** Remembers that the reader heard about it. */
     suspend fun told(owner: String, identity: Submission) { change(owner) { it.optJSONObject(identity.submissionId)?.put("told", true) } }

@@ -1,18 +1,18 @@
 import type { Command, FeedHandle, NetResponse } from "@moksha/page";
 import type { Ask, Effect } from "./area.ts";
 import { areas } from "./areas/index.ts";
-import { clear, leave, Unready } from "./controls.ts";
-import { attr, wait } from "./dom.ts";
+import { Unready } from "./controls.ts";
+import { attr, until, wait } from "./dom.ts";
 import { account } from "./identity.ts";
 import { note } from "./record.ts";
 import { Refused } from "./transport.ts";
 
 /** A change that was asked for: this effect on this thing, from the state the reader saw to the one they chose. */
 interface Wanted { kind: string; id: string; from: number; to: number }
-/** Its control, found in the part of the page that carries the thing's own ID. */
+/** Its control, found in the one part of the loaded page that is the thing itself. */
 interface Prepared extends Wanted { key: string; effect: Effect; node: HTMLElement; target: HTMLElement; feed: FeedHandle }
-/** One press that went out, until it is known how it ended. Reddit's own part stays on the page that long. */
-interface Attempt extends Press { startedAt: number; prepared: Prepared; away: () => void; said?: Verdict }
+/** One press that went out, until it is known how it ended. */
+interface Attempt extends Press { startedAt: number; prepared: Prepared; said?: Verdict }
 interface Verdict { accepted: boolean; message: string }
 
 const RECENT_MAX = 60;
@@ -31,11 +31,18 @@ function find(kind: string): Effect {
   return effect;
 }
 
-/** Lets go of the prepared control and takes its part off the page. */
+/** Lets go of the prepared control. */
 function release() {
   current?.target.removeAttribute(MARK);
   current = null;
-  clear();
+}
+
+/** The thing on the loaded page, once it says plainly how it stands. Reddit's code can still be building its buttons. */
+async function ready(effect: Effect, id: string, signal: AbortSignal): Promise<HTMLElement> {
+  const node = effect.find(id);
+  if (!node) throw new Unready("absent");
+  if (!await until(() => effect.state(node) !== null, signal, 1500) && !signal.aborted) throw new Unready("unclear");
+  return node;
 }
 
 /** What Reddit last accepted for each thing, because its pages show the old state for a moment afterwards. */
@@ -56,7 +63,7 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
     const wanted: Wanted = { kind: ask.kind, id: String(ask.id), from: Number(ask.from), to: Number(ask.value) };
     const effect = find(wanted.kind);
     for (let pass = 0; ; pass++) {
-      const node = await effect.bring(wanted.id, signal);
+      const node = await ready(effect, wanted.id, signal);
       if (signal.aborted) return;
       const now = effect.state(node);
       if (now === null) throw new Unready("unclear");
@@ -79,7 +86,6 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
     }
   } catch (error) {
     if (signal.aborted) return;
-    clear();
     feed.set({ phase: "failed", reason: error instanceof Unready ? error.reason : error instanceof Refused ? "refused" : "missing", code: error instanceof Refused ? error.status : 0 });
   }
 }
@@ -90,7 +96,7 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
  */
 function allows({ effect, node, target, id, from, to }: Prepared, element: Element | null, owner: string): boolean {
   try {
-    return element === target && target.isConnected && account(document) === owner && attr(node, "id") === id &&
+    return element === target && target.isConnected && account(document) === owner && attr(node, "id") === id && effect.find(id) === node &&
       effect.state(node) === from && effect.control(node, from, to) === target;
   } catch { return false; }
 }
@@ -115,7 +121,7 @@ export const press: Command<Press> = (_, args) => {
         return false;
       }
       current = null;
-      const attempt: Attempt = { ...args, startedAt: Date.now(), prepared, away: leave() };
+      const attempt: Attempt = { ...args, startedAt: Date.now(), prepared };
       open.add(attempt);
       setTimeout(() => judge(attempt), JUDGE_MS);
       return true;
@@ -124,10 +130,10 @@ export const press: Command<Press> = (_, args) => {
   };
 };
 
-/** Ends one press and takes its part off the page. */
+/** Ends one press. */
 function end(attempt: Attempt, said: { phase: "unsure" } | { phase: "answered" } & Verdict) {
   if (!open.delete(attempt)) return;
-  attempt.away();
+  attempt.prepared.target.removeAttribute(MARK);
   attempt.prepared.feed.set(said);
 }
 
@@ -141,22 +147,36 @@ function faults(errors: unknown): string[] | null {
   return words.includes(null) ? null : words as string[];
 }
 
-/** The names under which a reply may say what it changed. */
-const NAMES = /^(post|thing|target)?_?id$/i;
-const THINGS = /^(post|thing|target)$/i;
+/** The names under which a reply says what it changed, as an ID or as a part of its own. */
+const TARGET = /^(post|thing|target)_?id$/i;
+const THING = /^(post|thing|target)$/i;
+/** A person or a community. A reply may name one beside the thing it changed. */
+const OTHER = /^t[25]_[a-z0-9]+$/;
 
-/** Whether whatever [value] says about its target is exactly [id]. It need not say anything, and people or communities in it don't matter. */
-function names(value: Record<string, any>, id: string): boolean {
-  return Object.entries(value).every(([name, one]) =>
-    NAMES.test(name) ? one === id :
-    THINGS.test(name) ? plain(one) ? names(one, id) : one === id :
-    // Another post or comment, wherever it is named.
-    (JSON.stringify(one ?? null).match(/\bt[13]_[a-z0-9]+\b/gi) ?? []).every(found => found === id));
+/**
+ * Whether a reply names [id] as what it changed. False when it names nothing, and null when any part of it names
+ * something else, or has a place for a name that is empty. [thing] is whether [value] itself stands for what was changed.
+ */
+function names(value: object, id: string, thing: boolean): boolean | null {
+  let found = false;
+  for (const [name, one] of Object.entries(value)) {
+    const part = THING.test(name);
+    if (TARGET.test(name) || thing && /^id$/i.test(name) || part && typeof one === "string") {
+      if (one !== id) return null;
+      found = true;
+    } else if (typeof one === "object" && one !== null) {
+      const inner = names(one, id, part);
+      if (inner === null || part && !inner) return null;
+      found ||= part;
+    } else if (part || /^id$/i.test(name) && one !== id && !OTHER.test(String(one))) return null;
+    if ((`${name} ${typeof one === "string" ? one : ""}`.match(/\bt[13]_[a-z0-9]+\b/gi) ?? []).some(other => other !== id)) return null;
+  }
+  return found;
 }
 
 /**
  * What a reply says about the press: Reddit took it, or refused it. Null when any part of it says something else, such
- * as another post, another state or an error beside a yes, or when the new state is missing. Reddit may have done it all
+ * as another post, another state or an error beside a yes, or when the post or the new state is missing. Reddit may have done it all
  * the same then.
  */
 function verdict({ status, body }: NetResponse, { effect, id, from, to }: Prepared): Verdict | null {
@@ -164,7 +184,7 @@ function verdict({ status, body }: NetResponse, { effect, id, from, to }: Prepar
   const reply = parse(body);
   if (status !== 200 || !plain(reply) || faults(reply.errors)?.length !== 0 || !plain(reply.data) || Object.keys(reply.data).join() !== name) return null;
   const value = reply.data[name];
-  if (!plain(value) || !names(value, id)) return null;
+  if (!plain(value) || names(value, id, true) !== true) return null;
   const general = faults(value.errors), fields = faults(value.fieldErrors);
   if (!general || !fields) return null;
   const wrong = [...general, ...fields];

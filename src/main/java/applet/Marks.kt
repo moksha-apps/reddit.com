@@ -152,25 +152,27 @@ class Marks(private val app: App, private val live: Live) {
      * [way] is 1 for up and -1 for down. The same arrow again takes the vote back. When the vote is not known, it is read
      * first, and the tap then only means the arrow itself, never taking it back. After a vote that Reddit did not confirm
      * a tap only checks it, and voting again is a choice of its own. Which votes those are has to be read first.
+     * An arrow that can't be pressed from here opens the post on Reddit.
      */
     fun vote(id: String, way: Int) = app.member("vote") {
         val one = of(id)
         one.step?.let { return@member app.tell(it.said) }
         if (!POST.matches(id)) return@member item(id, "vote", "Vote on Reddit")
+        val attempt = live.actions.doubt(Actions.target("votePost", id))
+        if (attempt == null && !Actions.reaches("votePost", way)) return@member item(id, "vote", "Vote on Reddit")
         if (!live.actions.ready) {
             val why = if (live.actions.blind) "Couldn’t read your earlier votes on this phone, so nothing was sent. You can vote on Reddit."
                 else "Still checking your last votes, so nothing was sent. Try again in a moment."
             live.actions.recover()
             return@member app.tell(why, "Open Reddit") { item(id, "vote", "Vote on Reddit") }
         }
-        val attempt = live.actions.doubt(Actions.target("votePost", id))
+        val pass = live.actions.pass() ?: return@member app.tell(UNPROVEN)
         run(one) {
-            if (attempt != null) return@run check(one, attempt)
+            if (attempt != null) return@run check(pass, one, attempt)
             val seen = one.vote
-            if (seen == null) reread(id)
-            val from = one.vote ?: return@run item(id, "vote", "Vote on Reddit")
+            val from = seen ?: standing(pass, one) ?: return@run item(id, "vote", "Vote on Reddit")
             if (seen == null && from == way) return@run app.tell(if (way > 0) "You already upvoted this" else "You already downvoted this")
-            press(one, Change("votePost", from, if (from == way) 0 else way))
+            press(pass, one, Change("votePost", from, if (from == way) 0 else way))
         }
     }
 
@@ -187,28 +189,52 @@ class Marks(private val app: App, private val live: Live) {
         val one = of(id)
         one.step?.let { return@member app.tell(it.said) }
         val attempt = live.actions.doubt(Actions.target("votePost", id)) ?: return@member
-        run(one) { check(one, attempt) }
+        val pass = live.actions.pass() ?: return@member app.tell(UNPROVEN)
+        run(one) { check(pass, one, attempt) }
     }
 
-    /** Reads how the post stands after the vote [attempt] that Reddit did not confirm. The reader sees it, and that settles this attempt alone. */
-    private suspend fun check(one: Held, attempt: String) {
+    /**
+     * How the post stands for the reader of [pass], as Reddit's answer to this one question says it. Null when the answer
+     * is not plainly about this post and this person, or when their proof ended meanwhile. What another read left behind
+     * is never taken for the answer.
+     */
+    private suspend fun standing(pass: Pass, one: Held): Int? {
+        val answer = live.reader.read("post", "id" to one.id)
+        val seen = answer.head.optJSONObject("standing") ?: return null
+        if (!answer.good || !live.actions.holds(pass) || seen.optString("id") != one.id || seen.optString("owner") != pass.owner) return null
+        val vote = (seen.opt("vote") as? Int)?.takeIf { it in -1..1 } ?: return null
+        take(answer.rows.filter { it.id == one.id }, sure = true)
+        one.vote = vote
+        return vote
+    }
+
+    /**
+     * Reads how the post stands after the vote [attempt] that Reddit did not confirm. The reader sees it, and that settles
+     * this attempt alone. As long as the answer is not plain, the attempt stays.
+     */
+    private suspend fun check(pass: Pass, one: Held, attempt: String) {
         val target = Actions.target("votePost", one.id)
-        suspend fun over() = live.actions.checked(target, attempt).also { if (!it) app.tell("Couldn’t save that you checked it. Try again in a moment.") }
-        reread(one.id)
-        val now = one.vote ?: return app.tell("Couldn’t read your vote. Nothing was sent.", "Open Reddit") { item(one.id, "vote", "Vote on Reddit") }
-        if (now != 0) { if (over()) app.tell("Reddit shows ${if (now > 0) "an upvote" else "a downvote"} from you now"); return }
-        app.ask("Vote again?", "Reddit didn’t confirm your last vote. It shows no vote from you now.", "Upvote", no = "Leave it", not = { if (one.step == null) run(one) { over() } }) {
-            if (one.step == null) run(one) { press(one, Change("votePost", 0, 1), attempt) }
+        suspend fun over(by: Pass) = live.actions.checked(by, target, attempt).also { if (!it) app.tell("Couldn’t save that you checked it. Try again in a moment.") }
+        val now = standing(pass, one) ?: return app.tell("Couldn’t read your vote. Nothing was sent.", "Open Reddit") { item(one.id, "vote", "Vote on Reddit") }
+        if (now == 0 && !Actions.on(Change("votePost", 0, 1))) {
+            if (over(pass)) app.tell("Reddit shows no vote from you now", "Open Reddit") { item(one.id, "vote", "Vote on Reddit") }
+            return
+        }
+        if (now != 0) { if (over(pass)) app.tell("Reddit shows ${if (now > 0) "an upvote" else "a downvote"} from you now"); return }
+        app.ask("Vote again?", "Reddit didn’t confirm your last vote. It shows no vote from you now.", "Upvote", no = "Leave it", not = { live.actions.pass()?.let { mine -> if (one.step == null) run(one) { over(mine) } } }) {
+            // This is a tap of its own, with a proof of its own.
+            val mine = live.actions.pass()
+            if (mine == null) app.tell(UNPROVEN) else if (one.step == null) run(one) { press(mine, one, Change("votePost", 0, 1), attempt) }
         }
     }
 
-    private suspend fun press(one: Held, change: Change, answered: String? = null) {
+    private suspend fun press(pass: Pass, one: Held, change: Change, answered: String? = null) {
         if (!Actions.on(change)) return item(one.id, "vote", "Vote on Reddit")
         val score = one.score
         fun show(vote: Int?) { one.vote = vote; one.score = if (vote == change.to) score + change.to - change.from else score; one.at = System.currentTimeMillis() }
         one.touched = true
         show(change.to)
-        val ended = try { live.actions.press(change, one.id, answered) { one.step = it } } catch (stopped: CancellationException) {
+        val ended = try { live.actions.press(pass, change, one.id, answered) { one.step = it } } catch (stopped: CancellationException) {
             show(if (one.step == Step.SENT || unsure(one.id)) null else change.from)
             throw stopped
         }
@@ -217,6 +243,8 @@ class Marks(private val app: App, private val live: Live) {
             Outcome.SAME -> { show(change.to); one.score = score; app.tell(if (change.to > 0) "You already upvoted this" else "This vote was already taken back") }
             Outcome.CHANGED -> { show(change.from); one.vote = ended.now; app.tell("Your vote was different on Reddit. Choose again.") }
             Outcome.HELD -> { show(change.from); app.tell(ended.message, "Open Reddit") { item(one.id, "vote", "Vote on Reddit") } }
+            // Reddit's loaded page doesn't show this post, so there is no arrow of it to press.
+            Outcome.ABSENT -> { show(change.from); item(one.id, "vote", "Vote on Reddit") }
             Outcome.FAILED -> { show(change.from); app.tell(ended.message.ifEmpty { "Couldn’t vote from here. Nothing was changed." }, "Open Reddit") { item(one.id, "vote", "Vote on Reddit") } }
             // Nobody knows how it stands, so neither arrow is lit. The post says so until the reader checks it.
             Outcome.UNSURE -> { show(null); app.tell("Reddit didn’t confirm your vote", "Check vote") { check(one.id) } }
@@ -265,5 +293,8 @@ class Marks(private val app: App, private val live: Live) {
         return false
     }
 
-    private companion object { val POST = Regex("t3_[a-z0-9]+") }
+    private companion object {
+        val POST = Regex("t3_[a-z0-9]+")
+        const val UNPROVEN = "Reddit is still checking who is signed in, so nothing was sent. Try again in a moment."
+    }
 }

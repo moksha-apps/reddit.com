@@ -231,7 +231,7 @@ private fun VoteTap(way: Int, held: Held, shut: Boolean, away: Boolean = false, 
     val on = held.vote == way
     val glyph = if (way > 0) { if (on) Icons.VoteUpFill else Icons.VoteUp } else if (on) Icons.VoteDownFill else Icons.VoteDown
     Box(Modifier.size(44.dp, 48.dp).clickable(role = Role.Button, onClickLabel = if (on && !shut && held.step == null) "Take back on Reddit" else null) { if (!shut) touch.performHapticFeedback(HapticFeedbackType.TextHandleMove); act() }
-        .semantics { contentDescription = (if (way > 0) "Upvote" else "Downvote") + if (way > 0 && !away && held.id.startsWith("t3_")) "" else " on Reddit"; stateDescription = held.step?.state ?: if (shut) "Closed" else if (held.vote == null) "Unknown" else if (on) "On" else "Off" }, Alignment.Center) {
+        .semantics { contentDescription = (if (way > 0) "Upvote" else "Downvote") + if (!away && held.id.startsWith("t3_") && Actions.reaches("votePost", way)) "" else " on Reddit"; stateDescription = held.step?.state ?: if (shut) "Closed" else if (held.vote == null) "Unknown" else if (on) "On" else "Off" }, Alignment.Center) {
         Icon(glyph, if (on) colors.vote(way) else colors.quiet, Modifier.pops(on).alpha(if (shut && !on) .4f else 1f), 21.dp)
     }
 }

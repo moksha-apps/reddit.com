@@ -5,8 +5,8 @@ import { excerpt, rich } from "./rich.ts";
 /** The widest picture a phone needs in a list. The viewer asks for the whole one. */
 const WIDE = 1080;
 
-/** How the reader voted. Reddit leaves the attribute out without a vote, and any other word is not known. */
-export const POST_VOTES: Record<string, number> = { "": 0, upvote: 1, downvote: -1 };
+/** How the reader voted. Reddit leaves the attribute out without a vote. Any other word is not known, and an empty one is not either. */
+export const POST_VOTES: Record<string, number> = { upvote: 1, downvote: -1 };
 const COMMENT_VOTES: Record<string, number> = { "": 0, NONE: 0, UP: 1, DOWN: -1 };
 /** The same for a comment, from the row of its buttons. */
 export const commentVote = (actions: Element | null): number | null => actions ? COMMENT_VOTES[attr(actions, "vote-state")] ?? null : null;
@@ -179,7 +179,7 @@ export function post(node: Element, whole = false): Row | null {
     flair: words(flair?.querySelector('[aria-label^="Flair"]') ?? flair), language: attr(node, "post-language"),
     nsfw: warning(node, "nsfw"), spoiler: warning(node, "spoiler"), locked: has(node, "locked"), pinned: has(node, "stickied") || has(node, "pinned"),
     archived: !!node.querySelector('[slot="post-archived-banner"]'), removed: words(node.querySelector('[slot="post-removed-banner"]')),
-    vote: POST_VOTES[attr(node, "vote-type")] ?? null, saved: has(menu, "is-post-saved"), followed: has(menu, "is-post-followed"), replies: has(menu, "is-receiving-post-replies"),
+    vote: node.hasAttribute("vote-type") ? POST_VOTES[attr(node, "vote-type")] ?? null : 0, saved: has(menu, "is-post-saved"), followed: has(menu, "is-post-followed"), replies: has(menu, "is-receiving-post-replies"),
     suggested: has(menu, "is-recommended-post") ? attr(menu, "recommendation-source") : "",
     joined: has(node, "is-subscribed"), crosspostable: has(node, "is-crosspostable"),
     text: whole ? "" : excerpt(content), ...(body ? { body: body.body, cut: body.cut } : {}),

@@ -1,6 +1,6 @@
 import type { Area, Effect, Read, Result, Row } from "../area.ts";
-import { bring, need, Unready, STAGE } from "../controls.ts";
-import { attr, has, link, number, pause, time, until, unwrap, words } from "../dom.ts";
+import { attr, has, link, number, pause, time, unwrap, words } from "../dom.ts";
+import { viewer } from "../identity.ts";
 import { commentVote, following, leads, place, post, posts, POST_VOTES, stray } from "../posts.ts";
 import { rich } from "../rich.ts";
 import { html, MORE, publicHtml } from "../transport.ts";
@@ -89,17 +89,25 @@ const THREAD = /^\/svc\/shreddit\/comments\/r\/[^/?]+\/(t3_[a-z0-9]+)(?=[/?]|$)/
 
 const WAYS = ["upvote", "downvote"] as const;
 /** Something that can't be used, or that is inside such a thing. */
-const SHUT = `[disabled], [aria-disabled]:not([aria-disabled="false"])`;
+const SHUT = `[disabled], [inert], [hidden], [aria-disabled]:not([aria-disabled="false"])`;
 /** The one element that fits, or null when there is none, or more than one. */
 const only = (root: ParentNode | null | undefined, selector: string): HTMLElement | null => {
   const all = root?.querySelectorAll<HTMLElement>(selector) ?? [];
   return all.length === 1 ? all[0]! : null;
 };
+/** Whether the page draws this somewhere and it takes up room there. */
+const visible = (node: HTMLElement): boolean => {
+  const { width, height } = node.getBoundingClientRect();
+  return width > 0 && height > 0 && node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+};
+/** Whether an element names a post or comment other than [id], or has a place for one that says something else. */
+const strange = (node: Element, id: string): boolean => [...node.attributes].some(({ name, value }) =>
+  /^(data-)?(thing|post|target)-?id$/.test(name) ? value !== id : (value.match(/\bt[13]_[a-z0-9]+\b/gi) ?? []).some(other => other !== id));
 
 /**
- * Both arrows of a post, or null unless everything around them names this very post: its link, the bar of its buttons
- * and the part that holds the arrows, which also says that somebody is signed in. Each arrow has to say one direction
- * only, in both places where it says so, and be usable.
+ * Both arrows of a post, or null unless everything around them names this very post: its link, the bar of its buttons,
+ * the part that holds the arrows, which also says that somebody is signed in, and the arrows themselves. Each arrow has
+ * to say one direction only, in both places where it says so, and be there to be used.
  */
 function arrows(node: HTMLElement): { up: HTMLElement; down: HTMLElement } | null {
   const id = attr(node, "id");
@@ -107,50 +115,61 @@ function arrows(node: HTMLElement): { up: HTMLElement; down: HTMLElement } | nul
   const holder = only(bar, "shreddit-vote-animations");
   if (!POST.test(id) || !leads(attr(node, "permalink"), id) || attr(bar, "thing-id") !== id || attr(holder, "thing-id") !== id) return null;
   if (only(node.shadowRoot, "shreddit-vote-animations") !== holder || !/^(true)?$/.test(holder?.getAttribute("logged-in") ?? "no")) return null;
-  // The part that was fetched holds this post and no other.
-  if (only(node.closest(STAGE), "shreddit-post") !== node) return null;
+  if (attr(node, "user-logged-in") === "false" || strange(node, id) || node.closest(SHUT) || !visible(node)) return null;
   const [up, down] = WAYS.map((way, index) => {
     const button = only(holder, `button[${way}]`);
-    const plain = button && !button.hasAttribute(WAYS[1 - index]!) && attr(button, "data-action-bar-action") === way &&
-      !button.closest(SHUT) && !node.closest(SHUT);
-    if (!plain) return null;
-    // Nothing between the arrow and the bar may name something else.
-    for (let part = button.parentElement; part && part !== bar; part = part.parentElement) if (part.hasAttribute("thing-id") && attr(part, "thing-id") !== id) return null;
+    if (!button || button.hasAttribute(WAYS[1 - index]!) || attr(button, "data-action-bar-action") !== way || button.closest(SHUT) || !visible(button)) return null;
+    // Neither the arrow nor anything between it and the post may name something else.
+    for (let part: Element | null = button; part; part = part.parentElement) if (strange(part, id)) return null;
     // A second arrow anywhere else in the card makes it unclear which one belongs to it.
     return only(node.shadowRoot, `button[${way}]`) === button && !node.querySelectorAll(`button[${way}]`).length ? button : null;
   });
   return up && down ? { up, down } : null;
 }
 
+/** The vote a post says it has, or null when it does not say so plainly. */
+const vote = (node: Element): number | null => {
+  const mark = node.getAttribute("vote-type");
+  // Without a vote the mark is absent. An empty one was never seen, so it says nothing.
+  return mark === null ? 0 : POST_VOTES[mark] ?? null;
+};
+
 /** How the post stands, or null while its own mark and its two arrows do not all say the same. */
 function voted(node: HTMLElement): number | null {
-  // Without a vote the mark is absent. An empty one was never seen, so it says nothing.
-  const mark = node.getAttribute("vote-type");
-  const vote = mark === null ? 0 : mark ? POST_VOTES[mark] : undefined;
+  const said = vote(node);
   const both = arrows(node);
-  return both && vote !== undefined && attr(both.up, "aria-pressed") === String(vote === 1) && attr(both.down, "aria-pressed") === String(vote === -1) ? vote : null;
+  return both && said !== null && attr(both.up, "aria-pressed") === String(said === 1) && attr(both.down, "aria-pressed") === String(said === -1) ? said : null;
 }
 
 /**
- * The upvote of a post that has no vote yet. How a post looks after a vote was not observed, so nothing is ever taken
- * back here, and the downvote is never pressed.
+ * The upvote of a post that has no vote yet, on the page where that was observed: the loaded front page, or the post's
+ * own thread, as Reddit drew it. How a post looks after a vote was not observed, so nothing is ever taken back here, and
+ * the downvote is never pressed.
  */
 const votePost: Effect = {
-  async bring(id, signal) {
-    if (!POST.test(id)) throw new Unready("missing");
-    const host = await bring(`/svc/shreddit/partial-feed-post/${id}?pvc=SubredditFeed&fvt=cardView`, signal);
-    const all = host.querySelectorAll<HTMLElement>(`shreddit-post[id="${id}"]`);
-    const node = all[0];
-    if (all.length !== 1 || !node || !leads(attr(node, "permalink"), id)) throw new Unready("missing");
-    await need(() => node.shadowRoot?.querySelector("button[upvote]"), signal);
-    // The arrows are there. What they say settles at once, or it is not what is known here.
-    if (!await until(() => voted(node) !== null, signal, 1500)) throw new Unready("unclear");
-    return node;
+  find(id) {
+    if (!POST.test(id) || location.pathname !== "/" && !leads(location.pathname, id)) return null;
+    // Two of them, wherever they are, leave it open which one the reader means.
+    const node = only(document, `[id="${id}"]`);
+    return node?.localName === "shreddit-post" && node.isConnected && !node.parentElement?.closest("shreddit-post, shreddit-ad-post") ? node : null;
   },
   state: voted,
   control: (node, from, to) => from === 0 && to === 1 ? arrows(node)?.up ?? null : null,
   request: to => ({ operation: "UpdatePostVoteState", target: "postId", field: "voteState", state: to === 1 ? "UP" : "NONE", reply: "updatePostVoteState" }),
 };
+
+/**
+ * How the post [id] stands for the person [owner], from an answer of Reddit about it. Null when the answer holds it twice
+ * or not at all, when its link or anything else on it names another post, when it does not say that somebody is signed
+ * in, or when it does not say its vote plainly. No vote and no answer are different things.
+ */
+function standing(root: ParentNode, id: string, owner: string | null) {
+  const node = only(root, `[id="${id}"]`);
+  if (!owner || node?.localName !== "shreddit-post" || node.parentElement?.closest("shreddit-post, shreddit-ad-post")) return null;
+  if (!leads(attr(node, "permalink"), id) || !has(node, "user-logged-in") || strange(node, id)) return null;
+  const now = vote(node);
+  return now === null ? null : { id, owner, vote: now };
+}
 
 function pages(page: typeof publicHtml): Record<string, Read> {
   return {
@@ -170,10 +189,14 @@ function pages(page: typeof publicHtml): Record<string, Read> {
 
     async post({ id }, signal): Promise<Result> {
       if (!POST.test(String(id))) return { rows: [], status: "unavailable" };
+      const owner = viewer(document)?.id ?? null;
       const root = await page(`/svc/shreddit/partial-feed-post/${id}?pvc=CommentsPage`, signal);
       const node = root.querySelector(`shreddit-post[id="${id}"]`);
       const row = node && post(node, true);
-      return row || !root.querySelector("shreddit-post") ? { rows: row ? [row] : [] } : { rows: [], status: "unavailable" };
+      if (!row && root.querySelector("shreddit-post")) return { rows: [], status: "unavailable" };
+      // The same person before and after, or it is not known whose vote this shows.
+      const seen = owner && owner === viewer(document)?.id ? standing(root, String(id), owner) : null;
+      return { rows: row ? [row] : [], ...(seen ? { extra: { standing: seen } } : {}) };
     },
 
     async thread({ at }, signal, early): Promise<Result> {

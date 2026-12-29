@@ -22,8 +22,11 @@ export type Read = (ask: Ask, signal: AbortSignal, early: (result: Result) => vo
  * where the element around the control carries the ID of the thing. Every other change is made on Reddit itself.
  */
 export interface Effect {
-  /** Puts the thing with this exact ID on the page, once its control is alive. */
-  bring: (id: string, signal: AbortSignal) => Promise<HTMLElement>;
+  /**
+   * The one place where the loaded page itself shows the thing with this exact ID, or null. Nothing is ever fetched or
+   * put there for it, because only what Reddit drew on its own page was observed.
+   */
+  find: (id: string) => HTMLElement | null;
   /** How it stands now, or null when the page does not say so plainly. */
   state: (node: HTMLElement) => number | null;
   /** The control that takes it from one state to the other, or null when none is known to. */
