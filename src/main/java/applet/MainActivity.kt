@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
     private var session: Session? = null
     /** The applet's view fills the window, so nothing shows the window's own background. */
     private var filled = false
-        set(value) { field = value; back() }
+        set(value) { field = value; this@MainActivity.backdrop() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -268,10 +268,11 @@ class MainActivity : ComponentActivity() {
         this.palette = palette
         val bars = if (palette.dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
         (if (tall) SystemBarStyle.dark(0) else bars).let { enableEdgeToEdge(it, it) }
-        back()
+        this@MainActivity.backdrop()
     }
 
-    private fun back() { app?.let { window.setBackgroundDrawable(if (filled) null else ColorDrawable(it.palette.ground.argb())) } }
+    /** What the window shows wherever the applet's view doesn't: the page colour, or nothing once that view fills it. */
+    private fun backdrop() { app?.let { window.setBackgroundDrawable(if (filled) null else ColorDrawable(it.palette.ground.argb())) } }
 
     override fun onStart() {
         super.onStart()
