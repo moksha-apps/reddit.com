@@ -12,21 +12,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
-internal data class Opened(val id: String, val community: String, val title: String)
+/** A post as it was when it was opened. What an older entry did not keep, or Reddit hid, is null. */
+internal data class Opened(val id: String, val community: String, val title: String, val at: Long? = null, val score: Long? = null, val comments: Long? = null)
 
 /** Null when an entry can't be read, so that a list is never stored again without it. */
 internal fun parseHistory(entries: List<String>): List<Opened>? = entries.map {
     val row = runCatching { JSONObject(it) }.getOrNull() ?: return null
-    Opened(row.optString("id"), row.optString("sub"), row.optString("title"))
+    Opened(row.optString("id"), row.optString("sub"), row.optString("title"), row.count("at"), row.count("score"), row.count("comments"))
 }
+
+private fun JSONObject.count(name: String) = (opt(name) as? Number)?.toLong()
 
 fun LocalData.opened(post: Post, held: Held) {
     if (read("historyOff") == "true" || post.gone || post.removed.isNotEmpty()) return
     val past = openedPosts ?: return
     val label = held.named(if (held.known) post.title.take(300) else "Post")
-    val entries = listOf(Opened(post.id, post.sub, label)) + past.filterNot { it.id == post.id }
+    val entries = listOf(Opened(post.id, post.sub, label, post.at, if (post.hidden) null else held.score, post.comments)) + past.filterNot { it.id == post.id }
     save("opened", entries.take(100).map {
-        JSONObject().put("id", it.id).put("sub", it.community).put("title", it.title).toString()
+        JSONObject().put("id", it.id).put("sub", it.community).put("title", it.title)
+            .put("at", it.at).put("score", it.score).put("comments", it.comments).toString()
     })
 }
 
@@ -52,8 +56,10 @@ fun LazyListScope.phoneHistory(app: App, live: Live, order: Past = Past.RECENT) 
     }
     items(entries, key = { it.id }) { entry ->
         ListRow({ app.open(ThreadScreen(entry.id, entry.community)) }, Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp), label = "Open post") {
-            Label("r/" + entry.community, size = 13, color = colors.quiet, lines = 1)
+            Label(listOfNotNull("r/" + entry.community, entry.at?.takeIf { it > 0 }?.let(::ago)).joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
             Label(live.marks.of(entry.id).named(entry.title), Modifier.padding(top = 2.dp), 15, weight = FontWeight.Bold, lines = 2, height = 20f)
+            val counts = listOfNotNull(entry.score?.let { counted(it, "vote") }, entry.comments?.let { counted(it, "comment") })
+            if (counts.isNotEmpty()) Label(counts.joinToString(" · ") + " when opened", Modifier.padding(top = 2.dp), 13, colors.quiet)
         }
     }
 }
