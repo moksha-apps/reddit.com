@@ -8,7 +8,6 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
-import android.os.Build
 import android.os.SystemClock
 import android.view.Surface
 import android.view.TextureView
@@ -28,7 +27,8 @@ import kotlinx.coroutines.launch
  * Some videos come only as a playlist whose parts Android's player can't read. Each quality in it is one whole file, and
  * the sound is another. The picture plays from its file, and the sound joins from its own player once the reader wants it.
  *
- * Every player starts without sound. Only [raise] and [sing] give one a volume, and only for a [Press] that still [counts].
+ * Every player starts and runs without sound. Only [open] gives one a volume, once that player is seen to run, and only for
+ * a [Press] that still [counts].
  * Whatever takes the video from the reader calls [silence], which ends the press, so a video that comes back is quiet until
  * it is pressed again.
  */
@@ -45,12 +45,11 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     /**
      * The reader pressed for the sound of [film]. From the first sound on that holds for one [player] and no other. The sound
      * has to be [heard] before [end], which stays the same when another player takes over. Sound that comes later is a
-     * surprise. [source] is the player that was given a volume: the film's own, or the one for its separate sound.
+     * surprise.
      */
     private class Press(val film: String) {
         val end = SystemClock.elapsedRealtime() + PATIENCE
         var player: MediaPlayer? = null
-        var source: MediaPlayer? = null
         var heard = false
         val late get() = !heard && SystemClock.elapsedRealtime() >= end
     }
@@ -153,8 +152,9 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     }
 
     /**
-     * Ends a press whose sound didn't come in time. A player that was started, or says it plays, is no proof of sound: its
-     * place has to move at the pace of the clock, over several looks. A press without that proof ends at its deadline.
+     * Waits until the player that has the sound runs, and gives it its volume then. A player that was started, or says it
+     * plays, may still have nothing to give: its place has to move at the pace of the clock, over several looks. Until then
+     * it runs without a volume, so nothing can sound late, even while this thread is held up.
      */
     private suspend fun listen(press: Press) {
         var from: MediaPlayer? = null
@@ -164,14 +164,14 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         while (true) {
             delay(minOf(LOOK, press.end - SystemClock.elapsedRealtime()).coerceAtLeast(1))
             if (!counts(press)) return
-            val source = press.source?.takeIf(::sounding)
+            val source = source()?.takeIf(::runs)
             val now = SystemClock.elapsedRealtime()
             val at = source?.let { runCatching { it.currentPosition }.getOrNull() } ?: -1
             val due = (now - time) * speed
             val by = at - place
             when {
-                at < 0 || source !== from || by < 0 || by > due * 1.5f + 60 -> steps = 0
-                by >= due / 4 && by > 0 -> if (++steps == STEPS) { press.heard = true; return }
+                source == null || at < 0 || source !== from || by < 0 || by > due * 1.5f + 60 -> steps = 0
+                by >= due / 4 && by > 0 -> if (++steps == STEPS) return open(press, source)
                 now - time > STALL -> steps = 0
                 else -> continue
             }
@@ -181,10 +181,27 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         }
     }
 
-    /** Whether [source] can be giving sound now. A film with its own sound also plays its picture alone, so it has to have an output. */
-    private fun sounding(source: MediaPlayer) = !paused && source !in starved && runCatching {
-        source.isPlaying && (source === voice || Build.VERSION.SDK_INT >= 28 && source.routedDevice != null)
-    }.getOrDefault(false)
+    /** The player that has the sound: the film's own, or the one for its separate sound. */
+    private fun source() = if (sounds.isEmpty()) player?.takeIf { prepared } else voice?.takeIf { spoken }
+
+    /** Whether [source] can be giving sound now. */
+    private fun runs(source: MediaPlayer) = !paused && source !in starved && runCatching { source.isPlaying }.getOrDefault(false)
+
+    /**
+     * Gives [source] its volume. A player may be used only on this thread and each call to it can take long, as can the
+     * phone's answer, so the [press] is looked at again after every one.
+     */
+    private fun open(press: Press, source: MediaPlayer) {
+        if (!counts(press)) return
+        press.player = player
+        val given = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (this.press !== press) { if (this.press?.player == null) audio.abandonAudioFocusRequest(focus); return }
+        if (!given) { silence(); return }
+        if (!counts(press)) return
+        val loud = runCatching { source.setVolume(1f, 1f) }.isSuccess
+        if (this.press !== press) { still(source); return }
+        if (!loud) silence() else if (counts(press)) press.heard = true
+    }
 
     /** Whether [press] may still bring sound. If it is too late for that, or the video isn't in front, the press ends here. */
     private fun counts(press: Press): Boolean {
@@ -194,23 +211,13 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         return false
     }
 
-    /** Gives the film that the reader pressed for its volume once it plays, or starts the player for its separate sound. */
+    /** Gets the sound ready that the reader pressed for. A film with its own needs nothing more than to run. */
     private fun raise() {
         val press = press ?: return
         if (!counts(press)) return
         val film = player?.takeIf { prepared } ?: return
-        if (press.film != current || (press.player ?: film) !== film) { silence(); return }
-        if (press.player == null) {
-            if (silent) { silence(); return }
-            press.player = film
-            val given = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-            // The answer can take a while, and by then the press can be over.
-            if (this.press !== press) { if (this.press?.player == null) audio.abandonAudioFocusRequest(focus); return }
-            if (!given) { silence(); return }
-            if (!counts(press)) return
-        }
-        if (sounds.isEmpty()) { if (runCatching { film.setVolume(1f, 1f) }.isSuccess) press.source = film }
-        else if (voice == null) speak()
+        if (press.film != current || (press.player ?: film) !== film || silent) silence()
+        else if (sounds.isNotEmpty() && voice == null) speak()
     }
 
     /**
@@ -248,11 +255,11 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         }.onFailure { silence() }
     }
 
-    /** Starts the sound of the [voice], unless it took so long that the reader no longer expects it. */
+    /** Runs the [voice], unless it took so long that the reader no longer expects it. */
     private fun sing(voice: MediaPlayer) {
         val press = press ?: return
         if (!counts(press)) return
-        runCatching { voice.setVolume(1f, 1f); voice.start(); press.source = voice; pace(voice) }
+        runCatching { voice.start(); pace(voice) }
     }
 
     /** What a [player] says about itself while it plays. */
@@ -260,7 +267,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         when (what) {
             MediaPlayer.MEDIA_INFO_BUFFERING_START -> starved += player
             MediaPlayer.MEDIA_INFO_BUFFERING_END -> starved -= player
-            MediaPlayer.MEDIA_INFO_AUDIO_NOT_PLAYING -> if (press?.source === player) silence()
+            MediaPlayer.MEDIA_INFO_AUDIO_NOT_PLAYING -> if (source() === player) silence()
         }
     }
 
@@ -276,7 +283,7 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         val film = player?.takeIf { prepared } ?: return
         if (!paused) press?.let(::counts)
         runCatching { if (paused) film.pause() else { film.start(); pace(film) } }
-        if (paused) rest() else { if (press?.player === film) raise(); match() }
+        if (paused) rest() else { raise(); match() }
     }
 
     private fun rest() { runCatching { voice?.takeIf { spoken && it.isPlaying }?.pause() } }
