@@ -23,6 +23,7 @@ import java.net.URL
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -160,13 +161,15 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
     val picture = remember(url) { mutableStateOf(images.ready(url) ?: also.firstNotNullOfOrNull(images::ready)) }
     val small = remember(url) { if (before.isNotEmpty() && picture.value == null) images.ready(before) else null }
     val shown = remember(url) { androidx.compose.animation.core.Animatable(if (picture.value == null) 0f else 1f) }
+    val seen = LocalSeen.current
     LaunchedEffect(url) {
-        if (picture.value == null && url.isNotEmpty()) {
-            picture.value = images.load(url, width)
-            for (next in also) if (picture.value == null && next != url && next.isNotEmpty()) picture.value = images.load(next, width)
-            loaded(picture.value != null)
-            shown.animateTo(1f, Motion.quick())
+        if (picture.value != null || url.isEmpty()) return@LaunchedEffect
+        for (one in listOf(url) + also.filter { it != url }) if (picture.value == null && one.isNotEmpty()) {
+            snapshotFlow { seen.value }.first { it }
+            picture.value = images.load(one, width)
         }
+        loaded(picture.value != null)
+        if (seen.value) shown.animateTo(1f, Motion.quick()) else shown.snapTo(1f)
     }
     Canvas(modifier.then(if (label.isNullOrEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape)) {
         // A picture that hides all of its bed is drawn without one.

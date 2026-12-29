@@ -104,7 +104,8 @@ class HomeScreen : Screen {
                 }
                 val seam = if (one != Feed.LATEST || met == 0L) null else listing.rows.indexOfFirst { it is Post && it.at in 1..met }.takeIf { it > 0 }?.let { listing.rows[it].id }
                 val front = LocalFront.current
-                CompositionLocalProvider(LocalFront provides remember(front, one) { derivedStateOf { front.value && one == feed } }) {
+                CompositionLocalProvider(LocalFront provides remember(front, one) { derivedStateOf { front.value && one == feed } },
+                    LocalSeen provides remember(front, one, pager) { derivedStateOf { front.value && (one == feed || pager.isScrollInProgress) } }) {
                     Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), viewKey = viewKey, group = if (one == Feed.NEWS) ::stories else null,
                         empty = when (one) {
                             Feed.FOLLOWING -> Bare("Join a community to fill this", "Posts from places you join show here.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }

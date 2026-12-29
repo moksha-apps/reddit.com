@@ -101,7 +101,7 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                             visits.drawn[page] = Visits.Place(x, y, solid, visits.come(page))
                         }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.leaves { !visits.ready(page) }
                             .drawBehind { if (!page.clear && (upper && (visits.leaving != null || visits.cover.value < 1f) || index > resting.size && visits.held.isNotEmpty())) drawRect(paper) }
-                            .pointerInput(Unit) { detectTapGestures { } }) { CompositionLocalProvider(LocalFront provides front) { Page(page, app, live) } }
+                            .pointerInput(Unit) { detectTapGestures { } }) { CompositionLocalProvider(LocalFront provides front, LocalSeen provides front) { Page(page, app, live) } }
                     }
                 }
             }

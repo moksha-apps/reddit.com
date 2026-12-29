@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.semantics.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 
 /** One list Reddit gives in parts. It lives in its screen, so it is still there when the reader comes back. [arrange] may add headings to one part, or leave rows out. */
 @Stable
@@ -94,6 +95,8 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         job?.join()
         return !failed
     }
+    /** Reddit's first part is only a few posts, so the second is on its way before anybody scrolls. */
+    fun fill() { if (lastRequest.isEmpty() && rows.size < 8 && !failed) more() }
     fun drop(id: String) { rows.removeAll { it.id == id } }
 
     private fun load(from: String) {
@@ -162,8 +165,6 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                 }
             } finally { loading = false }
         }
-        // Reddit's first part is only a few posts, so the second is on its way before anybody scrolls.
-        job?.invokeOnCompletion { cause -> if (cause == null) live.scope.launch { if (from.isEmpty() && rows.size < 8) more() } }
     }
 }
 
@@ -251,6 +252,7 @@ private fun InFront(app: App, listing: Listing) {
             listing.retry(onReturn = true)
         }
     }
+    LaunchedEffect(listing, front, listing.loaded, listing.loading) { if (front && !listing.loading) listing.fill() }
     // A short message cannot be scrolled, so bars that slid away over the loading shapes would never come back.
     val short = front && (listing.loaded || listing.failed) && listing.rows.isEmpty()
     LaunchedEffect(short) { if (short) app.bars.show() }
@@ -263,8 +265,10 @@ private fun InFront(app: App, listing: Listing) {
 @Composable
 fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp = 0.dp, bottom: Dp = BarHeight, empty: Bare = Bare("Nothing here yet"), inside: String = "",
          refresh: (suspend () -> Unit)? = null, bones: Boolean = true, none: Bare = Bare("No matching posts", "Try another filter or change your hidden words in Settings.", Art.STRATA), viewKey: String? = null, view: Density? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, group: ((List<applet.Row>) -> List<applet.Row>)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
+    val seen = LocalSeen.current
     LaunchedEffect(listing) {
         if (!listing.failed && !listing.loaded) listing.tried = app.returns
+        snapshotFlow { seen.value }.first { it }
         listing.start()
     }
     InFront(app, listing)
@@ -329,8 +333,8 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                     Banner("Your hidden words couldn’t be read, so no post is hidden by them.", glyph = Icons.Warn, action = "Details") { app.open(HiddenWordsScreen()) }
                 }
                 itemsIndexed(if (whole) shown else shown.take(built), { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
-                    // Rows glide to a new place and fade when they go. New ones just appear, so scrolling stays calm.
-                    Box(Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp).fillMaxWidth()) {
+                    // New ones just appear, so scrolling stays calm.
+                    Box(glides().widthIn(max = 720.dp).fillMaxWidth()) {
                         if (row?.invoke(one) != true) RowView(app, live, one, inside)
                     }
                 }

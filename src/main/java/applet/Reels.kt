@@ -1,7 +1,9 @@
 package applet
 
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
@@ -18,6 +20,13 @@ import kotlinx.coroutines.flow.collectLatest
 val LocalReels = staticCompositionLocalOf<Reels?> { null }
 /** The page is the one on top, so its videos may play. It comes as a state, so only what reads it is drawn again when that changes, not every row. */
 val LocalFront = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(true) }
+/** This part can be seen, also while a finger still moves it into place. Out of sight nothing turns, fades or loads a picture. */
+val LocalSeen = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(true) }
+
+/** Rows glide to a new place and fade when they go, and [enter] when they come. Out of sight they are just where they belong. */
+@Composable
+fun LazyItemScope.glides(enter: FiniteAnimationSpec<Float>? = null) =
+    if (LocalSeen.current.value) Modifier.animateItem(enter, Motion.grow(), Motion.fade()) else Modifier
 
 /** Which video of a list is in view. One plays at a time: the one that shows most, once the list has rested on it. */
 class Reels {

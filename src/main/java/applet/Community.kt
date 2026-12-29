@@ -79,8 +79,9 @@ class CommunityScreen(val name: String) : Screen {
     @Composable
     override fun Draw(app: App, live: Live) {
         val guest = live.account.phase == Phase.GUEST
-        LaunchedEffect(app.returns, app.away) {
-            if (!app.away && about == null && !(guest && checkedGuest)) {
+        val front = LocalFront.current.value
+        LaunchedEffect(app.returns, app.away, front) {
+            if (front && !app.away && about == null && !(guest && checkedGuest)) {
                 if (guest) checkedGuest = true
                 read(live)
             }

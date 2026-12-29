@@ -43,9 +43,9 @@ fun DrawerHost(app: App, live: Live, shut: () -> Boolean) {
         withFrameNanos { }
         open.animateTo(1f, Motion.rise())
     }
-    val there by remember { derivedStateOf { open.value > 0f || app.drawer } }
-    if (there) Layer(app)
-    if (built || there) Panel(app, live, open, { there }, shut)
+    val there = remember { derivedStateOf { open.value > 0f || app.drawer } }
+    if (there.value) Layer(app)
+    if (built || there.value) CompositionLocalProvider(LocalSeen provides there) { Panel(app, live, open, { there.value }, shut) }
 }
 
 @Composable
@@ -93,11 +93,11 @@ private fun Side(app: App, live: Live) {
         } else {
             item("make") { SheetRow("Create a community", Icons.Plus, detail = "Opens on Reddit") { go { app.reveal(Site.CREATE_COMMUNITY, "Create a community") } } }
             if (starred.isNotEmpty()) item("head:star") { Eyebrow("Favourites") }
-            items(starred.take(some), { "star:${it.id}" }) { Place(app, live, it, Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.fade())) }
+            items(starred.take(some), { "star:${it.id}" }) { Place(app, live, it, glides(Motion.fade())) }
             item("head:custom") { Eyebrow("Custom feeds", link = if (mine.custom.isEmpty()) "New" else "Manage") { go { if (mine.custom.isEmpty()) live.marks.newFeed() else app.open(FeedsScreen()) } } }
             items(mine.custom.take(some), { "feed:${it.path}" }) { one -> SheetRow(one.name, Icons.Folder) { go { app.open(CustomScreen(one.path, one.name)) } } }
             item("head:joined") { Eyebrow("Joined") }
-            items(mine.communities.take(some), { "joined:${it.id}" }) { Place(app, live, it, Modifier.animateItem(null, Motion.grow(), Motion.fade())) }
+            items(mine.communities.take(some), { "joined:${it.id}" }) { Place(app, live, it, glides()) }
             if (!mine.loaded) item("wait") {
                 if (mine.failed) Column(Modifier.padding(16.dp)) {
                     Label("Your communities didn’t load.", size = 15, color = colors.quiet)

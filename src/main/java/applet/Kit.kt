@@ -231,16 +231,16 @@ fun Dot(on: Boolean) {
     })
 }
 
-/** The turning ring, about 26 dp wide. It turns while drawing only, so nothing is laid out again. */
+/** The turning ring, about 26 dp wide. It turns while drawing only, so nothing is laid out again, and stands still out of sight. */
 @Composable
 fun Ring(modifier: Modifier = Modifier, size: Dp = 26.dp) {
-    val turn = rememberInfiniteTransition(label = "ring").animateFloat(0f, 360f, infiniteRepeatable(Motion.turn()), label = "ring")
+    val turn = if (LocalSeen.current.value) rememberInfiniteTransition(label = "ring").animateFloat(0f, 360f, infiniteRepeatable(Motion.turn()), label = "ring") else null
     val color = colors.accent
     Spacer(modifier.size(size).semantics { contentDescription = "Loading" }.drawBehind {
         val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
         drawCircle(color, this.size.minDimension / 2 - stroke.width, alpha = .2f, style = stroke)
         val inset = stroke.width
-        drawArc(color, turn.value, 90f, false, Offset(inset, inset), Size(this.size.width - inset * 2, this.size.height - inset * 2), style = stroke)
+        drawArc(color, turn?.value ?: 0f, 90f, false, Offset(inset, inset), Size(this.size.width - inset * 2, this.size.height - inset * 2), style = stroke)
     })
 }
 
