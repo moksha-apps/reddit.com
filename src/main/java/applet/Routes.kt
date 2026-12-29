@@ -36,26 +36,35 @@ fun screenAt(path: String, query: (String) -> String? = { null }): Screen? {
 // The slug of a title comes before the comment. New links say "comment" in its place.
 private fun thread(sub: String, id: String, slug: String, comment: String) = ThreadScreen("t3_$id", sub, comment.takeIf { slug.isNotEmpty() && Regex("[a-z0-9]+").matches(it) }.orEmpty())
 
+/** Where a link really leads. Reddit shows its own pictures on a page whose address holds theirs, and that could be any other. */
+fun destination(link: String): Uri {
+    val uri = Uri.parse(if (link.startsWith("/")) Site.ORIGIN + link else link)
+    val inner = if (uri.host?.lowercase() in HOSTS && uri.path == "/media") uri.getQueryParameter("url") else null
+    return inner?.let(Uri::parse)?.takeIf { it.isHierarchical && it.path != "/media" } ?: uri
+}
+
+/** Opens the one place an unclear row leads to. It was not what the row says it is, so anything outside Reddit is named and asked about first. */
+fun App.wander(row: Stray) = route(row.path, null, unsure = true)
+
 /** Opens any link: here when the applet draws it, on Reddit when only Reddit does, and in a browser otherwise. */
 fun App.follow(link: String) = route(link, null)
 
 fun App.article(post: Post) = route(post.url, post)
 
-private fun App.route(link: String, post: Post?) {
-    val uri = Uri.parse(if (link.startsWith("/")) Site.ORIGIN + link else link)
+private fun App.route(link: String, post: Post?, unsure: Boolean = false) {
+    val uri = destination(link)
     val host = uri.host?.lowercase().orEmpty()
     val path = uri.path.orEmpty()
     when {
         uri.scheme != "https" && uri.scheme != "http" -> tell("This link can’t be opened here")
         host in HOSTS -> {
-            if (path == "/media") uri.getQueryParameter("url")?.let { follow(it); return }
             val screen = screenAt(path, uri::getQueryParameter)
             if (screen != null) open(screen) else reveal(path + (uri.encodedQuery?.let { "?$it" } ?: ""), "Reddit")
         }
         host == "redd.it" && path.length > 1 -> open(ThreadScreen("t3_${path.trim('/')}"))
         (host == "i.redd.it" || host == "preview.redd.it") -> open(ViewerScreen(listOf(Still(uri.toString(), "", uri.toString(), 0, 0))))
         host.isEmpty() || uri.userInfo != null -> tell("This web address is invalid")
-        live?.data?.read("askLinks") == "true" -> ask("Open an outside link?", "Continue to $host", "Open") { away(uri.toString(), post) }
+        unsure || live?.data?.read("askLinks") == "true" -> ask("Open an outside link?", "Continue to $host", "Open") { away(uri.toString(), post) }
         else -> away(uri.toString(), post)
     }
 }

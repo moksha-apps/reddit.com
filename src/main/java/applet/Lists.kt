@@ -153,7 +153,10 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                     }
                     if (from.isEmpty()) { ids.clear(); rows.clear(); head = answer.head; loaded = true; came = System.currentTimeMillis() }
                     live.marks.take(answer.rows)
-                    rows += arrange(answer.rows).filter { ids.add(it.id) }
+                    val fresh = arrange(answer.rows).filter { ids.add(it.id) }
+                    // A row with clear links takes the place of its unclear copy, on whichever page either one came.
+                    rows.removeAll { it is Stray && it.of in ids }
+                    rows += fresh.filterNot { it is Stray && it.of in ids }
                     next = answer.next.takeIf { it != from } ?: ""
                 }
             } finally { loading = false }

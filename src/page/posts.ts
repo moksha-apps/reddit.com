@@ -148,9 +148,28 @@ export function place(address: string, post: string, id: string): string | null 
   if (!address) return post ? `/comments/${post.slice(3)}/comment/${id.slice(3)}/` : null;
   return leads(address, id) && (!post || leads(address, post)) ? route(address) : null;
 }
-/** What stands for a post or comment whose link does not name it. Nothing can be done with it here but open that link. */
-export const stray = (what: "post" | "comment", id: string, address: string, parent = "", depth = 0): Row =>
-  ({ k: "stray", id: `stray:${id}`, what, path: link(address), parent, depth });
+/** What an address leads to: a thread or a comment of Reddit whatever its host and title, and otherwise the address itself. */
+const target = (address: string) => { const { thread, comment } = named(address); return thread ? `${thread}/${comment ?? ""}` : link(address); };
+/**
+ * What stands for a post or comment whose links do not all name it. Nothing can be done with it here but open the one
+ * place its links lead to. When they lead to [several], none of them is chosen.
+ */
+export function stray(what: "post" | "comment", id: string, addresses: string[], parent = "", depth = 0): Row {
+  const several = new Set(addresses.map(target)).size > 1;
+  return { k: "stray", id: `stray:${id}`, what, path: several ? "" : link(addresses[0]), several, parent, depth };
+}
+
+/** Rows once each, in their order. A row whose links name it takes the place of one with the same ID whose links do not. */
+export function once(rows: Row[]): Row[] {
+  const found = new Map<string, Row>();
+  for (const row of rows) {
+    const same = found.get(row.id);
+    if (!same) found.set(row.id, row);
+    // Two unclear copies that lead to different places say no more than one with several links.
+    else if (row.k === "stray" && target(String(row.path)) !== target(String(same.path))) found.set(row.id, { ...same, path: "", several: true });
+  }
+  return [...found.values()].filter(row => row.k !== "stray" || !found.has(row.id.slice(6)));
+}
 
 /** A post from its `shreddit-post` element. A whole one also has its body, which a list leaves out. */
 export function post(node: Element, whole = false): Row | null {
@@ -210,7 +229,6 @@ function cross(outer: Element): Record<string, unknown> {
 
 /** Every post of a page in its order, once each. Advertising is left out. */
 export function posts(root: ParentNode): Row[] {
-  const seen = new Set<string>();
   const rows: Row[] = [];
   for (const node of root.querySelectorAll("shreddit-post, shreddit-profile-comment")) {
     // A crosspost holds the first post inside itself.
@@ -218,10 +236,9 @@ export function posts(root: ParentNode): Row[] {
     const whole = node.localName === "shreddit-post";
     const id = attr(node, whole ? "id" : "comment-id");
     if (!(whole ? /^t3_[a-z0-9]+$/ : /^t1_[a-z0-9]+$/).test(id)) continue;
-    const row = whole ? post(node) ?? stray("post", id, attr(node, "permalink")) : profileComment(node) ?? stray("comment", id, attr(node, "href"));
-    if (!seen.has(row.id)) { seen.add(row.id); rows.push(row); }
+    rows.push(whole ? post(node) ?? stray("post", id, [attr(node, "permalink")]) : profileComment(node) ?? stray("comment", id, [attr(node, "href")]));
   }
-  return rows;
+  return once(rows);
 }
 
 /** A comment as a profile lists it, with the thread it belongs to. */

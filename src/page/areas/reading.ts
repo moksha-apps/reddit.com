@@ -27,7 +27,7 @@ function comment(node: Element, post: string): Row | null {
   const depth = number(attr(node, "depth"));
   const thread = attr(node, "postid") || post;
   const path = !post || thread === post ? place(attr(node, "permalink"), thread, id) : null;
-  if (!path) return stray("comment", id, attr(node, "permalink"), attr(node, "parentid"), depth);
+  if (!path) return stray("comment", id, [attr(node, "permalink")], attr(node, "parentid"), depth);
   return {
     k: "comment", id, parent: attr(node, "parentid"), post: thread, author: attr(node, "author"), avatar: link(attr(node, "avatar")),
     at: time(attr(node, "created")), edited: !!own('[data-testid*="edited"], time[edited]'), score: number(attr(actions, "score") || attr(node, "score")), hidden: has(actions, "is-score-hidden"),

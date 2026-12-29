@@ -1,7 +1,7 @@
 import type { Result, Row } from "./area.ts";
 import { attr, words } from "./dom.ts";
 import { viewer, publicShell } from "./identity.ts";
-import { leads, route, post, stray } from "./posts.ts";
+import { leads, once, route, post, stray } from "./posts.ts";
 
 export const POPULAR = "/r/popular/";
 
@@ -27,13 +27,11 @@ export function popularRows(doc: Document): Row[] {
     if (!/^t3_[a-z0-9]+$/.test(id) || seen.has(id)) continue;
     const permalink = attr(node, "permalink");
     if (!permalink) continue;
-    // The card, its link and its title must all be the same post. Otherwise only the link can be opened.
+    // The card, its link and its title must all be the same post. A later copy of the card may still have that right.
     const titles = [...node.querySelectorAll('a[slot="title"], [slot="title"] a, a[slot="full-post-link"]')].map(one => attr(one, "href"));
-    const astray = [permalink, ...titles].find(one => one && !leads(one, id));
-    if (astray !== undefined) {
-      seen.add(id);
-      rows.push(stray("post", id, astray));
-      if (rows.length === 40) break;
+    const links = [permalink, ...titles].filter(Boolean);
+    if (!links.every(one => leads(one, id))) {
+      rows.push(stray("post", id, links));
       continue;
     }
     const path = route(permalink);
@@ -46,9 +44,9 @@ export function popularRows(doc: Document): Row[] {
     seen.add(id);
     rows.push({ ...row, path, title, sub: row.sub || match[1], vote: 0, joined: false,
       saved: false, followed: false, replies: false, suggested: "" });
-    if (rows.length === 40) break;
+    if (seen.size === 40) break;
   }
-  return rows;
+  return once(rows).slice(0, 40);
 }
 
 // Only return a category. Never copy arbitrary page or post text into a notice.

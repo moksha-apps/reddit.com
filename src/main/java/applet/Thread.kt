@@ -264,7 +264,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                                 when (val row = one.row) {
                                     is Remark -> Comment(app, live, row, one)
                                     is More -> if (row.at.isEmpty()) Link(row, "More replies on Reddit") { app.reveal(address.ifEmpty { "/comments/${id.removePrefix("t3_")}/" }, "Reddit") } else Link(row, if (taking[row.id] == true) "Loading…" else if (row.count > 0) "${row.count} more ${if (row.count == 1) "reply" else "replies"}" else "More replies") { take(app, live, row) }
-                                    is Stray -> Link(row, if (row.path.isEmpty()) "Comment without a link" else "Comment with an unclear link. Open it") { if (row.path.isEmpty()) app.reveal(address.ifEmpty { "/comments/${id.removePrefix("t3_")}/" }, "Reddit") else app.follow(row.path) }
+                                    is Stray -> Link(row, when { row.several -> "Comment with links to different places. See it on Reddit"; row.host.isEmpty() -> "Comment without a link. See it on Reddit"; else -> "Comment with an unclear link. Open ${row.host}" }) { if (row.host.isEmpty()) app.reveal(address.ifEmpty { "/comments/${id.removePrefix("t3_")}/" }, "Reddit") else app.wander(row) }
                                     is Deeper -> Link(row, "Continue this thread") { app.follow(row.path) }
                                 }
                             }

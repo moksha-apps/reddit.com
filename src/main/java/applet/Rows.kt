@@ -40,7 +40,7 @@ fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
         is Notice -> NoticeRow(app, live, row)
         is Message -> MessageRow(app, live, row)
         is Body -> Box(Modifier.fillMaxWidth().background(colors.card).padding(16.dp)) { Prose(row.body, open = app::follow, show = app.lifting()) }
-        is Stray -> Line(row.title, row.detail, glyph = Icons.Link, open = if (row.path.isEmpty()) null else ({ app.follow(row.path) }))
+        is Stray -> Line(row.title, row.detail, glyph = Icons.Link, open = if (row.host.isEmpty()) null else ({ app.wander(row) }))
         is Trophy -> Line(row.name, row.text, row.icon, Icons.Star, null)
         else -> Unit
     }

@@ -69,10 +69,21 @@ data class Remark(override val id: String, override val parent: String, val post
 
 /** More replies wait here. The page takes them with the form it gave. */
 @Immutable data class More(override val id: String, override val parent: String, override val depth: Int, val at: String, val form: String, val count: Int) : Branch
-/** A post or comment, as [what] says, whose link does not name it. It can only be opened at that link, which may be missing. */
-@Immutable data class Stray(override val id: String, override val parent: String, override val depth: Int, val what: String, val path: String) : Branch {
+/**
+ * A post or comment, as [what] says, whose links do not all name it. It can only be opened at the one place they lead to.
+ * [path] is empty when there is none, or when they lead to [several].
+ */
+@Immutable data class Stray(override val id: String, override val parent: String, override val depth: Int, val what: String, val path: String, val several: Boolean) : Branch {
     val title get() = "A $what with an unclear link"
-    val detail get() = if (path.isEmpty()) "Reddit gave no usable link for it, so it can’t be opened here." else "Its link doesn’t match it, so you can’t vote here. Tap to open the link."
+    /** The ID of the post or comment itself. */
+    val of get() = id.removePrefix("stray:")
+    /** Where a tap leads, by the name of the website. */
+    val host = if (path.isEmpty()) "" else destination(path).host?.removePrefix("www.").orEmpty()
+    val detail get() = when {
+        several -> "Its links lead to different places, so it can’t be opened here."
+        host.isEmpty() -> "Reddit gave no usable link for it, so it can’t be opened here."
+        else -> "Leads to $host. That link doesn’t match it, so you can’t vote here."
+    }
 }
 /** The thread goes on at its own address. */
 @Immutable data class Deeper(override val id: String, override val parent: String, override val depth: Int, val path: String) : Branch
@@ -154,7 +165,7 @@ fun row(o: JSONObject): Row? {
         "comment" -> Remark(id, s("parent"), s("post"), s("author"), s("avatar"), n("at"), b("edited"), n("score"), b("hidden"), o.optInt("depth"), vote(), b("op"), b("mod"),
             b("admin"), b("pinned"), b("locked"), s("flair"), s("path"), b("saved"), b("followed"), b("replies"), b("folded"), b("gone"), blocks(o.optJSONArray("body")), b("cut"))
         "more" -> More(id, s("parent"), o.optInt("depth"), s("at"), o.optJSONObject("form")?.toString() ?: "{}", o.optInt("count"))
-        "stray" -> Stray(id, s("parent"), o.optInt("depth"), s("what"), s("path"))
+        "stray" -> Stray(id, s("parent"), o.optInt("depth"), s("what"), s("path"), o.optBoolean("several"))
         "deeper" -> Deeper(id, s("parent"), o.optInt("depth"), s("path"))
         "about" -> About(id, s("name"), s("title"), s("text"), n("members"), n("here"), n("at"), s("icon"), s("banner"), s("type"), b("nsfw"), b("quarantine"), maybe("joined"), maybe("favorite"),
             maybe("muted"), s("level"), b("banned"), b("moderator"), b("closed"), s("note"), b("wiki"))
