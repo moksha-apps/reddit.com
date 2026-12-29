@@ -117,18 +117,18 @@ fun WriteBar(app: App, title: String, word: String, ready: Boolean, more: @Compo
     }
 
 /** Closes the page once what was written in it is stored. Otherwise the page stays, since it has the only copy. */
-fun App.keepDraft(draft: String, text: String, then: () -> Unit = {}) {
+fun App.keepDraft(draft: String, text: () -> String, then: () -> Unit = {}) {
     val drafts = live?.drafts ?: return
     val page = visits.top
     scope.launch {
-        if (!drafts.keep(draft, text)) return@launch tell("Couldn’t save the draft. It’s still open here.")
+        if (drafts.keep(draft, text) == null) return@launch tell("Couldn’t save the draft. It’s still open here.")
         if (visits.top === page) leave()
         then()
     }
 }
 
 /** Asks whether to keep what was written, before the page closes. */
-fun App.leaving(draft: String, text: String, changed: Boolean, title: String, detail: String): Boolean {
+fun App.leaving(draft: String, text: () -> String, changed: Boolean, title: String, detail: String): Boolean {
     val live = live
     if (live == null || !changed) return false
     ask(title, detail, "Keep draft", "Discard", not = { live.drafts.remove(draft); leave() }) { keepDraft(draft, text) }
@@ -137,16 +137,18 @@ fun App.leaving(draft: String, text: String, changed: Boolean, title: String, de
 
 /**
  * Opens Reddit's own page for what was written, with [words] copied, because only Reddit's page can send it. The draft is
- * stored first and stays until the reader throws it away: nothing here can tell whether Reddit got it.
+ * stored first, the copied words are the stored ones, and it stays until the reader throws it away: nothing here can tell whether Reddit got it.
  */
-fun App.handOver(draft: String, text: String, words: String, path: String, title: String, after: suspend () -> Unit = {}) = member("write on Reddit") {
+fun App.handOver(draft: String, text: () -> String, words: String, path: String, title: String, after: suspend () -> Unit = {}) = member("write on Reddit") {
     val live = live ?: return@member
     val page = visits.top
     val owner = live.account.owner
+    val asked = text()
     fun same() = owner != null && live.account.owner == owner && visits.top === page && front && !away
     scope.launch {
-        if (!same() || !live.drafts.keep(draft, text)) return@launch tell("Couldn’t save the draft, so Reddit was not opened. It’s still here.")
-        if (!same()) return@launch tell("Something changed while your draft was being saved, so Reddit was not opened. Try again.")
+        val kept = if (same()) live.drafts.keep(draft, text) else null
+        if (kept == null) return@launch tell("Couldn’t save the draft, so Reddit was not opened. It’s still here.")
+        if (!same() || kept != asked) return@launch tell("Something changed while your draft was being saved, so Reddit was not opened. Try again.")
         copy(words, "Your words")
         live.marks.there("write on Reddit", path, title, after)
     }

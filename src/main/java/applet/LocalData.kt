@@ -65,10 +65,18 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
         write("draft.$key" to now, "drafted.$key" to now?.let { System.currentTimeMillis().toString() })
     }
 
-    /** Stores a draft and says whether it reached the disk. A page that is covered stores nothing. */
-    suspend fun keep(key: String, text: String): Boolean {
-        this[key] = text
-        return this[key].orEmpty() == text && withContext(Dispatchers.IO) { prefs.edit().commit() }
+    /**
+     * Stores what [text] says now and returns it once it is on the disk, reads back the same and is still what the page
+     * holds. Words that were changed during the wait are stored again. Null when that did not work out.
+     */
+    suspend fun keep(key: String, text: () -> String): String? {
+        repeat(3) {
+            val now = text()
+            this[key] = now
+            if (!withContext(Dispatchers.IO) { prefs.edit().commit() }) return null
+            if (this[key].orEmpty() == now && text() == now) return now
+        }
+        return null
     }
 
     /** When a draft was last changed. */

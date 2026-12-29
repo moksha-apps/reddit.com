@@ -123,7 +123,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         }
         val idle = busy.isEmpty()
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-            if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", changed, { DraftsLink(app, true) }) { app.keepDraft(key, kept()) }
+            if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", changed, { DraftsLink(app, true) }) { app.keepDraft(key, ::kept) }
             else WriteBar(app, if (cross == null) "New post" else "Crosspost", "Open Reddit", idle && sub.isNotEmpty() && title.isNotBlank(), { if (cross == null) DraftsLink(app, idle) }) { check(app, live) }
             Row(Modifier.fillMaxWidth().background(colors.page).ruled().heightIn(min = 52.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clickable(idle, role = Role.Button, onClickLabel = "Choose where to post") { app.open(PickScreen(if (cross == null) "Post to" else "Crosspost to") { go(it) }) }.heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -353,7 +353,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         if (live.actions.doubt(target) != null) return app.tell("Look for your last post to $place first")
         val words = draftCopy(title.trim(), body.text.trim(), if (kind == Kind.LINK) link.trim() else "", if (kind == Kind.PHOTO) notes() else "", emptyList(), days)
         val open = if (cross != null) "$form?source_id=${cross.id}&composer_entry=crosspost_post_action_bar" else "$form?type=${if (files) "IMAGE" else kind.word}"
-        app.handOver(key, kept(), words, open, if (cross == null) "Post on Reddit" else "Crosspost on Reddit")
+        app.handOver(key, ::kept, words, open, if (cross == null) "Post on Reddit" else "Crosspost on Reddit")
     }
 
     private fun kept() = JSONObject().put("sub", sub).put("kind", kind.name).put("title", title).put("body", body.text).put("link", link).put("adult", adult).put("spoiler", spoiler).put("flair", flair?.id ?: savedFlair)
@@ -395,7 +395,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         if (live == null || !changed) return false
         app.show {
             SheetTitle("Save this post?")
-            SheetRow("Save draft", Icons.Text) { app.hide(); app.keepDraft(key, kept()) { app.tell("Draft saved", "Open drafts") { app.open(DraftsScreen()) } } }
+            SheetRow("Save draft", Icons.Text) { app.hide(); app.keepDraft(key, ::kept) { app.tell("Draft saved", "Open drafts") { app.open(DraftsScreen()) } } }
             SheetRow("Discard", Icons.Trash, colors.danger) { app.hide(); live.drafts.remove(key); app.leave() }
             SheetRow("Keep writing", Icons.Edit) { app.hide() }
         }

@@ -60,14 +60,14 @@ class ReplyScreen(private val id: String, private val post: String, private val 
     private fun send(app: App, live: Live) {
         if (live.actions.doubt(Actions.target("comment", id)) != null) return app.tell("Look for your last comment here first")
         keep(live)
-        app.handOver(key, script.text, script.text.trim(), path, "Comment on Reddit") { app.reread(live, post) }
+        app.handOver(key, { script.text }, script.text.trim(), path, "Comment on Reddit") { app.reread(live, post) }
     }
 
     override val steady get() = true
 
     override fun back(app: App): Boolean {
         if (script.text.isNotBlank()) app.live?.let(::keep)
-        return app.leaving(key, script.text, script.text.isNotBlank(), "Keep this comment?", "It will be here when you come back to this post.")
+        return app.leaving(key, { script.text }, script.text.isNotBlank(), "Keep this comment?", "It will be here when you come back to this post.")
     }
 }
 
@@ -146,7 +146,7 @@ class EditScreen(private val id: String, private val sub: String, private val li
 
     private fun send(app: App, live: Live) {
         keep(live)
-        app.handOver(key, script.text, script.text.trim(), link, if (whole) "Edit post" else "Edit comment") { app.reread(live, if (whole) id else parent.orEmpty()) }
+        app.handOver(key, { script.text }, script.text.trim(), link, if (whole) "Edit post" else "Edit comment") { app.reread(live, if (whole) id else parent.orEmpty()) }
     }
 
     override val steady get() = true
@@ -154,7 +154,7 @@ class EditScreen(private val id: String, private val sub: String, private val li
     override fun back(app: App): Boolean {
         if (!ready) return false
         app.live?.let(::keep)
-        return app.leaving(key, script.text, script.text != before, "Keep your changes?", "They stay on this phone until you discard them.")
+        return app.leaving(key, { script.text }, script.text != before, "Keep your changes?", "They stay on this phone until you discard them.")
     }
 }
 

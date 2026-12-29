@@ -78,13 +78,13 @@ class MessageScreen(private val to: String = "", title: String = "", private val
     private fun send(app: App, live: Live) {
         val whom = whom()
         if (live.actions.doubt(Actions.target("message", whom)) != null) return app.tell("Look for your last message to $whom first")
-        app.handOver(key, savedMessage(), title.trim() + "\n\n" + text.trim(), "/message/compose/?to=$whom", "Message $whom")
+        app.handOver(key, ::savedMessage, title.trim() + "\n\n" + text.trim(), "/message/compose/?to=$whom", "Message $whom")
     }
 
     override val steady get() = true
 
     private fun savedMessage() = JSONObject().put("to", name).put("title", title).put("text", text).toString()
-    override fun back(app: App) = app.leaving(key, savedMessage(), text.isNotBlank() || title != first || name != to, "Keep this message?", "It stays in your drafts on this phone.")
+    override fun back(app: App) = app.leaving(key, ::savedMessage, text.isNotBlank() || title != first || name != to, "Keep this message?", "It stays in your drafts on this phone.")
 
     companion object {
         private const val JOIN = "message:join:"
