@@ -146,8 +146,11 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** An appearance setting was changed while their file is damaged. The file is only touched once the account is chosen. */
     private suspend fun mend() = tell(when {
         profiles.choosing -> "This change lasts until you close the app. Change it again after you choose an account to keep it."
-        appearance.mend(context.applicationContext) -> "Your change was saved. A copy of the damaged settings file was kept."
-        else -> "The settings file couldn’t be copied, so this change lasts only until you close the app."
+        else -> when (appearance.mend(context.applicationContext)) {
+            Appearance.Mended.SAVED -> "Your change was saved. A copy of the damaged settings file was kept."
+            Appearance.Mended.NOT_COPIED -> "The damaged settings file couldn’t be copied, so it stays as it is. Your change lasts only until you close the app."
+            Appearance.Mended.NOT_SAVED -> "A copy of the damaged settings file was kept, but your change couldn’t be saved. It lasts until you close the app. Change it again to try once more."
+        }
     })
 
     fun begin(session: Session, mountAction: suspend () -> Unit): Live {

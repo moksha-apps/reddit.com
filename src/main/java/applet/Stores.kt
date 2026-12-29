@@ -48,13 +48,13 @@ internal fun Context.keepAside(name: String) = runCatching {
 internal enum class Emptied { DONE, NOT_COPIED, NOT_REPLACED }
 
 /**
- * Keeps the bytes stored under [name], then takes [out] of the store and writes it anew. With nothing left in it that
- * is an empty one. The damaged file is only given up once its copy is on the disk.
+ * Keeps the bytes stored under [name], then writes an empty store in their place. The damaged file is only given up once
+ * its copy is on the disk.
  */
-internal fun Context.empty(name: String, out: Set<String> = emptySet()): Emptied {
+internal fun Context.empty(name: String): Emptied {
     if (!keepAside(name)) return Emptied.NOT_COPIED
     val prefs = getSharedPreferences(name, Context.MODE_PRIVATE)
-    if (!prefs.edit().apply { out.forEach(::remove) }.putString(MARK, "").commit()) return Emptied.NOT_REPLACED
+    if (!prefs.edit().putString(MARK, "").commit()) return Emptied.NOT_REPLACED
     prefs.edit().remove(MARK).apply()
     return Emptied.DONE
 }

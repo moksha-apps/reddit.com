@@ -33,6 +33,8 @@ class Appearance(private val store: SharedPreferences, unreadable: Boolean = fal
     /** What was chosen here while the file is damaged. */
     private val waiting = mutableMapOf<String, Any>()
     private val mending = Mutex()
+    /** The damaged file, as it was found, is on the disk a second time. */
+    private var copied = false
     internal var waits: () -> Unit = {}
     var look by choice("look", Look.MOKSHA, Look.entries)
     var density by choice("density", Density.CARD, Density.entries)
@@ -69,18 +71,30 @@ class Appearance(private val store: SharedPreferences, unreadable: Boolean = fal
         if (damaged) { waiting[key] = value; waits() } else store.edit().store(key, value).apply()
     }
 
+    /** How an attempt to store choices in the place of a damaged file ended. */
+    internal enum class Mended { SAVED, NOT_COPIED, NOT_SAVED }
+
     /**
      * Copies the damaged file, takes out what can't be read and stores what was chosen since. Only a choice somebody made
-     * may lead here, never a read. False when the file could not be copied or replaced: it is then as it was, and the
-     * choices still wait.
+     * may lead here, never a read. It is over once the disk has every choice. Until then all of them still wait.
      */
-    internal suspend fun mend(context: Context): Boolean = mending.withLock {
-        if (!damaged) return@withLock true
-        if (withContext(Dispatchers.IO) { context.empty("appearance", wrong) } != Emptied.DONE) return@withLock false
+    internal suspend fun mend(context: Context): Mended = mending.withLock {
+        if (!damaged) return@withLock Mended.SAVED
+        if (!copied) copied = withContext(Dispatchers.IO) { context.keepAside("appearance") }
+        if (!copied) return@withLock Mended.NOT_COPIED
+        // Another choice can be made while the disk works, so it goes round until none is left.
+        while (waiting.isNotEmpty()) {
+            val now = waiting.toMap()
+            val out = wrong.toList()
+            val saved = withContext(Dispatchers.IO) {
+                store.edit().apply { out.forEach(::remove); for ((key, value) in now) store(key, value) }.commit()
+            }
+            if (!saved) return@withLock Mended.NOT_SAVED
+            wrong.clear()
+            for ((key, value) in now) waiting.remove(key, value)
+        }
         damaged = false
-        store.edit().apply { for ((key, value) in waiting) store(key, value) }.apply()
-        waiting.clear()
-        true
+        Mended.SAVED
     }
 
     private inline fun <reified T> value(key: String): T? {
