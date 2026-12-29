@@ -18,7 +18,11 @@ import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
@@ -90,19 +94,44 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         DebugControls.install(this)
         pace.follow(applicationContext, scope.coroutineContext.job)
+        open()
+    }
+
+    private var reading: Job? = null
+
+    /** Reads what the phone stored and starts from it. Without all of it nothing starts, and the page only offers to read it again. */
+    private fun open() {
+        if (reading?.isActive == true || app != null) return
         val held = hold()
-        scope.launch {
+        reading = scope.launch {
             // Files, folders and the check for damage are read here. The main thread only gets the results.
             var note: String? = null
-            val (appearance, profiles) = withContext(Dispatchers.IO) {
-                Appearance.read(applicationContext) { note = it } to Profiles(applicationContext).also { it.inspect() }
+            val stored = try {
+                withContext(Dispatchers.IO) { Appearance.read(applicationContext) { note = it } to Profiles(applicationContext).also { it.inspect() } }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
+            if (stored == null) unread()
+            else {
+                val app = App(this@MainActivity, stored.first, scope, stored.second)
+                begin(app)
+                note?.let { app.tell(it) }
             }
-            val app = App(this@MainActivity, appearance, scope, profiles)
-            begin(app)
-            note?.let { app.tell(it) }
             held.close()
         }
     }
+
+    /** Which accounts and settings there are is not known here. So it is not the first start, and nothing may be stored or signed in. */
+    private fun unread() = setContentView(ComposeView(this).apply {
+        setBackgroundColor(MokshaLight.ground.argb())
+        setContent {
+            Themed(MokshaLight) {
+                Box(Modifier.fillMaxSize().background(colors.ground).systemBarsPadding().verticalScroll(rememberScrollState()), Alignment.Center) {
+                    Blank("Your accounts and settings couldn’t be read", "Nothing on this phone was changed. If trying again doesn’t help, close the app and open it once more.",
+                        art = Art.PEAK, action = "Try again") { open() }
+                }
+            }
+        }
+    })
 
     /**
      * Keeps the first frame back until this is closed, so the phone goes on showing its start picture and not an empty
