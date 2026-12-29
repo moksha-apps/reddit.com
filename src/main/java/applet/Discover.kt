@@ -163,17 +163,19 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
     @Composable
     override fun Draw(app: App, live: Live) {
         val focus = LocalFocusManager.current
-        val front = LocalFront.current
-        LaunchedEffect(text, writing, inside, front.value) {
+        // In sight and in use: no sheet, question, other page or link from outside over it, and the applet itself in front.
+        val used by remember(app) { derivedStateOf { app.shows(this) && app.incoming == null } }
+        LaunchedEffect(text, writing, inside, used) {
             val words = text.trim()
+            fun wanted() = used && writing && inside.isEmpty() && text.trim() == words
             if (!writing || words != hinted) { ideas = emptyList(); hinted = "" }
             // What is typed goes to Reddit only while this page is the one being used.
-            if (!front.value || hinted.isNotEmpty() || !writing || suggestionsBlocked || inside.isNotEmpty() || words.length < 2 ||
+            if (!wanted() || hinted.isNotEmpty() || suggestionsBlocked || words.length < 2 ||
                 words.removePrefix("/").startsWith("r/", true) || text.startsWith("u/")) return@LaunchedEffect
             delay(Motion.typing)
-            if (!front.value) return@LaunchedEffect
-            val reply = live.reader.read("search", "at" to Site.search(words, "communities", "", "", ""), wanted = { front.value })
-            if (!front.value) return@LaunchedEffect
+            if (!wanted()) return@LaunchedEffect
+            val reply = live.reader.read("search", "at" to Site.search(words, "communities", "", "", ""), wanted = ::wanted)
+            if (!wanted()) return@LaunchedEffect
             if (reply.good) {
                 hinted = words
                 live.marks.take(reply.rows)
