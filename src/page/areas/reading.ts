@@ -1,6 +1,6 @@
 import type { Area, Effect, Read, Result, Row } from "../area.ts";
 import { bring, need, Unready } from "../controls.ts";
-import { attr, has, link, number, pause, time, unwrap, words } from "../dom.ts";
+import { attr, has, link, number, pause, time, until, unwrap, words } from "../dom.ts";
 import { commentVote, following, leads, place, post, posts, POST_VOTES, stray } from "../posts.ts";
 import { rich } from "../rich.ts";
 import { html, MORE, publicHtml } from "../transport.ts";
@@ -83,23 +83,43 @@ const body = (root: Document): ParentNode => {
 
 const POST = /^t3_[a-z0-9]+$/;
 
-/** The one arrow of a post for this vote, or null when there is none, or more than one. */
-function arrow(node: HTMLElement, way: "upvote" | "downvote"): HTMLElement | null {
-  const all = node.shadowRoot?.querySelectorAll<HTMLElement>(`button[${way}]`) ?? [];
+const WAYS = ["upvote", "downvote"] as const;
+/** The one element that fits, or null when there is none, or more than one. */
+const only = (root: ParentNode | null | undefined, selector: string): HTMLElement | null => {
+  const all = root?.querySelectorAll<HTMLElement>(selector) ?? [];
   return all.length === 1 ? all[0]! : null;
+};
+
+/**
+ * Both arrows of a post, or null unless everything around them names this very post: its link, the bar of its buttons
+ * and the part that holds the arrows, which also says that somebody is signed in. Each arrow has to say one direction
+ * only, in both places where it says so, and be usable.
+ */
+function arrows(node: HTMLElement): { up: HTMLElement; down: HTMLElement } | null {
+  const id = attr(node, "id");
+  const bar = only(node.shadowRoot, "rpl-action-bar");
+  const holder = only(bar, "shreddit-vote-animations");
+  if (!POST.test(id) || !leads(attr(node, "permalink"), id) || attr(bar, "thing-id") !== id || attr(holder, "thing-id") !== id || !has(holder, "logged-in")) return null;
+  const [up, down] = WAYS.map((way, index) => {
+    const button = only(holder, `button[${way}]`);
+    const plain = button && !button.hasAttribute(WAYS[1 - index]!) && attr(button, "data-action-bar-action") === way &&
+      !button.hasAttribute("disabled") && attr(button, "aria-disabled") !== "true";
+    // A second arrow anywhere else in the card makes it unclear which one belongs to it.
+    return plain && only(node.shadowRoot, `button[${way}]`) === button ? button : null;
+  });
+  return up && down ? { up, down } : null;
 }
 
-/** The post's own mark and both of its arrows, or null while they do not all say the same or its link names another post. */
+/** How the post stands, or null while its own mark and its two arrows do not all say the same. */
 function voted(node: HTMLElement): number | null {
-  if (!leads(attr(node, "permalink"), attr(node, "id"))) return null;
   const vote = POST_VOTES[attr(node, "vote-type")];
-  const [up, down] = [arrow(node, "upvote"), arrow(node, "downvote")];
-  return vote !== undefined && up !== down && attr(up, "aria-pressed") === String(vote === 1) && attr(down, "aria-pressed") === String(vote === -1) ? vote : null;
+  const both = arrows(node);
+  return both && vote !== undefined && attr(both.up, "aria-pressed") === String(vote === 1) && attr(both.down, "aria-pressed") === String(vote === -1) ? vote : null;
 }
 
 /**
- * The upvote of a post, given and taken back. Reddit's card carries the post's ID, and the arrow stands in that very
- * element. How a post looks after a downvote was not observed, so that arrow is never pressed.
+ * The upvote of a post that has no vote yet. How a post looks after a vote was not observed, so nothing is ever taken
+ * back here, and the downvote is never pressed.
  */
 const votePost: Effect = {
   async bring(id, signal) {
@@ -108,15 +128,14 @@ const votePost: Effect = {
     const all = host.querySelectorAll<HTMLElement>(`shreddit-post[id="${id}"]`);
     const node = all[0];
     if (all.length !== 1 || !node || !leads(attr(node, "permalink"), id)) throw new Unready("missing");
-    await need(() => voted(node) !== null, signal);
+    await need(() => node.shadowRoot?.querySelector("button[upvote]"), signal);
+    // The arrows are there. What they say settles at once, or it is not what is known here.
+    if (!await until(() => voted(node) !== null, signal, 1500)) throw new Unready("unclear");
     return node;
   },
   state: voted,
-  control: (node, from, to) => from + to === 1 && from * to === 0 ? arrow(node, "upvote") : null,
-  request(id, to) {
-    const voteState = to === 1 ? "UP" : "NONE";
-    return { operation: "UpdatePostVoteState", input: { postId: id, voteState }, reply: "updatePostVoteState", state: { voteState } };
-  },
+  control: (node, from, to) => from === 0 && to === 1 ? arrows(node)?.up ?? null : null,
+  request: to => ({ operation: "UpdatePostVoteState", target: "postId", field: "voteState", state: to === 1 ? "UP" : "NONE", reply: "updatePostVoteState" }),
 };
 
 function pages(page: typeof publicHtml): Record<string, Read> {

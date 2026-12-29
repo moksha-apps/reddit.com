@@ -1,26 +1,29 @@
 import type { Command, FeedHandle, NetResponse } from "@moksha/page";
 import type { Ask, Effect } from "./area.ts";
 import { areas } from "./areas/index.ts";
-import { clear, Unready } from "./controls.ts";
+import { clear, leave, Unready } from "./controls.ts";
 import { attr, wait } from "./dom.ts";
 import { account } from "./identity.ts";
-import { note, settled } from "./record.ts";
+import { note } from "./record.ts";
 import { Refused } from "./transport.ts";
 
 /** A change that was asked for: this effect on this thing, from the state the reader saw to the one they chose. */
 interface Wanted { kind: string; id: string; from: number; to: number }
 /** Its control, found in the part of the page that carries the thing's own ID. */
 interface Prepared extends Wanted { key: string; effect: Effect; node: HTMLElement; target: HTMLElement; feed: FeedHandle }
-interface Attempt { target: string; submissionId: string; attemptId: string; startedAt: number; prepared: Prepared; said?: { accepted: boolean; message: string } }
+/** One press that went out, until it is known how it ended. Reddit's own part stays on the page that long. */
+interface Attempt extends Press { startedAt: number; prepared: Prepared; away: () => void; said?: Verdict }
+interface Verdict { accepted: boolean; message: string }
 
 const RECENT_MAX = 60;
-/** How long after a press a request can still be its own, when what was heard is judged, and when the host stops waiting for that. */
+/** How long after a press a request can still be its own, and when what was heard is judged. */
 const SEND_MS = 2_000;
 const JUDGE_MS = 8_000;
-const DEADLINE_MS = 10_000;
 const MARK = "data-mk-control";
 let current: Prepared | null = null;
-let active: Attempt | null = null;
+let marks = 0;
+/** The presses without an end yet, one for each thing at most. They end on their own, in any order. */
+const open = new Set<Attempt>();
 
 function find(kind: string): Effect {
   const effect = areas.map(area => area.effects?.[kind]).find(Boolean);
@@ -42,7 +45,11 @@ const accepted = ({ kind, id }: Wanted) => { const last = recent.get(`${kind} ${
 /** Prepares one control while the applet watches this key. The page holds one at a time. */
 export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle) {
   release();
-  signal.addEventListener("abort", () => { if (!current || current.key === key) release(); });
+  signal.addEventListener("abort", () => {
+    if (!current || current.key === key) release();
+    // Nobody waits for this one any more, so it ends without an answer.
+    for (const attempt of [...open]) if (attempt.key === key) end(attempt, { phase: "unsure" });
+  });
   feed.set({ phase: "preparing" });
   try {
     const ask = JSON.parse(key) as Ask;
@@ -66,7 +73,7 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
       if (now !== wanted.from) return feed.set({ phase: "changed", now });
       const target = effect.control(node, now, wanted.to);
       if (!target) throw new Unready("unclear");
-      target.setAttribute(MARK, "press");
+      target.setAttribute(MARK, String(++marks));
       current = { ...wanted, key, effect, node, target, feed };
       return feed.set({ phase: "ready" });
     }
@@ -90,82 +97,110 @@ function allows({ effect, node, target, id, from, to }: Prepared, element: Eleme
 
 interface Press { owner: string; target: string; submissionId: string; attemptId: string; key: string }
 
-/** Presses the prepared control once. The attempt is noted right before the press and at no other time. */
+/**
+ * Presses the prepared control once. It returns right after the press without waiting for Reddit, so the host has the
+ * press as not confirmed and the next one can go out. What Reddit says is heard below, for each press on its own.
+ */
 export const press: Command<Press> = (_, args) => {
   const prepared = current;
   if (!prepared || prepared.key !== args.key || !prepared.target.isConnected) throw new Error("The control is no longer ready");
   return {
-    steps: [{ op: "click" as const, target: { css: `[${MARK}="press"]`, pierce: true }, force: true }],
+    steps: [{ op: "click" as const, target: { css: `[${MARK}="${prepared.target.getAttribute(MARK)}"]`, pierce: true }, force: true }],
     guard: (element: Element | null) => {
-      if (current !== prepared || !allows(prepared, element, args.owner)) {
+      const twice = [...open].some(attempt => attempt.target === args.target);
+      if (twice || current !== prepared || !allows(prepared, element, args.owner)) {
         // Nothing was pressed, and the applet hears so.
         note(args, false);
         prepared.feed.set({ phase: "handed" });
         return false;
       }
-      active = { target: args.target, submissionId: args.submissionId, attemptId: args.attemptId, startedAt: Date.now(), prepared };
-      const attempt = active;
+      current = null;
+      const attempt: Attempt = { ...args, startedAt: Date.now(), prepared, away: leave() };
+      open.add(attempt);
       setTimeout(() => judge(attempt), JUDGE_MS);
       return true;
     },
-    until: () => settled(args.submissionId),
-    deadlineMs: DEADLINE_MS,
+    deadlineMs: 10_000,
   };
 };
 
-const parse = (text: string | undefined): any => { try { return JSON.parse(text ?? ""); } catch { return null; } };
+/** Ends one press and takes its part off the page. */
+function end(attempt: Attempt, said: { phase: "unsure" } | { phase: "answered" } & Verdict) {
+  if (!open.delete(attempt)) return;
+  attempt.away();
+  attempt.prepared.feed.set(said);
+}
 
-/** Whether every field in [wanted] is in [value] just so. */
-const says = (value: any, wanted: Record<string, string>) => Object.entries(wanted).every(([name, one]) => value?.[name] === one);
+const parse = (text: string | undefined): any => { try { return JSON.parse(text ?? ""); } catch { return null; } };
+const plain = (value: any): value is Record<string, any> => typeof value === "object" && value !== null && !Array.isArray(value);
+/** Whether a list of errors is there and empty, or not there at all. Any other shape is not known. */
+const clean = (errors: unknown) => errors == null || Array.isArray(errors) && errors.length === 0;
 
 /**
- * What a reply says about the press: Reddit took it, or refused it by saying so. Null when it says neither, says it of
- * another field or names another state, as an empty reply or a failure of its servers does. Reddit may have done it
- * all the same then.
+ * What a reply says about the press: Reddit took it, or refused it. Null when any part of it says something else, such
+ * as another post, another state or an error beside a yes, or when the new state is missing. Reddit may have done it all
+ * the same then.
  */
-function verdict({ status, body }: NetResponse, field: string, state: Record<string, string>): { accepted: boolean; message: string } | null {
+function verdict({ status, body }: NetResponse, { effect, id, from, to }: Prepared): Verdict | null {
+  const { reply: name, field, state } = effect.request(to);
   const reply = parse(body);
-  const value = reply?.data?.[field];
-  if (!value || Object.keys(reply.data).length !== 1) return null;
-  const wrong = [...(value.errors ?? []), ...(value.fieldErrors ?? [])];
-  if (status < 500 && value.ok === false) return { accepted: false, message: typeof wrong[0] === "string" ? wrong[0] : String(wrong[0]?.message ?? "") };
-  return status === 200 && !reply.errors?.length && !wrong.length && value.ok === true && says(value, state) ? { accepted: true, message: "" } : null;
+  if (status !== 200 || !plain(reply) || !clean(reply.errors) || !plain(reply.data) || Object.keys(reply.data).join() !== name) return null;
+  const value = reply.data[name];
+  if (!plain(value) || (JSON.stringify(value).match(/\bt[1-9]_[a-z0-9]+\b/g) ?? []).some(one => one !== id)) return null;
+  if (value.ok === true) return clean(value.errors) && clean(value.fieldErrors) && value[field] === state ? { accepted: true, message: "" } : null;
+  if (value.ok !== false || value[field] != null && value[field] !== effect.request(from).state) return null;
+  const wrong = [value.errors, value.fieldErrors].find(errors => Array.isArray(errors) && errors.length)?.[0];
+  const message = typeof wrong === "string" ? wrong : wrong?.message;
+  return { accepted: false, message: typeof message === "string" ? message : "" };
+}
+
+/** Whether a request is this very change, may be about the same thing, or is about something else. */
+function about(sent: any, { effect, id, to }: Prepared): "same" | "unclear" | "other" {
+  if (!plain(sent) || typeof sent.operation !== "string") return "unclear";
+  const { operation, target, field, state } = effect.request(to);
+  if (sent.operation !== operation) return /vote/i.test(sent.operation) && JSON.stringify(sent).includes(`"${id}"`) ? "unclear" : "other";
+  const input = sent.variables?.input;
+  if (typeof input?.[target] !== "string") return "unclear";
+  return input[target] !== id ? "other" : input[field] === state ? "same" : "unclear";
 }
 
 /**
- * Hears the replies that fit the press: the request left right after it and carries the same operation, the same thing
- * and the same direction, each in its own field. Nothing in it names the press itself, so a reply can never be proven to
- * be its own. With a second such request, one whose time or words are not known, or a reply that says neither yes nor no, the press
- * stays without an answer. A request that never got a reply can't be seen here.
+ * Hears the replies to the page's own requests, and gives each to the press it fits: the same operation, the same thing
+ * and the same direction, sent right after the press. Nothing in it names the press itself. So with anything else about
+ * the same thing before the press is judged, or a request that can't be read or timed, the press stays without an
+ * answer. A request that never got a reply can't be seen here.
  */
 export function settle(response: NetResponse) {
-  const attempt = active;
-  if (!attempt || response.method !== "POST") return;
-  const { sentAt } = response;
-  if (sentAt !== undefined && (sentAt < attempt.startedAt || sentAt > attempt.startedAt + SEND_MS)) return;
-  const { origin, pathname } = new URL(response.url, location.origin);
-  if (origin !== location.origin || !/^\/svc\/shreddit\/graphql\/?$/.test(pathname)) return;
-  const { prepared } = attempt;
-  const sent = parse(response.requestBody);
-  const { operation, input, reply, state } = prepared.effect.request(prepared.id, prepared.to);
-  // What a request asked for that can't be read may be the same thing too.
-  if (sent === null) { active = null; return; }
-  if (sent.operation !== operation || !says(sent.variables?.input, input)) return;
-  const said = verdict(response, reply, state);
-  if (!said || attempt.said || sentAt === undefined) active = null;
-  else attempt.said = said;
+  if (!open.size || response.method !== "POST") return;
+  try {
+    const { origin, pathname } = new URL(response.url, location.origin);
+    if (origin !== location.origin || !/^\/svc\/shreddit\/graphql\/?$/.test(pathname)) return;
+    const sent = parse(response.requestBody);
+    const { sentAt } = response;
+    for (const attempt of [...open]) {
+      const fits = about(sent, attempt.prepared);
+      if (fits === "other") continue;
+      const own = fits === "same" && !attempt.said && account(document) === attempt.owner &&
+        sentAt !== undefined && sentAt >= attempt.startedAt && sentAt <= attempt.startedAt + SEND_MS;
+      const said = own ? verdict(response, attempt.prepared) : null;
+      if (said) attempt.said = said;
+      else end(attempt, { phase: "unsure" });
+    }
+  } catch {
+    // What this reply was about is not known, so it may be about any of them.
+    for (const attempt of [...open]) end(attempt, { phase: "unsure" });
+  }
 }
 
 /** Takes the one reply that was heard, once the replies to other requests of that time had theirs to arrive. */
 function judge(attempt: Attempt) {
-  if (active !== attempt) return;
-  active = null;
+  if (!open.has(attempt)) return;
   const { said, prepared } = attempt;
-  if (!said) return;
+  if (!said || account(document) !== attempt.owner) return end(attempt, { phase: "unsure" });
   if (said.accepted) {
     if (recent.size > RECENT_MAX) recent.clear();
     recent.set(`${prepared.kind} ${prepared.id}`, { to: prepared.to, at: Date.now() });
   }
   note(attempt, said.accepted);
-  prepared.feed.set({ phase: "answered", ...said });
+  end(attempt, { phase: "answered", ...said });
 }
