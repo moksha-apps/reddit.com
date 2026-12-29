@@ -26,8 +26,8 @@ object Json : Codec<JSONObject> {
 }
 
 /**
- * [DONE] is a change that Reddit's reply to this very press proved. [SAME] means that nothing was pressed, because it
- * already stood so. [CHANGED] means that nothing was pressed, because it did not stand as the reader saw it. [HELD] means
+ * [DONE] is a change that Reddit's only fitting reply after the press confirmed. [SAME] means that nothing was pressed,
+ * because it already stood so. [CHANGED] means that nothing was pressed, because it did not stand as the reader saw it. [HELD] means
  * that nothing was pressed, because an earlier attempt for it is not settled. [FAILED] means that Reddit has nothing of it.
  */
 enum class Outcome { DONE, SAME, CHANGED, HELD, FAILED, UNSURE }

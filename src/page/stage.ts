@@ -14,7 +14,7 @@ interface Prepared extends Wanted { key: string; effect: Effect; node: HTMLEleme
 interface Attempt { target: string; submissionId: string; attemptId: string; startedAt: number; prepared: Prepared; heard?: boolean }
 
 const RECENT_MAX = 60;
-/** How long after a press its own request can leave, how long its reply is waited for, and how long another may follow it. */
+/** How long after a press a request can still be its own, how long a reply is waited for, and how long after both another one is listened for. */
 const SEND_MS = 2_000;
 const REPLY_MS = 14_000;
 const SECOND_MS = 400;
@@ -133,9 +133,10 @@ function verdict({ status, body }: NetResponse, field: string, state: Record<str
 }
 
 /**
- * Reads Reddit's reply to the press. It counts only when its request left right after the press and carries the same
- * operation, the same thing and the same direction, each in its own field. The website can only be heard, not asked
- * which of its requests this press caused. So a second one that fits leaves the press without an answer, like none does.
+ * Reads a reply that fits the press: its request left right after it and carries the same operation, the same thing and
+ * the same direction, each in its own field. Nothing in it names the press itself, so another such request in that time
+ * could be the one it caused. The reply counts only once that time is over and no second one came, else the press stays
+ * without an answer. A request that never got a reply can't be seen here.
  */
 export function settle(response: NetResponse) {
   const attempt = active;
@@ -158,5 +159,5 @@ export function settle(response: NetResponse) {
     }
     note(attempt, said.accepted);
     prepared.feed.set({ phase: "answered", ...said });
-  }, SECOND_MS);
+  }, Math.max(0, attempt.startedAt + SEND_MS - Date.now()) + SECOND_MS);
 }
