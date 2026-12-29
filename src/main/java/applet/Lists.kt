@@ -80,7 +80,8 @@ class Listing(private val live: Live, private val kind: String, private val at: 
     private fun sameOwner() = live.account.ownerScope == owner && guest == (live.account.phase == Phase.GUEST)
 
     fun start() { if (!failed && !loaded && !interrupted && job?.isActive != true) load("") }
-    fun more() { if (loaded && next.isNotEmpty() && job?.isActive != true && (!failed || old)) load(next) }
+    /** The next part. After an interruption the read that was cut short comes first, so nothing takes its place. */
+    fun more() { if (!interrupted && loaded && next.isNotEmpty() && job?.isActive != true && (!failed || old)) load(next) }
     fun retry(onReturn: Boolean = false) {
         if (job?.isActive == true) return
         if (!onReturn && live.account.phase == Phase.GUEST) {
@@ -93,8 +94,14 @@ class Listing(private val live: Live, private val kind: String, private val at: 
     }
     /** Does an interrupted read again once the same person is proven. For somebody else this list is over. */
     suspend fun resume() {
-        live.account.proof.first { it > 0L }
-        if (interrupted && job?.isActive != true && sameOwner()) load(lastRequest)
+        // It can be cut short again at once, so it goes on until one read came through.
+        while (interrupted && sameOwner()) {
+            live.account.proof.first { it > 0L }
+            snapshotFlow { live.account.covered || live.account.phase != Phase.READY }.first { !it }
+            if (!interrupted || !sameOwner()) return
+            if (job?.isActive != true) load(lastRequest)
+            job?.join()
+        }
     }
     suspend fun refresh(): Boolean {
         job?.cancelAndJoin()
@@ -104,7 +111,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         return !failed
     }
     /** Reddit's first part is only a few posts, so the second is on its way before anybody scrolls. */
-    fun fill() { if (lastRequest.isEmpty() && rows.size < 8 && !failed) more() }
+    fun fill() { if (!interrupted && lastRequest.isEmpty() && rows.size < 8 && !failed) more() }
     fun drop(id: String) { rows.removeAll { it.id == id } }
 
     private fun load(from: String) {
