@@ -8,6 +8,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.SystemClock
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.runtime.*
@@ -16,6 +17,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -36,8 +38,16 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     /** The first frame is drawn, so the still picture can go. */
     var drawn by mutableStateOf(false)
         private set
-    /** The reader pressed for the sound of [film]. From the first sound on that holds for one [player] and no other. */
-    private class Press(val film: String) { var player: MediaPlayer? = null }
+    /**
+     * The reader pressed for the sound of [film]. From the first sound on that holds for one [player] and no other. The sound
+     * has to start before [end], which stays the same when another player takes over. Sound that comes later is a surprise.
+     */
+    private class Press(val film: String) {
+        val end = SystemClock.elapsedRealtime() + PATIENCE
+        var player: MediaPlayer? = null
+        var heard = false
+        val late get() = !heard && SystemClock.elapsedRealtime() >= end
+    }
     private var press by mutableStateOf<Press?>(null)
     val muted get() = press == null
     /** What the reader asked for last. It also holds while a video loads: every callback looks here before it starts anything. */
@@ -125,11 +135,18 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     fun sound(film: String, there: Boolean) { if (!muted) silence() else if (there && film.isNotEmpty() && film == current) hear(film) }
 
     /** The reader just pressed for the sound of [film]. Only what handles that press may call this. */
-    fun hear(film: String) { if (silence()) { press = Press(film); raise() } }
+    fun hear(film: String) {
+        if (!silence()) return
+        val mine = Press(film)
+        press = mine
+        scope.launch { delay(PATIENCE); if (press === mine && !mine.heard) silence() }
+        raise()
+    }
 
     /** The only place that gives a player a volume: that of the film the reader pressed for, once it plays. */
     private fun raise() {
         val press = press ?: return
+        if (press.late) { silence(); return }
         val film = player?.takeIf { prepared } ?: return
         if (press.film != current || (press.player ?: film) !== film) { silence(); return }
         if (press.player == null) {
@@ -137,7 +154,8 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             press.player = film
         }
         runCatching { film.setVolume(1f, 1f) }
-        if (voice == null) speak() else if (spoken) runCatching { voice?.setVolume(1f, 1f) }
+        if (sounds.isEmpty()) { if (runCatching { film.isPlaying }.getOrDefault(false)) press.heard = true }
+        else if (voice == null) speak() else if (spoken) runCatching { voice?.setVolume(1f, 1f) }
     }
 
     /**
@@ -168,10 +186,17 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
             next.setVolume(0f, 0f)
             next.setDataSource(context, Uri.parse(sounds))
             next.setOnErrorListener { _, _, _ -> if (voice === next) silence(); true }
-            next.setOnSeekCompleteListener { if (voice === next && !paused && player === film) runCatching { next.start(); pace(next) } }
+            next.setOnSeekCompleteListener { if (voice === next && !paused && player === film) sing(next) }
             next.setOnPreparedListener { if (voice === next) { spoken = true; raise(); match() } }
             next.prepareAsync()
         }.onFailure { silence() }
+    }
+
+    /** Starts the sound of the [voice], unless it took so long that the reader no longer expects it. */
+    private fun sing(voice: MediaPlayer) {
+        val press = press ?: return
+        if (press.late) { silence(); return }
+        runCatching { voice.start(); press.heard = true; pace(voice) }
     }
 
     /** Brings the sound to where the picture is. */
@@ -184,8 +209,9 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
         if (current.isEmpty()) return
         paused = !paused
         val film = player?.takeIf { prepared } ?: return
+        if (!paused && press?.late == true) silence()
         runCatching { if (paused) film.pause() else { film.start(); pace(film) } }
-        if (paused) rest() else match()
+        if (paused) rest() else { if (press?.player === film) raise(); match() }
     }
 
     private fun rest() { runCatching { voice?.takeIf { spoken && it.isPlaying }?.pause() } }
@@ -356,6 +382,8 @@ class Playback(private val context: Context, private val scope: CoroutineScope, 
     }
 
     companion object {
+        /** How long a press for the sound counts, in milliseconds. */
+        private const val PATIENCE = 8_000L
         fun playable(url: String) = runCatching { java.net.URL(url) }.getOrNull()?.let { it.protocol == "https" && (it.host == "redd.it" || it.host.endsWith(".redd.it")) } == true
     }
 }
