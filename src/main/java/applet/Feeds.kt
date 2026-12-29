@@ -51,11 +51,11 @@ class CustomScreen(private val path: String, private val name: String) : Screen 
     override val address = path
     private var sort by mutableStateOf(Sort.HOT)
     private var span by mutableStateOf(Span.DAY)
-    private val lists = mutableStateMapOf<String, Pair<Listing, LazyListState>>()
+    private val lists = HashMap<String, Pair<Listing, LazyListState>>()
 
     private fun held(live: Live): Pair<Listing, LazyListState> {
         val at = Site.custom(path, sort.name, if (sort == Sort.TOP) span.name else "")
-        return lists[at] ?: (Listing(live, "posts", at) to LazyListState()).also { lists[at] = it }
+        return lists.getOrPut(at) { Listing(live, "posts", at) to LazyListState() }
     }
 
     @Composable
