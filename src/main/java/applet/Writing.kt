@@ -172,7 +172,11 @@ fun ShutNote(app: App, live: Live, text: String = "What this phone saved for thi
 
 /** Offers to start with an empty store. What can't be read is kept aside first, and only the reader decides this. */
 fun App.reopen() = ask("Your saved data can’t be read", "The file with this account’s drafts, history, hidden words and settings on this phone is damaged. It has not been changed. You can start with an empty one. The damaged file is kept on this phone, but nothing here can open it.", "Start empty", "Not now") {
-    scope.launch { tell(if (profiles.reopen()) "Started empty. Drafts and settings are saved again." else "Couldn’t keep a copy of the damaged file, so nothing was changed.") }
+    scope.launch { tell(when (profiles.reopen()) {
+        Emptied.DONE -> "Started empty. Drafts and settings are saved again."
+        Emptied.NOT_COPIED -> "Couldn’t keep a copy of the damaged file, so nothing was changed."
+        Emptied.NOT_REPLACED -> "A copy of the damaged file was kept, but an empty one couldn’t be stored. Nothing new is being saved yet."
+    }) }
 }
 
 /** Says why [draft] could not be stored, on the page that still has the words. */

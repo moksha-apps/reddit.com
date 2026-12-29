@@ -93,10 +93,13 @@ class MainActivity : ComponentActivity() {
         val held = hold()
         scope.launch {
             // Files, folders and the check for damage are read here. The main thread only gets the results.
+            var note: String? = null
             val (appearance, profiles) = withContext(Dispatchers.IO) {
-                Appearance(getSharedPreferences("appearance", MODE_PRIVATE)) to Profiles(applicationContext).also { it.inspect() }
+                Appearance.read(applicationContext) { note = it } to Profiles(applicationContext).also { it.inspect() }
             }
-            begin(App(this@MainActivity, appearance, scope, profiles))
+            val app = App(this@MainActivity, appearance, scope, profiles)
+            begin(app)
+            note?.let { app.tell(it) }
             held.close()
         }
     }

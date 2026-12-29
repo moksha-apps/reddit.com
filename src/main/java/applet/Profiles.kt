@@ -92,14 +92,7 @@ class Profiles(private val context: Context) {
         val before = prefs.all.toMap()
         if (edit.commit()) return true
         prefs.edit().clear().apply {
-            for ((key, value) in before) when (value) {
-                is String -> putString(key, value)
-                is Boolean -> putBoolean(key, value)
-                is Int -> putInt(key, value)
-                is Long -> putLong(key, value)
-                is Float -> putFloat(key, value)
-                is Set<*> -> putStringSet(key, value.mapTo(HashSet()) { it.toString() })
-            }
+            for ((key, value) in before) store(key, value)
         }.apply()
         return false
     }
@@ -225,14 +218,9 @@ class Profiles(private val context: Context) {
         private set
     /** Looks at that on a thread that may wait for the disk, before a session opens and so before anything can be stored there. */
     fun inspect() { shut = !choosing && context.unreadable("local.$current") }
-    /** Keeps the bytes that can't be read and puts an empty store in their place. False when either did not work, and then it stays shut. */
-    suspend fun reopen(): Boolean = withContext(NonCancellable) {
-        shut = !withContext(Dispatchers.IO) {
-            // Android writes nothing when nothing changes, so a value goes in and out again.
-            val prefs = local()
-            context.keepAside("local.$current") && prefs.edit().putString("reopened", "").commit().also { prefs.edit().remove("reopened").apply() }
-        }
-        !shut
+    /** Keeps the bytes that can't be read and puts an empty store in their place. It stays shut unless both worked. */
+    internal suspend fun reopen(): Emptied = withContext(NonCancellable) {
+        withContext(Dispatchers.IO) { context.empty("local.$current") }.also { shut = it != Emptied.DONE }
     }
 
     fun move(id: String, by: Int) {
@@ -402,7 +390,7 @@ class Profiles(private val context: Context) {
         /** The preferences that say something about an account: what the applet keeps, and what the SDK notes about its browsers. */
         val STORES = listOf("profiles.", "local.", "appearance.", "moksha.gecko.", "moksha-site-grants.")
         /** What is left outside of them once a page was open, and the copies of files that could not be read. */
-        val OPENED = listOf("launch-", "renderer-receipts", "moksha-documents", "profiles.", "local.")
+        val OPENED = listOf("launch-", "renderer-receipts", "moksha-documents", "profiles.", "local.", "appearance.")
         /** The keys that [LocalData.save] stores lists under, besides the searches inside one community. */
         val LISTS = setOf("opened", "recents", "hiddenWords", "interests", "rulesread", HIDDEN)
     }
