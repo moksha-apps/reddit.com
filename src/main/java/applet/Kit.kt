@@ -176,7 +176,11 @@ class Bare(val title: String, val detail: String = "", val art: Art? = Art.STILL
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Blank(bare: Bare, modifier: Modifier = Modifier) =
-    if (bare.art == null) Column(modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 28.dp, vertical = 36.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center, Alignment.CenterHorizontally) {
+    if (bare.art == null && bare.action.isNotEmpty()) Column(modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 30.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+        Label(bare.title, Modifier.fillMaxWidth().semantics { heading() }, 18, colors.text, FontWeight.Bold, align = TextAlign.Center)
+        if (bare.detail.isNotEmpty()) Label(bare.detail, Modifier.fillMaxWidth().padding(top = 4.dp), 14, colors.quiet, height = 21f, align = TextAlign.Center)
+        Pill(bare.action, Modifier.padding(top = 11.dp).fillMaxWidth(), height = 46.dp, wide = true, wrap = true, action = bare.run)
+    } else if (bare.art == null) Column(modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 28.dp, vertical = 36.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center, Alignment.CenterHorizontally) {
         Label(bare.title, Modifier.semantics { heading() }, 17, colors.text, FontWeight.Bold, align = TextAlign.Center)
         if (bare.detail.isNotEmpty()) Label(bare.detail, Modifier.padding(top = 4.dp), 14, colors.quiet, height = 21f, align = TextAlign.Center)
     } else Column(modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 44.dp, bottom = 60.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center) {

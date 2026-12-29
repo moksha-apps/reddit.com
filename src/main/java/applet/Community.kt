@@ -139,7 +139,7 @@ class CommunityScreen(val name: String) : Screen {
         section == Section.WIKI -> Bare("No wiki here", "This community has not written one.", Art.STILL)
         guest -> Bare("No posts to show", "Open r/$name on Reddit to check access.", Art.BLOOM)
         about?.closed == true || about?.banned == true -> Bare("No posts yet", "Only some members can post here.", Art.STILL)
-        else -> Bare("No posts yet", "", Art.STILL, "Write the first one") { app.member("post") { app.open(ComposeScreen(name)) } }
+        else -> Bare("No posts yet", "", null, "Write the first one") { app.member("post") { app.open(ComposeScreen(name)) } }
     }
 
     /** Why the community does not open, with the step that can help and always a way back. */
