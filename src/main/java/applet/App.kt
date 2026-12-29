@@ -447,6 +447,8 @@ class Visits(private val scope: CoroutineScope, private val turning: () -> Unit,
         private set
     private val stacks = Tab.entries.associateWith { tab -> mutableStateListOf<Screen>().apply { tab.make?.let { add(it()) } } }
     val stack get() = stacks.getValue(tab)
+    /** Every page that is open, in any tab. */
+    val all get() = stacks.values.flatten()
     val top get() = stack.last()
     /** The page sliding away after Back. */
     var leaving by mutableStateOf<Screen?>(null)

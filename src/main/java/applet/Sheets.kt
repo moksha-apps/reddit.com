@@ -67,8 +67,7 @@ fun Layer(app: App) = DisposableEffect(Unit) { app.layers++; onDispose { app.lay
  */
 @Composable
 fun come(wanted: Boolean, open: () -> Float): State<Boolean> {
-    val here = remember { mutableStateOf(false) }
-    if (!wanted) here.value = false
+    val here = remember(wanted) { mutableStateOf(false) }
     LaunchedEffect(wanted) { if (wanted) { snapshotFlow { open() >= HALF }.first { it }; here.value = true } }
     return here
 }

@@ -91,7 +91,23 @@ class CustomScreen(private val path: String, private val name: String) : Screen 
     }
 
     /** Opens this feed on Reddit, where its name, its communities and the feed itself are changed. */
-    private fun change(live: Live) = live.marks.there("change custom feeds", path, name) { lists.clear(); live.mine.stale() }
+    private fun change(live: Live) = live.marks.there("change custom feeds", path, name) { renew(live) }
+
+    /** The feed may hold other communities now. What is shown stays until Reddit answered, and the other orders are read when they are chosen. */
+    private suspend fun renew(live: Live) {
+        live.mine.stale()
+        val shown = held(live)
+        lists.values.retainAll { it === shown }
+        shown.first.refresh()
+    }
+
+    /** Reads the feed at [path] again wherever it is open. */
+    companion object {
+        suspend fun renew(app: App, live: Live, path: String) {
+            live.mine.stale()
+            app.visits.all.filterIsInstance<CustomScreen>().filter { it.path == path }.forEach { it.renew(live) }
+        }
+    }
 
     override suspend fun top(app: App) { app.live?.let { held(it).second.toTop() } }
 }
@@ -108,7 +124,7 @@ fun FolderSheet(app: App, live: Live, id: String, name: String) {
         now == null -> Label("Loading your custom feeds…", Modifier.padding(horizontal = 16.dp, vertical = 16.dp), 15, colors.quiet)
         !now.good -> Banner("Your custom feeds didn’t load.", action = "Try again") { round++ }
         else -> for (one in now.rows.filterIsInstance<Custom>()) SheetRow(one.name, if (one.added) Icons.Check else Icons.Folder, detail = if (one.added) "Already in this feed. $THERE" else THERE) {
-            live.marks.there("change custom feeds", one.path, one.name) { live.mine.stale() }
+            live.marks.there("change custom feeds", one.path, one.name) { CustomScreen.renew(app, live, one.path) }
         }
     }
     if (!id.matches(COMMUNITY_ID)) Label("Reddit doesn’t show which feeds already hold a person.", Modifier.padding(horizontal = 16.dp, vertical = 10.dp), 13, colors.quiet)

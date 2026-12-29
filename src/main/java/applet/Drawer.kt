@@ -30,7 +30,6 @@ import kotlinx.coroutines.launch
 fun DrawerHost(app: App, live: Live, shut: () -> Boolean) {
     val open = remember { Animatable(0f) }
     var built by remember(live) { mutableStateOf(false) }
-    if (app.drawer) built = true
     LaunchedEffect(live) {
         snapshotFlow { live.fed && (live.mine.loaded || live.mine.failed) }.first { it }
         delay(1_000)
@@ -39,6 +38,7 @@ fun DrawerHost(app: App, live: Live, shut: () -> Boolean) {
     }
     LaunchedEffect(app.drawer) {
         if (!app.drawer) return@LaunchedEffect open.animateTo(0f, Motion.fall()).let { }
+        built = true
         // The frame that shows the panel for the first time is a long one, and would take the first part of the movement with it.
         withFrameNanos { }
         open.animateTo(1f, Motion.rise())

@@ -52,10 +52,10 @@ class HomeScreen : Screen {
         Feed.NEWS -> "/news/"
         else -> "/"
     }
-    private var initialized = false
     private var span by mutableStateOf(Span.DAY)
-    internal var feed by mutableStateOf(Feed.FOR_YOU)
-        private set
+    /** The feed that is shown. Null until the page has been drawn once, which goes by what this account opened with. */
+    private var picked by mutableStateOf<Feed?>(null)
+    internal val feed get() = picked ?: Feed.FOR_YOU
     private var sort by mutableStateOf(Sort.BEST)
     /** The newest post of the last visit to Latest. What is older has been offered before. */
     private var met by mutableLongStateOf(0L)
@@ -72,14 +72,13 @@ class HomeScreen : Screen {
     override fun Draw(app: App, live: Live) {
         val guest = live.account.phase == Phase.GUEST
         val choices = remember(guest) { if (guest) listOf(Feed.POPULAR, Feed.NEWS) else Feed.entries.toList() }
-        if (!initialized) {
-            feed = choices.find { it.name == live.data.read("opening") } ?: choices.first()
-            initialized = true
-        }
-        val pager = rememberPagerState(choices.indexOf(feed).coerceAtLeast(0)) { choices.size }
+        val first = remember(choices) { choices.find { it.name == live.data.read("opening") } ?: choices.first() }
+        val open = picked ?: first
+        LaunchedEffect(Unit) { if (picked == null) picked = first }
+        val pager = rememberPagerState(choices.indexOf(open).coerceAtLeast(0)) { choices.size }
         // A tap on a name moves the pages, and a swipe over the pages moves the name.
-        LaunchedEffect(feed, choices) { val to = choices.indexOf(feed); if (to >= 0 && to != pager.currentPage) pager.animateScrollToPage(to, animationSpec = Motion.page()) }
-        LaunchedEffect(pager, choices) { snapshotFlow { pager.settledPage }.drop(1).collect { at -> choices.getOrNull(at)?.let { if (it != feed) { feed = it; app.bars.show() } } } }
+        LaunchedEffect(open, choices) { val to = choices.indexOf(open); if (to >= 0 && to != pager.currentPage) pager.animateScrollToPage(to, animationSpec = Motion.page()) }
+        LaunchedEffect(pager, choices) { snapshotFlow { pager.settledPage }.drop(1).collect { at -> choices.getOrNull(at)?.let { if (it != (picked ?: first)) { picked = it; app.bars.show() } } } }
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(Icons.Menu, "Communities and feeds") { app.drawer = true }
@@ -91,7 +90,7 @@ class HomeScreen : Screen {
                     Avatar(live.mine.picture, 30.dp, name = me.name)
                 }
             }
-            Tabs(choices, feed, { it.label }) { if (it == feed) app.scope.launch { top(app) } else { feed = it; app.bars.show() } }
+            Tabs(choices, open, { it.label }) { if (it == open) app.scope.launch { top(app) } else { picked = it; app.bars.show() } }
         }) {
             HorizontalPager(pager, Modifier.fillMaxSize(), key = { choices[it].name }, userScrollEnabled = !app.appearance.swipes) { at ->
                 val one = choices[at]
@@ -105,8 +104,8 @@ class HomeScreen : Screen {
                 }
                 val seam = if (one != Feed.LATEST || met == 0L) null else listing.rows.indexOfFirst { it is Post && it.at in 1..met }.takeIf { it > 0 }?.let { listing.rows[it].id }
                 val front = LocalFront.current
-                CompositionLocalProvider(LocalFront provides remember(front, one) { derivedStateOf { front.value && one == feed } },
-                    LocalSeen provides remember(front, one, pager) { derivedStateOf { front.value && (one == feed || pager.isScrollInProgress) } }) {
+                CompositionLocalProvider(LocalFront provides remember(front, one) { derivedStateOf { front.value && one == (picked ?: first) } },
+                    LocalSeen provides remember(front, one, pager) { derivedStateOf { front.value && (one == (picked ?: first) || pager.isScrollInProgress) } }) {
                     Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), viewKey = viewKey, group = if (one == Feed.NEWS) ::stories else null,
                         empty = when (one) {
                             Feed.FOLLOWING -> Bare("Join a community to fill this", "Posts from places you join show here.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }
