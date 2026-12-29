@@ -102,7 +102,9 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                             when (status) {
                                 "unavailable" -> unavailable()
                                 "public" -> {
-                                    if (self != null || covered) unavailable()
+                                    // The page is still being drawn after a move. What was open stays covered, and it gets its time to say who is here.
+                                    if (self != null) again()
+                                    else if (covered) unavailable()
                                     else {
                                         here = false
                                         reader.value = ReaderState.CONNECTED
@@ -145,6 +147,16 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         }
     }
 
+    /** The person known here has to be proven from the start, on a page that names nobody yet. */
+    private fun again() {
+        here = false
+        reader.value = ReaderState.CONNECTED
+        if (phase != Phase.READY) return
+        cover()
+        phase = Phase.STARTING
+        limit()
+    }
+
     /** A failed main document cannot answer feed requests or prove a private owner. */
     fun unavailable() {
         here = false
@@ -168,7 +180,7 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         openingPopular = popular
         replacing = document
         onPopular = false
-        generation++
+        if (self != null) cover() else generation++
         if (phase != Phase.GUEST) phase = Phase.STARTING
         reader.value = ReaderState.WAITING
         here = false
@@ -238,9 +250,11 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     private suspend fun hold() {
         while (here && !visiting && current.value == 0L) {
             val guest = phase == Phase.GUEST
+            val attempt = generation
             prove()
             if (guest) return
-            if (current.value == 0L) delay(1_500)
+            // The page moved during the check. That says nothing against the person, so it is asked again at once.
+            if (current.value == 0L) delay(if (attempt != generation) 40 else 1_500)
         }
     }
 
@@ -257,11 +271,14 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         if (current.value != 0L) return true
         val attempt = generation
         val found = withTimeoutOrNull(12_000) {
+            // Most checks come out right on the first or second try, so the first waits are short.
+            var wait = 30L
             while (!visiting && attempt == generation) {
                 val proven = try { session.verifyAccount(MAIN) } catch (_: ClientFailure) { false }
                 val person = if (proven) read() else null
                 if (person != null) return@withTimeoutOrNull person
-                delay(120)
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(120)
             }
             null
         }
