@@ -60,7 +60,7 @@ function media(post: Element, type: string): Record<string, unknown> | null {
     return found && { t: "image", items: [found] };
   }
   const embed = post.querySelector("shreddit-embed");
-  const thumb = picture(post.querySelector('[slot="thumbnail"] img') ?? box?.querySelector("img[srcset], img") ?? null);
+  const thumb = picture(post.querySelector('[slot="thumbnail"] img') ?? box?.querySelector("img[srcset], img") ?? post.querySelector("img[data-link-preview-image]"));
   if (type === "link" || embed) return { t: "link", ...(thumb ? { items: [thumb] } : {}), from: attr(embed, "providername") };
   return null;
 }

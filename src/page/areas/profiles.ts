@@ -31,7 +31,7 @@ export const profiles: Area = {
       const rows: Row[] = [{
         k: "profile", id: `t2_${about.id}`, name: about.name, place: place.name ?? "", title: plain(place.title), text: plain(place.public_description), at: (about.created_utc ?? 0) * 1000,
         icon: link(plain(about.snoovatar_img) || plain(about.icon_img)), banner: link(plain(place.banner_img)), karma: about.total_karma ?? 0, posts: about.link_karma ?? 0, comments: about.comment_karma ?? 0,
-        followers: place.subscribers ?? 0, followed: place.user_is_subscriber ?? null, blocked: about.is_blocked ?? null, chats: about.accept_chats !== false, follows: about.accept_followers !== false, admin: !!about.is_employee, nsfw: !!place.over_18,
+        followers: place.subscribers ?? 0, followed: place.user_is_subscriber ?? null, blocked: about.is_blocked ?? null, follows: about.accept_followers !== false, admin: !!about.is_employee, nsfw: !!place.over_18,
       }];
       const won = await json(`${base}/trophies.json`, signal).catch(() => null);
       (won?.data?.trophies ?? []).slice(0, 60).forEach((one: any, index: number) => rows.push({ k: "trophy", id: `trophy:${index}`, name: plain(one.data?.name), icon: link(plain(one.data?.icon_70)), text: plain(one.data?.description) }));

@@ -92,7 +92,7 @@ data class About(override val id: String, val name: String, val title: String, v
 @Immutable data class Heading(override val id: String, val title: String) : Row
 @Immutable
 data class Profile(override val id: String, val name: String, val place: String, val title: String, val text: String, val at: Long, val icon: String, val banner: String, val karma: Long,
-                   val posts: Long, val comments: Long, val followers: Long, val followed: Boolean?, val blocked: Boolean?, val chats: Boolean, val follows: Boolean,
+                   val posts: Long, val comments: Long, val followers: Long, val followed: Boolean?, val blocked: Boolean?, val follows: Boolean,
                    val admin: Boolean, val nsfw: Boolean) : Row
 @Immutable data class Trophy(override val id: String, val name: String, val icon: String, val text: String) : Row
 @Immutable data class Notice(override val id: String, val path: String, val icon: String, val title: String, val text: String, val at: Long, val fresh: Boolean) : Row
@@ -166,7 +166,7 @@ fun row(o: JSONObject): Row? {
         "topic" -> Topic(id, s("name"), s("path"))
         "heading" -> Heading(id, s("title"))
         "profile" -> Profile(id, s("name"), s("place"), s("title"), s("text"), n("at"), s("icon"), s("banner"), n("karma"), n("posts"), n("comments"), n("followers"), maybe("followed"), maybe("blocked"),
-            b("chats"), b("follows"), b("admin"), b("nsfw"))
+            b("follows"), b("admin"), b("nsfw"))
         "trophy" -> Trophy(id, s("name"), s("icon"), s("text"))
         "notice" -> Notice(id, s("path"), s("icon"), s("title"), s("text"), n("at"), b("fresh"))
         "message" -> Message(id, s("title"), s("author"), s("sub"), n("at"), b("fresh"), s("path"), blocks(o.optJSONArray("body")), b("reply"), s("to"), s("thread"))

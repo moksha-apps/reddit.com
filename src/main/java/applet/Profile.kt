@@ -184,7 +184,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                 tie.blocked == true -> Pill("Unblock on Reddit", Modifier.padding(top = 6.dp).fillMaxWidth(), quiet = true, height = 46.dp, wide = true) { live.marks.human(name, "unblock people", "Unblock u/$name") }
                 else -> Row(Modifier.padding(top = 6.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                     if (person.follows || tie.joined == true) Pill(if (tie.joined == true) "Following" else "Follow", Modifier.weight(1f), quiet = tie.joined == true, height = 46.dp, wide = true, glyph = Icons.Link) { live.marks.human(name, "follow people", if (tie.joined == true) "Stop following u/$name" else "Follow u/$name") }
-                    if (person.chats) Pill("Chat", Modifier.weight(1f), quiet = true, height = 46.dp, wide = true, glyph = Icons.Chat) { app.chat(person) }
+                    Pill("Chat", Modifier.weight(1f), quiet = true, height = 46.dp, wide = true, glyph = Icons.Chat) { app.chat(person) }
                 }
             }
         }
@@ -194,7 +194,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     private fun Menu(app: App, live: Live, person: Profile) {
         fun act(run: () -> Unit) { app.hide(); run() }
         val blocked = live.marks.person(name).blocked == true
-        if (person.chats && !blocked) SheetRow("Start a chat", Icons.Chat, detail = "Opens on Reddit") { act { app.chat(person) } }
+        if (!blocked) SheetRow("Start a chat", Icons.Chat, detail = "Opens on Reddit") { act { app.chat(person) } }
         if (!blocked) SheetRow("Send a message", Icons.Mail) { act { app.member("send messages") { app.open(MessageScreen("u/$name")) } } }
         if (person.place.isNotEmpty()) SheetRow("Add to a custom feed", Icons.Folder) { app.member("use custom feeds") { app.show { FolderSheet(app, live, person.place, "u/$name") } } }
         SheetRow("Search their posts", Icons.Search) { act { app.open(SearchScreen("author:$name ")) } }
