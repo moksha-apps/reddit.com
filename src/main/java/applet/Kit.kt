@@ -304,6 +304,17 @@ fun since(at: Long): String {
     }
 }
 
+/** When a message came: its age within a day, then the weekday, then the day, and for another year only that year. */
+fun stamp(at: Long): String {
+    val now = System.currentTimeMillis()
+    if (at <= 0 || now - at < 86_400_000) return ago(at)
+    val zone = java.time.ZoneId.systemDefault()
+    val day = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val form = if (day > today.minusDays(7)) "EEE" else if (day.year == today.year) "MMMd" else "y"
+    return android.icu.text.DateFormat.getInstanceForSkeleton(form).format(java.util.Date(at))
+}
+
 fun date(at: Long): String = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(at))
 
 /** A row of choices of which one is on. The line glides to a new choice, and [fit] shares the width between them. */

@@ -61,10 +61,11 @@ fun MessageRow(app: App, live: Live, row: Message) {
         lead = { Avatar("", 40.dp, name = whom.substringAfter('/'), square = whom.startsWith("r/")) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Label(called(whom), Modifier.weight(1f), 15, weight = if (row.fresh) FontWeight.Bold else FontWeight.Medium, lines = 1)
-            Label(ago(row.at), Modifier.padding(start = 10.dp), 12, if (row.fresh) colors.danger else colors.quiet, if (row.fresh) FontWeight.Medium else FontWeight.Normal, mono = true)
+            Label(stamp(row.at), Modifier.padding(start = 10.dp), 12, if (row.fresh) colors.danger else colors.quiet, if (row.fresh) FontWeight.Bold else FontWeight.Normal)
         }
-        Label(row.title, Modifier.padding(top = 1.dp), 14, lines = 1)
-        Label(glance(row.body), Modifier.padding(top = 1.dp), 14, colors.quiet, lines = 1)
+        // Moderators give every message the same kind of subject, so there the words say more.
+        val (title, body) = row.title to glance(row.body)
+        Label(if (whom.startsWith("r/")) body.ifEmpty { title } else title.ifEmpty { body }, Modifier.padding(top = 1.dp), 14, colors.quiet, lines = 1)
     }
 }
 
