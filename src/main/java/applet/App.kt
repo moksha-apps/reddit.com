@@ -139,6 +139,15 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         private set
     lateinit var palette: Palette
 
+    init { appearance.waits = { scope.launch { mend() } } }
+
+    /** An appearance setting was changed while their file is damaged. The file is only touched once the account is chosen. */
+    private suspend fun mend() = tell(when {
+        profiles.choosing -> "This change lasts until you close the app. Change it again after you choose an account to keep it."
+        appearance.mend(context.applicationContext) -> "Your change was saved. A copy of the damaged settings file was kept."
+        else -> "The settings file couldn’t be copied, so this change lasts only until you close the app."
+    })
+
     fun begin(session: Session, mountAction: suspend () -> Unit): Live {
         val live = Live(this, session, scope, mountAction)
         this.live = live

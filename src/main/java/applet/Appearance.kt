@@ -7,6 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 enum class Look(val label: String) { MOKSHA("Moksha theme"), LIGHT("Classic Light"), DARK("Classic Dark") }
 
@@ -19,13 +23,17 @@ enum class Density(val label: String, val detail: String) {
 }
 
 /**
- * How the applet looks and moves. These choices belong to this phone, not to an account. Without [keeps] a change holds
- * until the applet closes, and nothing is stored.
+ * How the applet looks and moves. These choices belong to this phone, not to an account. While the file is [damaged]
+ * nothing is stored: a change holds here and [waits] hears of it, until [mend] has copied the file and put it right.
  */
-class Appearance(private val store: SharedPreferences, private val keeps: Boolean = true) {
+class Appearance(private val store: SharedPreferences, unreadable: Boolean = false) {
     private val stored = store.all
     /** What is stored for a choice but can't be one, because it is of another kind. */
     private val wrong = mutableSetOf<String>()
+    /** What was chosen here while the file is damaged. */
+    private val waiting = mutableMapOf<String, Any>()
+    private val mending = Mutex()
+    internal var waits: () -> Unit = {}
     var look by choice("look", Look.MOKSHA, Look.entries)
     var density by choice("density", Density.CARD, Density.entries)
     var textSize by choice("textSize", TextSize.NORMAL, TextSize.entries)
@@ -44,6 +52,9 @@ class Appearance(private val store: SharedPreferences, private val keeps: Boolea
     var swipeLeft by choice("swipeLeft", Swipe.SAVE, Swipe.entries)
     /** Adult pictures stay covered until they are tapped. */
     var blur by switch("blur", true)
+    // Below the choices, because reading them is what finds the wrong ones.
+    internal var damaged = unreadable || wrong.isNotEmpty()
+        private set
 
     fun palette(): Palette = when (look) {
         Look.LIGHT -> Light
@@ -52,8 +63,26 @@ class Appearance(private val store: SharedPreferences, private val keeps: Boolea
     }
 
     private fun <T : Enum<T>> choice(key: String, first: T, all: List<T>) =
-        Kept(all.find { it.name == value<String>(key) } ?: first) { if (keeps) store.edit().putString(key, it.name).apply() }
-    private fun switch(key: String, first: Boolean) = Kept(value<Boolean>(key) ?: first) { if (keeps) store.edit().putBoolean(key, it).apply() }
+        Kept(all.find { it.name == value<String>(key) } ?: first) { keep(key, it.name) }
+    private fun switch(key: String, first: Boolean) = Kept(value<Boolean>(key) ?: first) { keep(key, it) }
+    private fun keep(key: String, value: Any) {
+        if (damaged) { waiting[key] = value; waits() } else store.edit().store(key, value).apply()
+    }
+
+    /**
+     * Copies the damaged file, takes out what can't be read and stores what was chosen since. Only a choice somebody made
+     * may lead here, never a read. False when the file could not be copied or replaced: it is then as it was, and the
+     * choices still wait.
+     */
+    internal suspend fun mend(context: Context): Boolean = mending.withLock {
+        if (!damaged) return@withLock true
+        if (withContext(Dispatchers.IO) { context.empty("appearance", wrong) } != Emptied.DONE) return@withLock false
+        damaged = false
+        store.edit().apply { for ((key, value) in waiting) store(key, value) }.apply()
+        waiting.clear()
+        true
+    }
+
     private inline fun <reified T> value(key: String): T? {
         val found = stored[key] ?: return null
         if (found !is T) wrong += key
@@ -67,17 +96,14 @@ class Appearance(private val store: SharedPreferences, private val keeps: Boolea
     }
     companion object {
         /**
-         * Reads the choices, on a thread that may wait for the disk. What can't be read is copied before anything can be
-         * stored, and only then taken out. [told] hears what the reader should know about that.
+         * Reads the choices, on a thread that may wait for the disk, and writes nothing. In the place of what can't be read
+         * stands what it was at first. [told] hears what the reader should know about that.
          */
         internal fun read(context: Context, told: (String) -> Unit): Appearance {
             val store = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
-            val read = Appearance(store)
-            if (read.wrong.isEmpty() && !context.unreadable("appearance")) return read
-            val done = context.empty("appearance", read.wrong) == Emptied.DONE
-            told(if (done) "Some appearance settings couldn’t be read, so they’re back to how they were at first. A copy of the file was kept."
-                else "Some appearance settings couldn’t be read, and changes to them last only until you close the app.")
-            return Appearance(store, done)
+            val read = Appearance(store, context.unreadable("appearance"))
+            if (read.damaged) told("Some appearance settings couldn’t be read, so they look as they did at first. The file stays as it is until you change one.")
+            return read
         }
     }
 }
