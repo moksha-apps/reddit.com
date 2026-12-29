@@ -158,10 +158,10 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
         attempt?.made == true -> "This opens a separate session. Your other accounts stay signed in. Cancel goes back to ${app.profiles.label(attempt.from)}."
         attempt != null -> "Sign in again to use this account, or cancel to go back to ${app.profiles.label(attempt.from)}."
         app.profiles.lapsed -> "Reddit signed this account out. Sign in again to see your feeds, drafts and inbox."
-        else -> "Read Popular and explore communities, or sign in for your own feed."
+        else -> "Your communities in a calm native app. Sign in on Reddit’s own page; your password stays there."
     }
     val title = if (choosing) "Choose an account" else if (attempt == null) "Look around first" else if (attempt.made) "Add an account" else "Sign in again"
-    // Signing in and browsing live in a bar pinned to the foot, so they never need a scroll to reach.
+    // Signing in lives in a bar pinned to the foot, so it never needs a scroll to reach.
     val signs = live != null && !hidden
     val footer = signs || attempt != null
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -174,6 +174,7 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (choosing) Choices(app)
                         if (app.ended || slow) Pill("Restart browser", wide = true, action = restart)
+                        if (signs && attempt == null) Pill("Browse without an account", wide = true, quiet = true, enabled = !app.opening) { live.account.browse() }
                         if (live != null) {
                             if (stuck) Pill("Reconnect", wide = true, enabled = !app.opening) { live.account.reconnect() }
                             Pill("Open Reddit", wide = true, quiet = true, enabled = !app.opening) { app.reveal("/", "Reddit") }
@@ -195,7 +196,6 @@ private fun Welcome(app: App, live: Live?, restart: () -> Unit) {
                     Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (attempt != null) Pill("Cancel", wide = true, height = 50.dp, quiet = true, enabled = !app.opening) { app.profiles.abandon(app) }
-                        else Pill("Browse without an account", wide = true, height = 50.dp, quiet = true, enabled = !app.opening) { live?.account?.browse() }
                         if (signs) Pill("Sign in on reddit.com", wide = true, height = 50.dp, enabled = !app.opening) { app.signIn() }
                     }
                 }
