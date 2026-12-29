@@ -25,8 +25,8 @@ class FeedsScreen : Screen {
             TopBar(app, "Custom feeds") { Tap(Icons.Plus, "New feed") { live.marks.newFeed() } }
             Trouble(app, "", Actions.target("makeFolder", "new"), Modifier.padding(16.dp))
             when {
-                !mine.loaded && mine.failed -> Failure("Your feeds didn’t load", "Check the connection, then try again.") { mine.stale() }
-                !mine.loaded -> Bones(posts = false)
+                !mine.customLoaded && mine.failed -> Failure("Your feeds didn’t load", "Check the connection, then try again.") { mine.stale() }
+                !mine.customLoaded -> Bones(posts = false)
                 mine.custom.isEmpty() -> Blank(Bare("Group communities your way", "A custom feed shows only the communities you put in it.", Art.WEAVE, "Make one") { live.marks.newFeed() }, Modifier.weight(1f))
                 else -> LazyColumn(Modifier.weight(1f), state, PaddingValues(bottom = BarHeight + 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), horizontalAlignment = Alignment.CenterHorizontally) {
                     items(mine.custom, { it.path }) { one ->

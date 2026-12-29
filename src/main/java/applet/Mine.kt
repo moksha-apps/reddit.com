@@ -21,8 +21,13 @@ class Mine(private val live: Live) {
         private set
     var custom by mutableStateOf<List<Custom>>(emptyList())
         private set
+    /** Reddit named the communities at least once, so an empty list means that there are none. */
     var loaded by mutableStateOf(false)
         private set
+    /** The same for the custom feeds. */
+    var customLoaded by mutableStateOf(false)
+        private set
+    /** The last answer did not come, or left one of the two lists out. */
     var failed by mutableStateOf(false)
         private set
     /** The reader's own picture. */
@@ -32,7 +37,7 @@ class Mine(private val live: Live) {
         private set
     private var job: Job? = null
 
-    fun start() { if (!loaded) stale() }
+    fun start() { if (!loaded || !customLoaded) stale() }
     /** Something changed, so the list is read again. */
     fun stale() { job?.cancel(); job = live.scope.launch { refresh() } }
 
@@ -43,16 +48,19 @@ class Mine(private val live: Live) {
         if (failed) return false
         live.marks.take(answer.rows)
         // An answer without one of the two lists says nothing about it, so the last known one stays.
-        if (answer.head.optBoolean("communities")) {
+        val named = answer.head.optBoolean("communities")
+        val grouped = answer.head.optBoolean("custom")
+        if (named) {
             communities = answer.rows.filterIsInstance<Community>().sortedBy { it.name.lowercase() }
             live.marks.members(communities)
+            loaded = true
         }
-        if (answer.head.optBoolean("custom")) custom = answer.rows.filterIsInstance<Custom>()
-        loaded = true
-        return true
+        if (grouped) { custom = answer.rows.filterIsInstance<Custom>(); customLoaded = true }
+        failed = !named || !grouped
+        return named || grouped
     }
 
-    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); loaded = false; failed = false; picture = ""; karma = -1 }
+    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); loaded = false; customLoaded = false; failed = false; picture = ""; karma = -1 }
 }
 
 /** How much came in since the inbox was last open. Reddit is asked at most once a minute, and only when the reader comes by. */
