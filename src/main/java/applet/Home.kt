@@ -108,8 +108,8 @@ class HomeScreen : Screen {
                         empty = when (one) {
                             Feed.FOLLOWING -> Bare("Join a community to fill this", "Posts from places you join show here.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }
                             else -> Bare("Nothing here yet", "Explore communities or try a different feed.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }
-                        }, // Latest has no controls. A view that was chosen for it in an earlier version can still be changed.
-                        header = if (one == Feed.FOR_YOU || one == Feed.LATEST && live.data.read("view.$viewKey") == null) null else ({ item("controls") { if (!listing.popular || listing.rows.isNotEmpty()) Column {
+                        }, // Following without posts has nothing to view another way. Latest has no controls. A view that was chosen for it in an earlier version can still be changed.
+                        header = if (one == Feed.FOR_YOU || one == Feed.FOLLOWING && listing.loaded && listing.rows.isEmpty() || one == Feed.LATEST && live.data.read("view.$viewKey") == null) null else ({ item("controls") { if (!listing.popular || listing.rows.isNotEmpty()) Column {
                             if (guest) Banner("You’re reading without an account.", glyph = Icons.Person, action = "Sign in") { app.signIn() }
                             Tools(app, live, one, guest, viewKey)
                         } } }), row = { (it.id == seam).also { first -> if (first) Column { Seam(); RowView(app, live, it) } } })
