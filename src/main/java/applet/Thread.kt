@@ -392,7 +392,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         val reply = { if (gone || still) app.tell("Replies are closed") else app.member("reply") { app.open(ReplyScreen(row.id, id, row.path, sub, glance(row.body), row.author)) } }
         val lit = comment.isNotEmpty() && row.id.removePrefix("t1_") == comment.removePrefix("t1_")
         val start = if (flat) 16 else row.inset + if (row.depth > 0) 2 else 0
-        Swipes(app, { swipe -> when (swipe) {
+        Swipes(app, live, row.id, { swipe -> when (swipe) {
             Swipe.UPVOTE -> app.vote(live, row.id, 1, post?.archived == true)
             Swipe.DOWNVOTE -> app.vote(live, row.id, -1, post?.archived == true)
             Swipe.SAVE -> app.save(live, row.id)

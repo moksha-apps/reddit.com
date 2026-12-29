@@ -50,7 +50,7 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
     if (held.gone) return
     Looks(live, held, !post.bare)
     Box(Modifier.animateContentSize(Motion.grow())) {
-        Swipes(app, { swipe ->
+        Swipes(app, live, post.id, { swipe ->
             when (swipe) {
                 Swipe.UPVOTE -> app.vote(live, post.id, 1, post.archived)
                 Swipe.DOWNVOTE -> app.vote(live, post.id, -1, post.archived)

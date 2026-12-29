@@ -49,6 +49,8 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
     val wide = maxWidth >= 720.dp
     val focus = LocalFocusManager.current
     LaunchedEffect(app.away) { if (app.away) focus.clearFocus() }
+    // A page that closes takes no more words either.
+    LaunchedEffect(app.visits.leaving) { if (app.visits.leaving != null) focus.clearFocus() }
     key(live.account.self?.id) {
         val visits = app.visits
         val leaving = visits.leaving
@@ -78,7 +80,7 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                                 translationX = (1f - visits.cover.value) * size.width * Motion.step
                                 alpha = (visits.cover.value / .6f).coerceAtMost(1f)
                             } else if (under && !pages.last().rises && !pages.last().clear) translationX = -visits.cover.value * size.width * Motion.step / 3
-                        }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier).drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f)) drawRect(paper) }
+                        }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.leaves { visits.leaving === page }.then(if (under && visits.leaving == null) Modifier.clearAndSetSemantics { } else Modifier).drawBehind { if (upper && !page.clear && (visits.leaving != null || visits.cover.value < 1f)) drawRect(paper) }
                             .pointerInput(Unit) { detectTapGestures { } }) { CompositionLocalProvider(LocalFront provides (page === visits.top)) { page.Draw(app, live) } }
                     }
                 }
