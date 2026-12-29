@@ -116,22 +116,37 @@ fun WriteBar(app: App, title: String, word: String, ready: Boolean, more: @Compo
         Pill(word, Modifier.padding(end = 8.dp), enabled = ready, action = send)
     }
 
+/** Stores what changed while the reader writes. It goes on when the page closes, so the last words are not lost with it. */
+fun Live.store(draft: LocalData.Paper?, text: () -> String) {
+    if (draft != null && draft.text.orEmpty() != text()) scope.launch { draft.save(words = text) }
+}
+
+/** Says why [draft] could not be stored, on the page that still has the words. */
+private fun App.unsaved(draft: LocalData.Paper?, page: Screen, also: String = "") {
+    if (page in visits.stack) tell(if (draft?.moved == true) "This draft was changed or deleted somewhere else, so it wasn’t replaced$also. Your words are still here." else "Couldn’t save the draft$also. It’s still open here.")
+}
+
 /** Closes the page once what was written in it is stored. Otherwise the page stays, since it has the only copy. */
-fun App.keepDraft(draft: String, text: () -> String, then: () -> Unit = {}) {
-    val drafts = live?.drafts ?: return
+fun App.keepDraft(draft: LocalData.Paper?, text: () -> String, then: () -> Unit = {}) {
     val page = visits.top
     scope.launch {
-        if (drafts.keep(draft, text) == null) return@launch tell("Couldn’t save the draft. It’s still open here.")
+        if (draft?.save({ visits.top === page }, text) == null) return@launch unsaved(draft, page)
+        if (!draft.open) return@launch
         if (visits.top === page) leave()
         then()
     }
 }
 
+/** Closes the page and deletes its draft. */
+fun App.discard(draft: LocalData.Paper?) {
+    leave()
+    if (draft != null) scope.launch { if (!draft.drop() && draft.open) tell("Couldn’t delete the draft. Look for it in Drafts.") }
+}
+
 /** Asks whether to keep what was written, before the page closes. */
-fun App.leaving(draft: String, text: () -> String, changed: Boolean, title: String, detail: String): Boolean {
-    val live = live
+fun App.leaving(draft: LocalData.Paper?, text: () -> String, changed: Boolean, title: String, detail: String): Boolean {
     if (live == null || !changed) return false
-    ask(title, detail, "Keep draft", "Discard", not = { live.drafts.remove(draft); leave() }) { keepDraft(draft, text) }
+    ask(title, detail, "Keep draft", "Discard", not = { discard(draft) }) { keepDraft(draft, text) }
     return true
 }
 
@@ -139,15 +154,14 @@ fun App.leaving(draft: String, text: () -> String, changed: Boolean, title: Stri
  * Opens Reddit's own page for what was written, with [words] copied, because only Reddit's page can send it. The draft is
  * stored first, the copied words are the stored ones, and it stays until the reader throws it away: nothing here can tell whether Reddit got it.
  */
-fun App.handOver(draft: String, text: () -> String, words: String, path: String, title: String, after: suspend () -> Unit = {}) = member("write on Reddit") {
+fun App.handOver(draft: LocalData.Paper?, text: () -> String, words: String, path: String, title: String, after: suspend () -> Unit = {}) = member("write on Reddit") {
     val live = live ?: return@member
     val page = visits.top
     val owner = live.account.owner
     val asked = text()
     fun same() = owner != null && live.account.owner == owner && visits.top === page && front && !away
     scope.launch {
-        val kept = if (same()) live.drafts.keep(draft, text) else null
-        if (kept == null) return@launch tell("Couldn’t save the draft, so Reddit was not opened. It’s still here.")
+        val kept = draft?.save(::same, text) ?: return@launch unsaved(draft, page, ", so Reddit was not opened")
         if (!same() || kept != asked) return@launch tell("Something changed while your draft was being saved, so Reddit was not opened. Try again.")
         copy(words, "Your words")
         live.marks.there("write on Reddit", path, title, after)

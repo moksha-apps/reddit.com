@@ -19,17 +19,19 @@ class ReplyScreen(private val id: String, private val post: String, private val 
     override val bare = true
     override val rises = true
     private val script = Script()
+    /** Its draft, from when that was read. */
+    private var paper by mutableStateOf<LocalData.Paper?>(null)
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val field = remember { FocusRequester() }
         LaunchedEffect(Unit) {
             live.drafts.ready()
-            if (script.text.isEmpty()) script.text = live.drafts[key].orEmpty()
+            if (paper == null) paper = live.drafts.paper(key, post, place())?.also { script.text = it.text.orEmpty() }
             delay(Motion.arrive)
             runCatching { field.requestFocus() }
         }
-        LaunchedEffect(script.text) { if (script.text.isNotEmpty() && live.drafts[key] != script.text) keep(live) }
+        LaunchedEffect(script.text, paper) { live.store(paper) { script.text } }
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
             WriteBar(app, "Comment", "Open Reddit", script.text.isNotBlank()) { send(app, live) }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
@@ -45,7 +47,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
                             Label("u/${self.name}", size = 14, weight = FontWeight.Bold, lines = 1)
                         }
                     }
-                    ScriptField(script, "What do you think?", Modifier.heightIn(min = 160.dp).focusRequester(field), 17) { if (it.isEmpty()) live.drafts.remove(key) }
+                    ScriptField(script, "What do you think?", Modifier.heightIn(min = 160.dp).focusRequester(field), 17)
                     HandNote(Modifier.padding(top = 10.dp))
                 }
             }
@@ -53,22 +55,16 @@ class ReplyScreen(private val id: String, private val post: String, private val 
         }
     }
 
-    private fun keep(live: Live) {
-        live.drafts.saveDraft(key, script.text, post, JSONObject().put("id", id).put("post", post).put("path", path).put("sub", sub).put("title", title.take(600)).put("author", author))
-    }
+    private fun place() = JSONObject().put("id", id).put("post", post).put("path", path).put("sub", sub).put("title", title.take(600)).put("author", author)
 
     private fun send(app: App, live: Live) {
         if (live.actions.doubt(Actions.target("comment", id)) != null) return app.tell("Look for your last comment here first")
-        keep(live)
-        app.handOver(key, { script.text }, script.text.trim(), path, "Comment on Reddit") { app.reread(live, post) }
+        app.handOver(paper, { script.text }, script.text.trim(), path, "Comment on Reddit") { app.reread(live, post) }
     }
 
     override val steady get() = true
 
-    override fun back(app: App): Boolean {
-        if (script.text.isNotBlank()) app.live?.let(::keep)
-        return app.leaving(key, { script.text }, script.text.isNotBlank(), "Keep this comment?", "It will be here when you come back to this post.")
-    }
+    override fun back(app: App) = app.leaving(paper, { script.text }, script.text.isNotBlank(), "Keep this comment?", "It will be here when you come back to this post.")
 }
 
 /** New words for something the reader wrote before. [link] is its own address, and [cut] says that [body] is not all of it. */
@@ -89,6 +85,7 @@ class EditScreen(private val id: String, private val sub: String, private val li
     private var ready by mutableStateOf(false)
     /** An edit from before is open. It stays until the reader discards it, even when Reddit shows the same words by now. */
     private var held = false
+    private var paper: LocalData.Paper? = null
     private var trouble by mutableStateOf("")
     /** Pictures, lists and bold words are missing here, because this page only knows plain text. */
     private val rich get() = body.orEmpty().any { it.type != "p" || it.words.marks.isNotEmpty() || it.quoted }
@@ -101,7 +98,7 @@ class EditScreen(private val id: String, private val sub: String, private val li
             delay(Motion.arrive)
             runCatching { field.requestFocus() }
         }
-        LaunchedEffect(script.text, ready) { if (ready) keep(live) }
+        LaunchedEffect(script.text, ready) { if (ready) live.store(paper, ::words) }
         val open = ready && !cut
         WriteBar(app, if (whole) "Edit post" else "Edit comment", "Open Reddit", open && script.text.isNotBlank() && script.text != before) { send(app, live) }
         if (!ready) {
@@ -136,25 +133,24 @@ class EditScreen(private val id: String, private val sub: String, private val li
             waiting = false
         }
         live.drafts.ready()
-        val draft = live.drafts[key]
+        paper = live.drafts.paper(key, parent)
+        val draft = paper?.text
         held = draft != null
         script.text = draft ?: before
         ready = true
     }
 
-    private fun keep(live: Live) = live.drafts.saveDraft(key, script.text.takeIf { held || it != before }.orEmpty(), parent)
+    private fun words() = script.text.takeIf { held || it != before }.orEmpty()
 
     private fun send(app: App, live: Live) {
-        keep(live)
-        app.handOver(key, { script.text }, script.text.trim(), link, if (whole) "Edit post" else "Edit comment") { app.reread(live, if (whole) id else parent.orEmpty()) }
+        app.handOver(paper, { script.text }, script.text.trim(), link, if (whole) "Edit post" else "Edit comment") { app.reread(live, if (whole) id else parent.orEmpty()) }
     }
 
     override val steady get() = true
 
     override fun back(app: App): Boolean {
         if (!ready) return false
-        app.live?.let(::keep)
-        return app.leaving(key, { script.text }, script.text != before, "Keep your changes?", "They stay on this phone until you discard them.")
+        return app.leaving(paper, { script.text }, script.text != before, "Keep your changes?", "They stay on this phone until you discard them.")
     }
 }
 

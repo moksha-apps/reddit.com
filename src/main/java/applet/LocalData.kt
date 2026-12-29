@@ -3,7 +3,10 @@ package applet
 import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -59,41 +62,85 @@ class LocalData(private val prefs: SharedPreferences, private val account: Accou
     }
 
     operator fun get(key: String) = read("draft.$key")
-    operator fun set(key: String, text: String) {
-        if (this[key] == text) return
-        val now = text.takeUnless { it.isEmpty() }
-        write("draft.$key" to now, "drafted.$key" to now?.let { System.currentTimeMillis().toString() })
+
+    /** One draft is stored or deleted at a time, so nothing changes between looking at what is there and replacing it. */
+    private val lane = Mutex()
+
+    /** On the disk in one step, or false. It is never stopped halfway, so what is known of it here stays right. */
+    private suspend fun commit(values: Map<String, String?>): Boolean = withContext(NonCancellable) {
+        val done = withContext(Dispatchers.IO) { prefs.edit().apply { for ((key, value) in values) putString(key, value) }.commit() }
+        changes++
+        done
     }
 
+    /** The draft [key] for the page that writes it, or null while nobody is known to be here. An answer to a comment, or an edit of one, names the post in [parent]. */
+    fun paper(key: String, parent: String? = null, place: JSONObject? = null) = prefix?.let { Paper(it, key, parent, place) }
+
     /**
-     * Stores what [text] says now and returns it once it is on the disk, reads back the same and is still what the page
-     * holds. Words that were changed during the wait are stored again. Null when that did not work out.
+     * A draft while its page is open. It belongs for good to the [owner] who was here when the page opened, and it only
+     * replaces what this page itself read or stored. Words that were stored or deleted elsewhere since then stay so.
      */
-    suspend fun keep(key: String, text: () -> String): String? {
-        repeat(3) {
-            val now = text()
-            this[key] = now
-            if (!withContext(Dispatchers.IO) { prefs.edit().commit() }) return null
-            if (this[key].orEmpty() == now && text() == now) return now
+    inner class Paper(private val owner: String, private val key: String, private val parent: String?, private val place: JSONObject?) {
+        private val stored get() = prefs.getString("${owner}draft.$key", null)
+        /** What was stored when this page last read or stored it. */
+        var text = stored
+            private set
+        private var dropped = false
+        /** Its owner is here right now. */
+        val open get() = prefix == owner
+        /** Something else is stored now than this page knows of. */
+        val moved get() = stored != text
+
+        /**
+         * Stores what [words] says now, together with what it answers, and returns it once all of that is on the disk and
+         * still what the page holds. Words that changed during the wait are stored again. Before each try the owner, the
+         * draft and [still] have to be as they were, else nothing more is written and this is null.
+         */
+        suspend fun save(still: () -> Boolean = { true }, words: () -> String): String? = lane.withLock {
+            repeat(3) {
+                if (dropped || !open || moved || !still()) return null
+                val now = words()
+                if (!put(now) || moved) return null
+                if (words() == now) return now
+            }
+            null
         }
-        return null
+
+        /** Deletes it, and nothing of this page is stored afterwards. What was stored elsewhere since then stays. False when it may still be there. */
+        suspend fun drop(): Boolean {
+            dropped = true
+            return lane.withLock { if (!open) false else moved || put("") }
+        }
+
+        private suspend fun put(words: String): Boolean {
+            val now = words.ifEmpty { null }
+            fun kept(part: String) = prefs.getString("$owner$part.$key", null)
+            val values = if (now == null) DRAFT.associateWith { null } else mapOf(
+                "draft" to now,
+                "drafted" to (kept("drafted").takeIf { now == text } ?: System.currentTimeMillis().toString()),
+                "parent" to ((if (key.substringAfter(':').startsWith("t1_")) draftDiscussion(key, parent)?.first else null) ?: kept("parent")),
+                "place" to (place?.toString() ?: kept("place")))
+            return withContext(NonCancellable) { commit(values.mapKeys { (part) -> "$owner$part.$key" }).also { text = now } }
+        }
+    }
+
+    /** Deletes the drafts [keys] of whoever is here now. False when they may still be there. */
+    suspend fun discard(keys: Set<String>): Boolean {
+        val owner = prefix ?: return false
+        return lane.withLock { prefix == owner && commit(keys.flatMap { key -> DRAFT.map { "$owner$it.$key" to null } }.toMap()) }
     }
 
     /** When a draft was last changed. */
     fun drafted(key: String) = read("drafted.$key")?.toLongOrNull() ?: 0
 
-    /** Stores the words together with what they answer, so their page can be opened again from the drafts. */
-    fun saveDraft(key: String, text: String, parent: String?, place: JSONObject? = null) {
-        if (text.isEmpty()) return remove(key)
-        val at = if (this[key] == text) read("drafted.$key") else System.currentTimeMillis().toString()
-        write("draft.$key" to text, "drafted.$key" to at,
-            "parent.$key" to if (key.substringAfter(':').startsWith("t1_")) draftDiscussion(key, parent)?.first else read("parent.$key"),
-            "place.$key" to (place?.toString() ?: read("place.$key")))
+    /** What the answer [key] belongs to, when what was stored about that fits the key. */
+    fun place(key: String) = read("place.$key")?.let { runCatching { JSONObject(it) }.getOrNull() }?.takeIf { fits(key, read("parent.$key"), it) }
+
+    private fun fits(key: String, parent: String?, place: JSONObject): Boolean {
+        val post = place.optString("post")
+        val (thread, comment) = draftDiscussion(key, parent ?: post) ?: return false
+        return key.startsWith("reply:") && post == thread && place.optString("id") == comment.ifEmpty { thread } && answers(place.optString("path"), thread, comment)
     }
-
-    fun place(key: String) = read("place.$key")?.let { runCatching { JSONObject(it) }.getOrNull() }
-
-    fun remove(key: String) = write(*Array(DRAFT.size) { "${DRAFT[it]}.$key" to null })
 }
 
 /** The parts one draft is stored in. */

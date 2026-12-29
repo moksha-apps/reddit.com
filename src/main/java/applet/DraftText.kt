@@ -59,6 +59,12 @@ fun draftDiscussion(key: String, parent: String?): Pair<String, String>? {
     return parent?.takeIf { it.matches(Regex("t3_[a-z0-9]+")) }?.let { it to id }
 }
 
+/** Whether an address of Reddit's leads to this very post, or to this very [comment] in it. */
+fun answers(address: String, post: String, comment: String): Boolean {
+    val found = Regex("(?:https://www\\.reddit\\.com)?(?:/(?:r|u|user)/[^/?#]+)?/comments/([a-z0-9]+)(?:/[^/?#]*(?:/([a-z0-9]+))?)?/?(?:[?#].*)?").matchEntire(address) ?: return false
+    return "t3_${found.groupValues[1]}" == post && found.groupValues[2] == comment.removePrefix("t1_")
+}
+
 fun draftCopy(title: String, body: String, link: String, notes: String, options: List<String>, days: Int): String =
     buildList {
         add(title)

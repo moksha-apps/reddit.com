@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** One thing that was written and not sent. [sub] is the community it was meant for, when that is known. */
@@ -52,9 +53,11 @@ class DraftsScreen(private val from: String = "") : Screen {
 
     private fun delete(app: App, live: Live, keys: Set<String>) =
         app.ask(if (keys.size == 1) "Delete this draft?" else "Delete ${keys.size} drafts?", if (keys.size == 1) "It can’t be brought back." else "They can’t be brought back.", "Delete", danger = true) {
-            // The composer under this page would write its draft again.
-            if (from in keys) app.visits.stack.filterIsInstance<ComposeScreen>().find { it.key == from }?.empty(live)
-            keys.forEach { live.drafts.remove(it) }
+            app.scope.launch {
+                if (!live.drafts.discard(keys)) app.tell("Couldn’t delete that. Try again.")
+                // The composer under this page still holds what was in its draft.
+                else if (from in keys) app.visits.stack.filterIsInstance<ComposeScreen>().find { it.key == from }?.empty(live)
+            }
             choosing = false
             chosen = emptySet()
         }

@@ -19,6 +19,9 @@ class MessageScreen(private val to: String = "", title: String = "", private val
     private var title by mutableStateOf(title)
     private val first = title
     private var text by mutableStateOf("")
+    private var paper: LocalData.Paper? = null
+    /** What the stored draft looks like in here. It stays as it was stored, readable or not, until the reader changes something. */
+    private var untouched: String? = null
     private var trouble by mutableStateOf("")
     private val known = Regex("[ur]/[\\w-]{2,}")
 
@@ -26,7 +29,7 @@ class MessageScreen(private val to: String = "", title: String = "", private val
     override fun Draw(app: App, live: Live) {
         LaunchedEffect(Unit) {
             live.drafts.ready()
-            if (text.isEmpty()) live.drafts[key]?.let { saved ->
+            if (paper == null) paper = live.drafts.paper(key)?.also { it.text?.let { saved ->
                 val old = runCatching { JSONObject(saved) }.getOrNull()
                 if (old == null) {
                     trouble = "This draft couldn’t be opened. Check Drafts on this phone."
@@ -36,16 +39,12 @@ class MessageScreen(private val to: String = "", title: String = "", private val
                     if (!joining) title = old.optString("title")
                     text = old.optString("text")
                 }
-            }
-            // A draft stays as it was stored, readable or not, until the reader changes something.
-            var untouched = if (live.drafts[key] != null) savedMessage() else null
+                untouched = savedMessage()
+            } }
             snapshotFlow { savedMessage() }.collect {
                 if (it == untouched) return@collect
                 untouched = null
-                if (app.visits.top === this@MessageScreen && !live.account.covered) {
-                    if (text.isNotBlank() || title != first || name != to) live.drafts[key] = it
-                    else live.drafts.remove(key)
-                }
+                if (app.visits.top === this@MessageScreen && !live.account.covered) live.store(paper) { if (changed) savedMessage() else "" }
             }
         }
         Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
@@ -78,13 +77,14 @@ class MessageScreen(private val to: String = "", title: String = "", private val
     private fun send(app: App, live: Live) {
         val whom = whom()
         if (live.actions.doubt(Actions.target("message", whom)) != null) return app.tell("Look for your last message to $whom first")
-        app.handOver(key, ::savedMessage, title.trim() + "\n\n" + text.trim(), "/message/compose/?to=$whom", "Message $whom")
+        app.handOver(paper, ::savedMessage, title.trim() + "\n\n" + text.trim(), "/message/compose/?to=$whom", "Message $whom")
     }
 
     override val steady get() = true
 
+    private val changed get() = text.isNotBlank() || title != first || name != to
     private fun savedMessage() = JSONObject().put("to", name).put("title", title).put("text", text).toString()
-    override fun back(app: App) = app.leaving(key, ::savedMessage, text.isNotBlank() || title != first || name != to, "Keep this message?", "It stays in your drafts on this phone.")
+    override fun back(app: App) = app.leaving(paper, ::savedMessage, changed, "Keep this message?", "It stays in your drafts on this phone.")
 
     companion object {
         private const val JOIN = "message:join:"
