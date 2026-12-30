@@ -129,52 +129,71 @@ class Images(context: Context, private val scope: CoroutineScope) {
 
     /** What became of a file that was asked for: its [bytes], or why there are none. */
     class Fetched(val end: End, val bytes: ByteArray? = null)
-    enum class End { WHOLE, REFUSED, LARGE, SLOW, FAILED }
+    enum class End { WHOLE, REFUSED, LARGE, SPENT, SLOW, FAILED }
+    /** How many bytes several files may still take together. Everything that is read counts, also of a file that is given up. */
+    class Budget(@Volatile var left: Long)
 
-    /** Gets a file of at most [most] bytes. Nothing more is asked for or taken once it is not [wanted] any more. */
-    suspend fun fetch(url: String, most: Int = LIMIT, wanted: () -> Boolean = { true }): Fetched = withContext(Dispatchers.IO) {
+    /** Gets a file of at most [most] bytes, and within the [budget] if there is one. Nothing more is asked for or taken once it is not [wanted] any more. */
+    suspend fun fetch(url: String, most: Int = LIMIT, budget: Budget? = null, wanted: () -> Boolean = { true }): Fetched = withContext(Dispatchers.IO) {
         if (!ours(url)) return@withContext Fetched(End.REFUSED)
         repeat(2) { attempt ->
             if (attempt > 0) delay(400)
             if (!wanted()) return@withContext Fetched(End.FAILED)
+            if (budget != null && budget.left <= 0) return@withContext Fetched(End.SPENT)
             try {
-                val got = once(url, most, wanted)
+                val got = once(url, most, budget, wanted)
                 if (got.end != End.FAILED) return@withContext got
             } catch (_: java.io.IOException) { ensureActive() }
         }
         Fetched(End.FAILED)
     }
 
-    private suspend fun once(url: String, most: Int, wanted: () -> Boolean): Fetched = coroutineScope {
+    private suspend fun once(url: String, most: Int, budget: Budget?, wanted: () -> Boolean): Fetched = coroutineScope {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false
         connection.useCaches = false
         connection.connectTimeout = 8_000
         connection.readTimeout = 12_000
+        // Unpacked bytes would say nothing about how many came over the network.
+        if (budget != null) connection.setRequestProperty("Accept-Encoding", "identity")
         // A read that waits for the network ends when the connection is closed, so a cancelled one doesn't go on behind the scenes.
         val guard = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { connection.disconnect() } }
         try {
             val code = connection.responseCode
+            val length = connection.contentLengthLong
             when {
                 code == 429 -> Fetched(End.SLOW)
                 code == 408 || code >= 500 -> Fetched(End.FAILED)
                 code != 200 -> Fetched(End.REFUSED)
-                connection.contentLengthLong > most -> Fetched(End.LARGE)
-                else -> connection.inputStream.use { input ->
-                    val bytes = ByteArrayOutputStream()
-                    val block = ByteArray(16 * 1024)
-                    while (true) {
-                        ensureActive()
-                        if (!wanted()) return@coroutineScope Fetched(End.FAILED)
-                        val n = input.read(block)
-                        if (n < 0) break
-                        if (bytes.size() + n > most) return@coroutineScope Fetched(End.LARGE)
-                        bytes.write(block, 0, n)
-                    }
-                    Fetched(End.WHOLE, bytes.toByteArray())
-                }
+                length > most -> Fetched(End.LARGE)
+                budget != null && length > budget.left -> Fetched(End.SPENT)
+                else -> take(connection, length, most, budget, wanted)
             }
-        } finally { guard.cancel() }
+        } finally {
+            // Closing the stream first could read the rest of the file to keep the connection for later.
+            connection.disconnect()
+            guard.cancel()
+        }
+    }
+
+    /** Reads the file of a [connection]. One byte past [most] is enough to know that it is too large. */
+    private suspend fun take(connection: HttpURLConnection, length: Long, most: Int, budget: Budget?, wanted: () -> Boolean): Fetched {
+        val input = connection.inputStream
+        val bytes = ByteArrayOutputStream()
+        val block = ByteArray(16 * 1024)
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (!wanted()) return Fetched(End.FAILED)
+            if (length >= 0 && bytes.size().toLong() == length) break
+            // Without a length, a file that ends exactly here can't be told from one that goes on.
+            if (budget != null && budget.left <= 0) return Fetched(End.SPENT)
+            val n = input.read(block, 0, minOf(block.size.toLong(), most - bytes.size() + 1L, budget?.left ?: Long.MAX_VALUE).toInt())
+            if (n < 0) break
+            budget?.let { it.left -= n }
+            if (bytes.size() + n > most) return Fetched(End.LARGE)
+            bytes.write(block, 0, n)
+        }
+        return Fetched(End.WHOLE, bytes.toByteArray())
     }
 
     private fun decode(bytes: ByteArray, width: Int): Bitmap {

@@ -202,7 +202,8 @@ class Offline(private val app: App, private val live: Live) {
         lane.withLock { write { place.fresh.deleteRecursively(); if (!place.fresh.mkdirs()) throw IOException(); place.room(0) } }
         val rows = JSONArray()
         val names = HashSet<String>()
-        var closed = 0; var left = 0; var shots = 0; var got = 0; var spared = 0; var size = 0L; var misses = 0; var spent = false
+        var closed = 0; var left = 0; var shots = 0; var got = 0; var spared = 0; var misses = 0; var spent = false
+        val budget = Images.Budget(SPACE)
         for ((count, id) in some.withIndex()) {
             if (rows.length() == POSTS) break
             check()
@@ -220,15 +221,15 @@ class Offline(private val app: App, private val live: Live) {
                         for ((url, name) in wants) {
                             if (!names.add(name)) continue
                             shots++
-                            // Once a picture finds too little of the space left, no other is asked for.
+                            // Once a picture finds too little left of what all of them may take, no other is asked for.
                             if (spent) { spared++; continue }
                             check()
-                            val most = minOf(SHOT.toLong(), SPACE - size).toInt()
-                            val shot = app.images.fetch(url, most, wanted)
+                            val shot = app.images.fetch(url, SHOT, budget, wanted)
                             check()
                             when {
-                                shot.bytes != null -> { write { place.room(shot.bytes.size); File(place.fresh, name).writeBytes(shot.bytes) }; size += shot.bytes.size; got++ }
-                                shot.end == Images.End.LARGE -> { spared++; if (most < SHOT) spent = true }
+                                shot.bytes != null -> { write { place.room(shot.bytes.size); File(place.fresh, name).writeBytes(shot.bytes) }; got++ }
+                                shot.end == Images.End.LARGE -> spared++
+                                shot.end == Images.End.SPENT -> { spared++; spent = true }
                                 shot.end == Images.End.SLOW -> return Made(End(SLOW))
                             }
                         }
@@ -344,7 +345,7 @@ class Offline(private val app: App, private val live: Live) {
         private const val MISSES = 3
         /** The words that the page gives for leaving a post out, and "card" for one that the check here refuses. */
         private val REASONS = setOf("gate", "part", "shape", "ad", "crosspost", "second", "community", "adult", "limited", "removed", "conflict", "mark", "state", "long", "card")
-        /** The most that the pictures of one feed, and one picture, may take. */
+        /** The most that is read from the network for the pictures of one feed, with every failed try, and the largest picture. */
         const val SPACE = 8_000_000L
         private const val SHOT = 2 shl 20
         /** What has to stay free on the phone. */
