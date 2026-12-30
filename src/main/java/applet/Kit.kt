@@ -429,7 +429,7 @@ fun Entry(name: String, count: String = "", modifier: Modifier = Modifier, field
 @Composable
 fun Way(name: String, value: String = "", detail: String = "", glyph: Glyph? = null, open: () -> Unit) =
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).ruled().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        glyph?.let { Icon(it, colors.text, Modifier.padding(end = 14.dp), 21.dp) }
+        glyph?.let { Icon(it, colors.quiet, Modifier.padding(end = 14.dp), 21.dp) }
         Column(Modifier.weight(1f)) {
             Label(name, size = 15, weight = FontWeight.Medium)
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 3)

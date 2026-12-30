@@ -117,7 +117,7 @@ fun SheetHost(app: App, shut: () -> Boolean = { false }) {
     }
     val edge = colors.edge
     Box(Modifier.fillMaxSize().leaves { !here || shut() }) {
-        Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .4f * open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } }
+        Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .5f * open.value) }.pointerInput(Unit) { detectTapGestures { app.hide() } }
             .semantics { contentDescription = "Close"; onClick { app.hide(); true } })
         Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 24.dp).widthIn(max = 640.dp).fillMaxWidth()
             .onSizeChanged { height[0] = it.height.coerceAtLeast(1).toFloat() }.graphicsLayer { translationY = (1f - open.value * (1f - app.lean.value * .15f)) * size.height }
@@ -168,7 +168,7 @@ fun AskHost(app: App, shut: () -> Boolean = { false }) {
 @Composable
 fun SheetRow(label: String, glyph: Glyph? = null, tint: Color = colors.text, detail: String = "", value: String = "", action: () -> Unit) =
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action).ruled().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (glyph != null) Icon(glyph, tint, Modifier.padding(end = 14.dp), 21.dp)
+        if (glyph != null) Icon(glyph, if (tint == colors.text) colors.quiet else tint, Modifier.padding(end = 14.dp), 21.dp)
         Column(Modifier.weight(1f)) {
             Label(label, size = 15, color = tint, weight = FontWeight.Medium)
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet)
@@ -183,7 +183,7 @@ fun SheetRow(label: String, glyph: Glyph? = null, tint: Color = colors.text, det
 @Composable
 fun SheetChoice(label: String, chosen: Boolean, glyph: Glyph? = null, detail: String = "", enabled: Boolean = true, choose: () -> Unit) =
     Row(Modifier.fillMaxWidth().selectable(chosen, enabled = enabled, role = Role.RadioButton, onClick = choose).ruled().alpha(if (enabled) 1f else .5f).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        glyph?.let { Icon(it, colors.text, Modifier.padding(end = 14.dp), 21.dp) }
+        glyph?.let { Icon(it, colors.quiet, Modifier.padding(end = 14.dp), 21.dp) }
         Column(Modifier.weight(1f).padding(end = 14.dp)) {
             Label(label, size = 15, weight = FontWeight.Medium)
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet)
