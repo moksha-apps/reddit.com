@@ -55,7 +55,7 @@ class Live(private val app: App, val session: Session, val scope: CoroutineScope
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { false }
     }
-    val account: Account = Account(session, scope, { app.closeWebsite() }, { app.playback.silence(); app.exports.stop(); app.recording?.invoke() }) { app.forget() }
+    val account: Account = Account(session, scope, { app.closeWebsite() }, { app.playback.silence(); app.exports.stop(); offline.stop(); app.recording?.invoke() }) { app.forget() }
     val reader = Reader(session, account)
     val journal = Journal(session)
     val actions = Actions(session, account, journal, scope) { app.tell(it) }
@@ -65,6 +65,7 @@ class Live(private val app: App, val session: Session, val scope: CoroutineScope
     val inbox = Unread(this)
     val desk = Desk(session, account, scope, actionPage)
     val data = LocalData(app.profiles, account)
+    val offline: Offline = Offline(app, this)
     val recents = Recents(this, app.profiles.handle == null)
     val drafts get() = data
     /** Home has its first posts, or knows that they did not come. */
@@ -148,6 +149,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         front = false
         stops++
         exports.stop()
+        live?.offline?.stop()
         playback.stop()
         live?.account?.let { if (it.phase == Phase.READY) it.cover() }
     }
@@ -158,7 +160,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         private set
     lateinit var palette: Palette
 
-    init { appearance.waits = { scope.launch { mend() } } }
+    init { appearance.waits = { scope.launch { mend() } }; images.kept = { live?.offline?.picture(it) } }
 
     /** An appearance setting was changed while their file is damaged. The file is only touched once the account is chosen. */
     private suspend fun mend() = tell(when {
@@ -423,6 +425,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         rest?.cancel()
         live?.fed = false
         live?.actions?.stop()
+        live?.offline?.forget()
         live?.marks?.clear()
         live?.mine?.clear()
         live?.inbox?.clear()

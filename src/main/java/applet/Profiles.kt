@@ -256,6 +256,8 @@ class Profiles(private val context: Context) {
         return withContext(Dispatchers.IO) {
             if (rest.step == Rest.Step.BROWSER && !reached(Rest.Step.DRAFTS)) return@withContext rest.at(Rest.Step.DRAFTS, noted = false)
             if (!local.edit().apply { local.all.keys.filter { it.startsWith("${rest.scope}.") }.forEach(::remove) }.commit()) return@withContext rest.at(Rest.Step.DRAFTS)
+            // The feeds kept for offline reading are only copies, so all of them go with the profile.
+            if (!Offline.erase(context, id)) return@withContext rest.at(Rest.Step.DRAFTS)
             if (!reached(Rest.Step.RECORD)) return@withContext rest.at(Rest.Step.RECORD, noted = false)
             // What somebody else saved here stays, so this slot goes on being closed.
             val empty = local.all.isEmpty()

@@ -1,0 +1,291 @@
+package applet
+
+import android.content.Context
+import androidx.compose.runtime.*
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Keeps copies of a few feeds on this phone, to read without a connection. Each belongs to the account that was proven when
+ * it was made, or to the reader without one, and only they see it. It holds only posts that Reddit shows to anybody: every
+ * one is read again without the sign-in, and what Reddit then refuses is left out.
+ *
+ * A copy is made beside the older one and takes its place in one step at the end. Whatever cuts it short, the older one stays.
+ */
+@Stable
+class Offline(private val app: App, private val live: Live) {
+    /**
+     * What is kept of one feed: how many [posts] and from when, how many more did not come through, how many pictures are
+     * [missing], and the bytes of its [words] and [pictures]. Without posts the copy can't be read.
+     */
+    class Copy(val at: Long, val posts: Int, val left: Int, val missing: Int, val words: Long, val pictures: Long)
+    /** A copy that is being made. */
+    class Run(val feed: Feed) {
+        var done by mutableIntStateOf(0)
+        var of by mutableIntStateOf(0)
+        internal var job: Job? = null
+    }
+    /** How the last one ended. */
+    class End(val text: String, val good: Boolean = false)
+    /** The posts of one copy and when they were read. */
+    class Read(val at: Long, val posts: List<Post>)
+
+    var run by mutableStateOf<Run?>(null)
+        private set
+    val ends = mutableStateMapOf<Feed, End>()
+    /** What is kept for this reader, or null while that is being looked up. */
+    var copies by mutableStateOf<Map<Feed, Copy>?>(null)
+        private set
+    /** Files change hands one at a time. */
+    private val lane = Mutex()
+
+    private val account get() = live.account
+    /** Whose copies these are. Nobody's while it isn't proven who is here. */
+    private val owner get() = if (account.covered) null else when (account.phase) {
+        Phase.READY -> account.ownerScope
+        Phase.GUEST -> "guest"
+        else -> null
+    }
+    private val slot = app.profiles.current
+    private fun home(owner: String) = File(File(root(app.context), slot), ownerKey(owner))
+
+    /** Ends a copy that is being made. What it wrote is deleted. */
+    fun stop() { run?.job?.cancel() }
+
+    /** Somebody else may come next. */
+    fun forget() {
+        stop()
+        ends.clear()
+        copies = null
+    }
+
+    /** Looks up what is kept, and tidies what a copy left that was cut short, such as when the phone closed the applet. */
+    suspend fun look() {
+        val mine = owner ?: return
+        val found = lane.withLock { withContext(Dispatchers.IO) {
+            Feed.entries.mapNotNull { feed ->
+                val place = Place(home(mine), feed)
+                if (run?.feed != feed) place.tidy()
+                if (place.whole.exists()) feed to copy(place, mine) else null
+            }.toMap()
+        } }
+        if (owner == mine) copies = found
+    }
+
+    private fun copy(place: Place, mine: String): Copy {
+        val shots = place.shots()
+        val text = place.text.length()
+        val said = said(place, mine) ?: return Copy(0, 0, 0, 0, text, shots.sumOf { it.length() })
+        return Copy(said.getLong("at"), said.getJSONArray("rows").length(), said.optInt("left"), (said.optInt("pictures") - shots.size).coerceAtLeast(0), text, shots.sumOf { it.length() })
+    }
+
+    /** What a copy says of itself, or null when it is not whole or not of [mine]. */
+    private fun said(place: Place, mine: String): JSONObject? = try {
+        JSONObject(place.text.readText()).takeIf { it.optInt("version") == VERSION && it.optString("owner") == ownerKey(mine) && it.optString("feed") == place.feed.name && it.optLong("at") > 0 && it.optJSONArray("rows") != null }
+    } catch (_: IOException) { null } catch (_: org.json.JSONException) { null }
+
+    /** The kept posts of [feed] for whoever is proven to be here, or null. */
+    suspend fun open(feed: Feed): Read? {
+        val mine = owner ?: return null
+        val read = lane.withLock { withContext(Dispatchers.IO) {
+            val place = Place(home(mine), feed)
+            if (run?.feed != feed) place.tidy()
+            said(place, mine)?.let { said ->
+                val at = said.getLong("at")
+                Read(at, said.getJSONArray("rows").each { (row(it) as? Post)?.copy(kept = at) })
+            }
+        } }
+        return read?.takeIf { owner == mine && it.posts.isNotEmpty() }
+    }
+
+    /** A picture of a kept post. */
+    suspend fun picture(url: String): ByteArray? {
+        val mine = owner ?: return null
+        val name = ownerKey(url)
+        return withContext(Dispatchers.IO) {
+            Feed.entries.firstNotNullOfOrNull { feed ->
+                try { File(Place(home(mine), feed).whole, name).takeIf { it.isFile }?.readBytes() } catch (_: IOException) { null }
+            }
+        }.takeIf { owner == mine }
+    }
+
+    /** Makes a new copy of [feed]. One is made at a time, only on a connection without a data limit, and only while the reader stays. */
+    fun keep(feed: Feed) {
+        if (run != null) return
+        val mine = owner ?: return
+        val stops = app.stops
+        fun here() = app.live === live && app.front && app.stops == stops && owner == mine
+        val now = Run(feed)
+        run = now
+        ends -= feed
+        val place = Place(home(mine), feed)
+        now.job = live.scope.launch(start = CoroutineStart.LAZY) {
+            var end: End? = null
+            try {
+                end = make(now, place, mine) { here() && !app.appearance.metered }
+            } catch (_: Full) {
+                end = End("This phone couldn’t store it. Free some space, then try again.")
+            } catch (_: Gone) {
+                if (here()) end = End("Your Wi-Fi connection ended.")
+            } finally {
+                withContext(NonCancellable) {
+                    withContext(Dispatchers.IO) { place.fresh.deleteRecursively() }
+                    // Whoever is here now may be somebody else.
+                    if (owner == mine || app.live === live && account.ownerScope == mine) ends[feed] =
+                        end ?: End(if (here()) "The download was stopped." else "The download ended, because Reddit left the screen or your account had to be checked again.")
+                    if (run === now) run = null
+                    look()
+                }
+            }
+        }
+        now.job?.start()
+    }
+
+    private class Full : IOException()
+    private class Gone : IOException()
+
+    private suspend fun make(now: Run, place: Place, mine: String, wanted: () -> Boolean): End {
+        fun check() { if (!wanted()) throw Gone() }
+        check()
+        val ids = LinkedHashSet<String>()
+        val guest = account.phase == Phase.GUEST
+        val popular = guest && place.feed == Feed.POPULAR
+        var at = if (popular) Site.POPULAR else place.feed.at + if (place.feed == Feed.POPULAR) Sort.BEST.name else ""
+        for (part in 0 until PARTS) {
+            val answer = live.reader.read(if (popular) "popular" else "posts", "at" to at, wanted = wanted)
+            check()
+            if (!answer.good) { if (ids.isEmpty()) return End(why(answer)); break }
+            for (post in answer.rows) if (post is Post && !post.promoted && post.id.isNotEmpty()) ids += post.id
+            at = answer.next
+            if (at.isEmpty() || ids.size >= POSTS) break
+        }
+        if (ids.isEmpty()) return End("This feed has no posts now.")
+        val some = ids.take(POSTS)
+        now.of = some.size
+        write { if (root(app.context).run { mkdirs(); usableSpace } < ROOM) throw Full(); place.fresh.deleteRecursively(); if (!place.fresh.mkdirs()) throw IOException() }
+        val rows = JSONArray()
+        var closed = 0; var left = 0; var shots = 0; var got = 0; var size = 0L; var misses = 0
+        for ((count, id) in some.withIndex()) {
+            val answer = live.reader.read("kept", "id" to id, wanted = wanted)
+            check()
+            val text = (answer.rows.firstOrNull() as? Copied)?.text
+            when {
+                text != null -> {
+                    misses = 0
+                    val json = JSONObject(text)
+                    val post = row(json) as? Post
+                    if (post == null) closed++ else {
+                        rows.put(json)
+                        for (url in pictures(post)) {
+                            if (File(place.fresh, ownerKey(url)).exists()) continue
+                            shots++
+                            val bytes = app.images.bytes(url)?.takeIf { it.size <= SHOT && size + it.size <= SPACE }
+                            check()
+                            if (bytes != null) { write { File(place.fresh, ownerKey(url)).writeBytes(bytes) }; size += bytes.size; got++ }
+                        }
+                    }
+                }
+                // Reddit answered, but it doesn't show this one to everybody.
+                answer.good || answer.code in 400..499 && answer.code != 429 -> { misses = 0; closed++ }
+                else -> { left++; misses++ }
+            }
+            now.done = count + 1
+            if (answer.code == 429 || misses == MISSES) { left += some.size - count - 1; break }
+        }
+        if (rows.length() == 0) return End(if (left > 0) "Reddit didn’t answer." else "None of these posts is public.")
+        val before = withContext(Dispatchers.IO) { lane.withLock { said(place, mine)?.optJSONArray("rows")?.length() ?: 0 } }
+        if (left > 0 && rows.length() < before) return End("Only ${counted(rows.length().toLong(), "post")} of ${some.size} came through.")
+        val whole = JSONObject().put("version", VERSION).put("owner", ownerKey(mine)).put("feed", place.feed.name).put("at", System.currentTimeMillis())
+            .put("left", left).put("pictures", shots).put("rows", rows).toString()
+        lane.withLock { write { place.store(whole) { check() } } }
+        return End(listOfNotNull("${counted(rows.length().toLong(), "post")} kept.",
+            if (left > 0) "${counted(left.toLong(), "post")} didn’t come through." else null,
+            if (closed > 0) "${counted(closed.toLong(), "post")} left out, because not everybody can see ${if (closed == 1) "it" else "them"}." else null,
+            if (got < shots) "${counted((shots - got).toLong(), "picture")} missing." else null).joinToString(" "), left == 0 && got == shots)
+    }
+
+    /** A phone without room says so in different ways, so every failure to write counts as that. */
+    private suspend fun write(work: () -> Unit) = withContext(Dispatchers.IO) {
+        try { work() } catch (gone: Gone) { throw gone } catch (_: IOException) { throw Full() }
+    }
+
+    private fun why(answer: Answer) = when {
+        answer.status == "offline" -> "You’re offline."
+        answer.code == 429 -> "Reddit asks you to slow down. Try again later."
+        else -> "Reddit didn’t answer."
+    }
+
+    /** Deletes the copy of [feed], or all of them. Posts that are on the screen stay there until the list loads again. */
+    suspend fun clear(feed: Feed? = null): Boolean = change({ feed == null || it == feed }) { mine ->
+        if (feed == null) !home(mine).exists() || home(mine).deleteRecursively()
+        else Place(home(mine), feed).run { listOf(fresh, old, whole).all { !it.exists() || it.deleteRecursively() } }
+    }.also { if (feed == null) ends.clear() else ends -= feed }
+
+    /** Deletes the pictures of all copies. The posts stay. */
+    suspend fun clearPictures(): Boolean = change({ true }) { mine -> Feed.entries.flatMap { Place(home(mine), it).shots() }.map { it.delete() }.all { it } }
+
+    private suspend fun change(ends: (Feed) -> Boolean, work: (String) -> Boolean): Boolean {
+        run?.takeIf { ends(it.feed) }?.job?.cancelAndJoin()
+        val mine = owner ?: return false
+        val done = lane.withLock { withContext(Dispatchers.IO) { work(mine) } }
+        look()
+        return done
+    }
+
+    /** The files of one feed. */
+    private class Place(home: File, val feed: Feed) {
+        val whole = File(home, feed.name)
+        val fresh = File(home, "${feed.name}.new")
+        val old = File(home, "${feed.name}.old")
+        val text = File(whole, TEXT)
+        fun shots() = whole.listFiles().orEmpty().filter { it.isFile && it.name != TEXT }
+
+        /** Puts the new copy in the place of the older one. */
+        fun store(words: String, last: () -> Unit) {
+            File(fresh, TEXT).outputStream().use { it.write(words.toByteArray()); it.fd.sync() }
+            last()
+            old.deleteRecursively()
+            if (whole.exists() && !whole.renameTo(old)) throw IOException()
+            if (!fresh.renameTo(whole)) { old.renameTo(whole); throw IOException() }
+            old.deleteRecursively()
+        }
+
+        /** After an exchange that was cut short, the older copy goes back when the new one is not in its place. */
+        fun tidy() {
+            fresh.deleteRecursively()
+            if (whole.exists()) old.deleteRecursively() else old.renameTo(whole)
+        }
+    }
+
+    companion object {
+        const val POSTS = 20
+        private const val VERSION = 1
+        private const val TEXT = "posts.json"
+        /** A feed's first parts are only a few posts each. */
+        private const val PARTS = 8
+        /** So many posts in a row without an answer mean that the connection is gone. */
+        private const val MISSES = 3
+        /** The most that the pictures of one feed, and one picture, may take. */
+        const val SPACE = 8_000_000L
+        private const val SHOT = 2 shl 20
+        /** What has to stay free on the phone. */
+        private const val ROOM = 64L shl 20
+        private fun root(context: Context) = File(context.noBackupFilesDir, "offline")
+        /** Deletes everything kept in a browser profile. */
+        fun erase(context: Context, slot: String) = File(root(context), slot).run { !exists() || deleteRecursively() }
+
+        /** The pictures that the card of [post] shows. A film keeps only its picture. */
+        private fun pictures(post: Post): List<String> = (listOf(post.icon) + shots(post.media) + shots(post.cross?.media)).filter { it.isNotEmpty() && Images.ours(it) }.distinct()
+        private fun shots(media: Media?) = when (media) {
+            is Stills -> media.items.take(3).map { it.url }
+            is Preview -> media.items.take(1).map { it.url }
+            is Video -> listOf(media.poster)
+            null -> emptyList()
+        }
+    }
+}
