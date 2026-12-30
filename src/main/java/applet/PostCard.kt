@@ -154,7 +154,7 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
 
 /** Whether the reader is in a community, or that only Reddit can tell. It opens the community on Reddit, where that is changed. */
 @Composable
-fun JoinButton(joined: Boolean?, modifier: Modifier = Modifier, height: Dp = 36.dp, main: Boolean = false, action: () -> Unit) =
+fun JoinButton(joined: Boolean?, modifier: Modifier = Modifier, height: Dp = 44.dp, main: Boolean = false, action: () -> Unit) =
     AnimatedContent(joined, modifier, transitionSpec = { Motion.swap() }, label = "join") { on ->
         Pill(when (on) { true -> "Joined"; false -> "Join on Reddit"; null -> "View on Reddit" }, Modifier.semantics { onClick("Open on Reddit", null) }, quiet = on != false || !main, height = height, glyph = if (on == true) Icons.Link else null, action = action)
     }

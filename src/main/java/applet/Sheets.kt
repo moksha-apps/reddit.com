@@ -152,13 +152,13 @@ fun AskHost(app: App, shut: () -> Boolean = { false }) {
             .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 12.dp)) {
             Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
                 Label(question.title, Modifier.semantics { heading() }, 19, colors.text, FontWeight.Bold, height = 24f)
-                if (question.text.isNotEmpty()) Label(question.text, Modifier.padding(top = 8.dp), 15, colors.quiet, height = 22f)
+                if (question.text.isNotEmpty()) Label(question.text, Modifier.padding(top = 8.dp), 15, colors.text, height = 22f)
                 question.form?.invoke()
             }
             FlowRow(Modifier.align(Alignment.End).padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
                 TextButton(question.no) { app.answered(); question.not() }
-                if (question.danger) Pill(question.yes, quiet = true, ink = colors.danger, height = 44.dp) { app.answered(); question.run() }
-                else Pill(question.yes, enabled = question.can(), height = 44.dp) { app.answered(); question.run() }
+                if (question.danger) Pill(question.yes, quiet = true, ink = colors.danger, height = 46.dp) { app.answered(); question.run() }
+                else Pill(question.yes, enabled = question.can(), height = 46.dp) { app.answered(); question.run() }
             }
         }
     }
@@ -209,8 +209,8 @@ fun LookSheet(app: App) {
 @Composable
 fun SignInSheet(app: App, word: String) {
     SheetTitle("Sign in to $word")
-    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-        Label("Voting, commenting, saving and joining need a Reddit account.", Modifier.padding(top = 4.dp, bottom = 16.dp), 15, colors.quiet, height = 22f)
+    Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+        Label("Voting, commenting, saving and joining need a Reddit account.", Modifier.padding(top = 14.dp, bottom = 3.dp), 15, colors.quiet, height = 22f)
         Pill("Sign in on reddit.com", Modifier.fillMaxWidth(), height = 46.dp, wide = true) { app.hide(); app.signIn() }
         Pill("Keep reading", Modifier.fillMaxWidth(), quiet = true, height = 46.dp, wide = true) { app.hide() }
     }
