@@ -1,7 +1,8 @@
 import type { Area, Effect, Read, Result, Row } from "../area.ts";
 import { attr, has, link, number, pause, time, unwrap, words } from "../dom.ts";
+import { eligible } from "../eligible.ts";
 import { shell } from "../identity.ts";
-import { commentVote, following, general, leads, place, post, posts, POST_VOTES, route, stray } from "../posts.ts";
+import { commentVote, complete, following, general, leads, place, post, posts, POST_VOTES, route, stray } from "../posts.ts";
 import { bytes, rich } from "../rich.ts";
 import { html, MORE, publicHtml, wholeHtml } from "../transport.ts";
 
@@ -11,26 +12,6 @@ export function gate(root: Document): string {
   if (box) return words(box).slice(0, 400) || "closed";
   return "";
 }
-
-const LIMITS = /quarantin|nsfw|over-?18|adult|forbidden|restricted|private|banned|premium-only|gold-only|interstitial|community-status|age-(gate|verif|confirm)/i;
-
-/**
- * Whether any part of an answer is named after a limit on who may see it. What Reddit sends there was never seen, so this
- * goes by the names of elements and attributes and rather leaves out one post too many. Words that people wrote don't count.
- */
-function limited(root: Document): boolean {
-  for (const node of root.querySelectorAll("*")) {
-    if (LIMITS.test([node.localName, node.id, attr(node, "slot"), attr(node, "data-testid")].join(" "))) return true;
-    for (const { name, value } of node.attributes) if (LIMITS.test(name) && !/^(false|0|no)$/i.test(value)) return true;
-  }
-  return false;
-}
-
-/** Whether a post says that it was deleted or removed: in its state, or in the words that take the place of what was there. */
-const takenDown = (node: Element): boolean =>
-  /remov|delet|spam/i.test(attr(node, "item-state") + " " + attr(node, "moderation-verdict")) ||
-  [attr(node, "author"), attr(node, "post-title"), words(node.querySelector('[slot="text-body"]'))].some(text => /^\[\s*(deleted|removed)\b[^\]]*\]$/i.test(text.trim())) ||
-  !!node.querySelector('[slot*="removed"], [slot*="deleted"], [id*="post-removed"], [id*="post-deleted"]');
 
 /** A comment of the thread [post], as far as its ID, its link and its thread say the same. */
 function comment(node: Element, post: string): Row | null {
@@ -224,23 +205,22 @@ function pages(page: typeof publicHtml): Record<string, Read> {
 
     /**
      * One post as somebody without an account sees it, to keep on the phone. That Reddit answered says little, so the answer
-     * itself has to show that nothing limits who may see the post. Otherwise the status is "barred", or "unclear" when it can't be told.
+     * itself has to show that nothing limits who may see the post. Otherwise the status is "barred", or "unclear" when it
+     * can't be told, and `why` is the one word for the reason.
      */
     async kept({ id }, signal): Promise<Result> {
       if (!POST.test(String(id))) return { rows: [], status: "unavailable" };
       const root = await publicHtml(`/svc/shreddit/partial-feed-post/${id}?pvc=CommentsPage`, signal);
-      const all = root.querySelectorAll("shreddit-post");
-      const node = all.length === 1 && attr(all[0]!, "id") === id ? all[0]! : null;
-      if (gate(root) || limited(root)) return { rows: [], status: "barred" };
-      // A second post inside or beside it is one that nobody checked.
+      const out = (status: "barred" | "unclear", why: string): Result => ({ rows: [], status, extra: { why } });
+      const verdict = eligible(root, String(id), complete);
+      if (verdict.take !== "yes") return out(verdict.take === "left" ? "barred" : "unclear", verdict.why);
+      const node = root.querySelector(`shreddit-post[id="${id}"]`);
       const whole = node && post(node, true), card = node && post(node);
-      if (!whole || !card) return { rows: [], status: all.length > 1 ? "barred" : "unclear" };
-      if (whole.nsfw || whole.gone || whole.removed || whole.promoted || whole.cross || takenDown(node!)) return { rows: [], status: "barred" };
-      if (whole.nsfw !== false || whole.spoiler === null || !whole.sub) return { rows: [], status: "unclear" };
-      const row = general({ ...whole, text: card.text });
+      if (!whole || !card) return out("unclear", "shape");
+      const row = general({ ...whole, nsfw: false, spoiler: verdict.spoiler, text: card.text });
       const kept = { k: "kept", id: String(id), row };
       const short = bytes(kept) <= KEPT_MAX ? kept : { ...kept, row: { ...row, body: [], cut: true } };
-      return bytes(short) <= KEPT_MAX ? { rows: [short] } : { rows: [], status: "unclear" };
+      return bytes(short) <= KEPT_MAX ? { rows: [short] } : out("unclear", "long");
     },
 
     async thread({ at }, signal, early): Promise<Result> {

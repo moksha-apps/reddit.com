@@ -1,6 +1,7 @@
 package applet
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.*
 import java.io.File
 import java.io.IOException
@@ -30,6 +31,14 @@ class Offline(private val app: App, private val live: Live) {
         var done by mutableIntStateOf(0)
         var of by mutableIntStateOf(0)
         internal var job: Job? = null
+        private val tally = sortedMapOf<String, Int>()
+        /** Counts one post by what was decided about it. Only words from this list are ever written down. */
+        internal fun count(what: String, why: String = "") {
+            val word = listOfNotNull(what, why.takeIf { it.isNotEmpty() }?.let { if (it in REASONS) it else "other" }).joinToString(" ")
+            tally[word] = (tally[word] ?: 0) + 1
+        }
+        /** Says how many posts were kept and how many were left out for each reason. It names no post, person or community. */
+        internal fun report() { if (tally.isNotEmpty()) Log.i("Moksha", "Posts for offline reading: " + tally.entries.joinToString { "${it.key} ${it.value}" }) }
     }
     /** How the last one ended. */
     class End(val text: String, val good: Boolean = false)
@@ -146,6 +155,7 @@ class Offline(private val app: App, private val live: Live) {
                 end = null
                 throw stopped
             } finally {
+                now.report()
                 withContext(NonCancellable) {
                     lane.withLock { withContext(Dispatchers.IO) { place.fresh.deleteRecursively() } }
                     // Whoever is here now may be somebody else.
@@ -196,7 +206,8 @@ class Offline(private val app: App, private val live: Live) {
                     misses = 0
                     // The page stays free for the reader while a post is taken apart.
                     val (json, wants) = withContext(Dispatchers.Default) { JSONObject(text).let { it to (row(it) as? Post)?.takeIf(::plain)?.let(::pictures)?.map { url -> url to ownerKey(url) } } }
-                    if (wants == null) closed++ else {
+                    if (wants == null) { now.count("left", "card"); closed++ } else {
+                        now.count("kept")
                         rows.put(json)
                         for ((url, name) in wants) {
                             if (!names.add(name)) continue
@@ -217,9 +228,9 @@ class Offline(private val app: App, private val live: Live) {
                 }
                 answer.code == 429 -> return Made(End(SLOW))
                 // Reddit showed it with a limit, or as removed or taken from another post.
-                answer.status == "barred" -> { misses = 0; closed++ }
+                answer.status == "barred" -> { now.count("left", answer.head.optString("why", "other")); misses = 0; closed++ }
                 // Everything else proves nothing about the post. Only no answer at all speaks against the connection.
-                else -> { left++; if (answer.good || answer.status == "unclear" || answer.code in 400..499) misses = 0 else misses++ }
+                else -> { if (answer.status == "unclear") now.count("unclear", answer.head.optString("why", "other")) else now.count("unanswered"); left++; if (answer.good || answer.status == "unclear" || answer.code in 400..499) misses = 0 else misses++ }
             }
             now.done = count + 1
             if (misses == MISSES) { left += some.size - count - 1; break }
@@ -314,6 +325,8 @@ class Offline(private val app: App, private val live: Live) {
         private const val PARTS = 8
         /** So many posts in a row without an answer mean that the connection is gone. */
         private const val MISSES = 3
+        /** The words that the page gives for leaving a post out, and "card" for one that the check here refuses. */
+        private val REASONS = setOf("gate", "part", "shape", "ad", "crosspost", "second", "community", "adult", "limited", "removed", "conflict", "mark", "state", "long", "card")
         /** The most that the pictures of one feed, and one picture, may take. */
         const val SPACE = 8_000_000L
         private const val SHOT = 2 shl 20

@@ -111,7 +111,7 @@ export function story(address: string): string {
 }
 
 /** Whether an element is a whole post: what every post has is there, makes sense, and belongs to this very post. */
-const complete = (node: Element): boolean => node.localName === "shreddit-post" && /^t3_[a-z0-9]+$/.test(attr(node, "id")) &&
+export const complete = (node: Element): boolean => node.localName === "shreddit-post" && /^t3_[a-z0-9]+$/.test(attr(node, "id")) &&
   /\/comments\/([a-z0-9]+)(\/|$)/.exec(attr(node, "permalink"))?.[1] === attr(node, "id").slice(3) &&
   !!attr(node, "post-title").trim() && (!!attr(node, "author").trim() || has(node, "is-author-deleted")) && time(attr(node, "created-timestamp")) > 0;
 
