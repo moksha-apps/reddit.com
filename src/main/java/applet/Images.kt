@@ -48,9 +48,6 @@ class Images(context: Context, private val scope: CoroutineScope) {
         return withContext(Dispatchers.IO) { !legacy.exists() || legacy.deleteRecursively() }
     }
 
-    /** Finds a picture that this reader keeps on the phone. */
-    var kept: suspend (String) -> ByteArray? = { null }
-
     fun ready(url: String): ImageBitmap? = memory.get(url)
 
     suspend fun load(url: String, width: Int): ImageBitmap? {
@@ -118,7 +115,7 @@ class Images(context: Context, private val scope: CoroutineScope) {
     }
 
     private suspend fun read(url: String, width: Int): ImageBitmap? = withContext(Dispatchers.IO) {
-        val bytes = kept(url) ?: fetching.withPermit { fetch(url) } ?: return@withContext null
+        val bytes = fetching.withPermit { fetch(url) } ?: return@withContext null
         open(bytes, width)
     }
 

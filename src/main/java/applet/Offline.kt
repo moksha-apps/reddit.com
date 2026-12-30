@@ -103,17 +103,6 @@ class Offline(private val app: App, private val live: Live) {
         return read?.takeIf { owner == mine && it.posts.isNotEmpty() }
     }
 
-    /** A picture of a kept post. */
-    suspend fun picture(url: String): ByteArray? {
-        val mine = owner ?: return null
-        val name = ownerKey(url)
-        return withContext(Dispatchers.IO) {
-            Feed.entries.firstNotNullOfOrNull { feed ->
-                try { File(Place(home(mine), feed).whole, name).takeIf { it.isFile }?.readBytes() } catch (_: IOException) { null }
-            }
-        }.takeIf { owner == mine }
-    }
-
     /** A picture that was kept with [feed]. */
     suspend fun picture(feed: Feed, url: String): ByteArray? {
         val mine = owner ?: return null
@@ -177,6 +166,7 @@ class Offline(private val app: App, private val live: Live) {
         now.of = some.size
         write { if (root(app.context).run { mkdirs(); usableSpace } < ROOM) throw Full(); place.fresh.deleteRecursively(); if (!place.fresh.mkdirs()) throw IOException() }
         val rows = JSONArray()
+        val names = HashSet<String>()
         var closed = 0; var left = 0; var shots = 0; var got = 0; var size = 0L; var misses = 0
         for ((count, id) in some.withIndex()) {
             val answer = live.reader.read("kept", "id" to id, wanted = wanted)
@@ -185,16 +175,16 @@ class Offline(private val app: App, private val live: Live) {
             when {
                 text != null -> {
                     misses = 0
-                    val json = JSONObject(text)
-                    val post = (row(json) as? Post)?.takeIf(::plain)
-                    if (post == null) closed++ else {
+                    // The page stays free for the reader while a post is taken apart.
+                    val (json, wants) = withContext(Dispatchers.Default) { JSONObject(text).let { it to (row(it) as? Post)?.takeIf(::plain)?.let(::pictures)?.map { url -> url to ownerKey(url) } } }
+                    if (wants == null) closed++ else {
                         rows.put(json)
-                        for (url in pictures(post)) {
-                            if (File(place.fresh, ownerKey(url)).exists()) continue
+                        for ((url, name) in wants) {
+                            if (!names.add(name)) continue
                             shots++
                             val bytes = app.images.bytes(url)?.takeIf { it.size <= SHOT && size + it.size <= SPACE }
                             check()
-                            if (bytes != null) { write { File(place.fresh, ownerKey(url)).writeBytes(bytes) }; size += bytes.size; got++ }
+                            if (bytes != null) { write { File(place.fresh, name).writeBytes(bytes) }; size += bytes.size; got++ }
                         }
                     }
                 }
@@ -208,8 +198,8 @@ class Offline(private val app: App, private val live: Live) {
         if (rows.length() == 0) return End(if (left > 0) "Reddit didn’t answer." else "None of these posts is public.")
         val before = withContext(Dispatchers.IO) { lane.withLock { said(place, mine)?.optJSONArray("rows")?.length() ?: 0 } }
         if (left > 0 && rows.length() < before) return End("Only ${counted(rows.length().toLong(), "post")} of ${some.size} came through.")
-        val whole = JSONObject().put("version", VERSION).put("owner", ownerKey(mine)).put("feed", place.feed.name).put("at", System.currentTimeMillis())
-            .put("left", left).put("pictures", shots).put("rows", rows).toString()
+        val whole = withContext(Dispatchers.Default) { JSONObject().put("version", VERSION).put("owner", ownerKey(mine)).put("feed", place.feed.name).put("at", System.currentTimeMillis())
+            .put("left", left).put("pictures", shots).put("rows", rows).toString() }
         lane.withLock { write { place.store(whole) { check() } } }
         return End(listOfNotNull("${counted(rows.length().toLong(), "post")} kept.",
             if (left > 0) "${counted(left.toLong(), "post")} didn’t come through." else null,

@@ -160,7 +160,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         private set
     lateinit var palette: Palette
 
-    init { appearance.waits = { scope.launch { mend() } }; images.kept = { live?.offline?.picture(it) } }
+    init { appearance.waits = { scope.launch { mend() } } }
 
     /** An appearance setting was changed while their file is damaged. The file is only touched once the account is chosen. */
     private suspend fun mend() = tell(when {
