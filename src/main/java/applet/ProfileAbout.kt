@@ -37,7 +37,7 @@ private fun number(value: Long) = java.text.NumberFormat.getIntegerInstance().fo
 @Composable
 fun Figure(name: String, value: String) = Row(Modifier.fillMaxWidth().ruled().heightIn(min = 46.dp).padding(horizontal = 16.dp, vertical = 8.dp).semantics(true) { }, verticalAlignment = Alignment.CenterVertically) {
     Label(name, Modifier.weight(1f), 15, weight = FontWeight.Medium)
-    Label(value, size = 13, color = colors.quiet, mono = true)
+    Label(value, size = 13, color = colors.quiet)
 }
 
 /** Joining needs the id of the community, so without an [id] the row only opens it. */
@@ -45,8 +45,8 @@ fun Figure(name: String, value: String) = Row(Modifier.fillMaxWidth().ruled().he
 private fun Haunt(app: App, live: Live, name: String, icon: String, id: String?, detail: String) {
     val large = largeText
     val join: @Composable (Modifier) -> Unit = { JoinButton(live.marks.community(name, id.orEmpty()).joined, it, main = true) { live.marks.join(name) } }
-    ListRow({ app.open(CommunityScreen(name)) }, lead = { Avatar(icon, 36.dp, name = name, square = true) }, trail = if (id == null || large) null else ({ join(Modifier.padding(end = 8.dp)) })) {
-        Label(joined("r/$name"), size = 15, weight = FontWeight.Bold, lines = 2)
+    ListRow({ app.open(CommunityScreen(name)) }, lead = { Avatar(icon, 40.dp, name = name, square = true) }, trail = if (id == null || large) null else ({ join(Modifier.padding(end = 8.dp)) })) {
+        Label(joined("r/$name"), size = 15, weight = FontWeight.Medium, lines = 2)
         if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13, colors.quiet, lines = if (large) 2 else 1)
         if (id != null && large) join(Modifier)
     }
