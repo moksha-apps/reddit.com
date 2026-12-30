@@ -19,18 +19,34 @@ import kotlinx.coroutines.*
 class Exports(private val app: App) {
     /** One file on its way. It is [kept] from when the photo store shows it. */
     class Work(val wanted: () -> Boolean) { @Volatile var kept = false }
-    /** What is under way, with the notice that each put up. */
-    private val running = HashMap<Job, Toast?>()
+    /** What is under way, with the words that each shows meanwhile. */
+    private val running = LinkedHashMap<Job, String>()
+    /** What the person sees about saves, and which of it says how one ended. */
+    private var shown: Toast? = null
+    private var told = emptyList<Pair<String, Boolean>>()
     /** The files that are being written now, by their number in the photo store. */
     private val open = HashSet<Long>()
     /** Files that could not be deleted yet. */
     private val left = HashSet<Uri>()
 
     /** Ends all of it, because nobody is proven to be here any more or the applet left the screen. */
-    fun stop() = running.toList().forEach { (job, notice) ->
-        job.cancel()
-        // The notice goes now, since the work itself may end only after the applet left the screen.
-        notice?.let(app::quiet)
+    fun stop() {
+        if (running.isEmpty()) return
+        running.keys.toList().forEach { it.cancel() }
+        running.clear()
+        // What was under way goes from the screen now, since the work itself may end only after the applet left it.
+        say(emptyList())
+    }
+
+    /** Adds how saves [ended], with whether each was kept, to what is on the screen about them. What still runs is said last. */
+    private fun say(ended: List<Pair<String, Boolean>>) {
+        told = (if (app.toast === shown) told else emptyList()).filter { it !in ended } + ended
+        shown?.let(app::quiet)
+        val more = if (running.isNotEmpty() && told.any { !it.second }) listOf("Another save continues.") else running.values.filter { it.isNotEmpty() }.distinct()
+        shown = (told.map { it.first } + more).takeIf { it.isNotEmpty() }?.let { lines ->
+            app.tell(lines.dropLast(1).joinToString("") { it.removeSuffix(".") + ". " } + lines.last())
+            app.toast
+        }
     }
 
     /** Starts one [work] and says how it ended. [word] is what is kept, "photo" or "video". A [notice] stands until then. */
@@ -45,19 +61,21 @@ class Exports(private val app: App) {
         job = app.scope.launch(start = CoroutineStart.LAZY) {
             try { if (same()) work(mine) } catch (_: CancellationException) { } catch (_: Exception) { }
             // This also runs for work that was ended, so nothing below may wait.
-            running.remove(job)?.let(app::quiet)
+            val was = running.remove(job) != null
             val now = same()
             ended(mine.kept && now)
-            // The notice of a save that still runs stays. How this one ended would hide it.
-            if (running.values.none { it != null && it === app.toast }) when {
-                now -> app.tell(if (mine.kept) "Saved to your ${word}s" else "The $word couldn’t be saved")
-                // Only the person who asked hears that nothing was kept. One guest can't be told from the next, so guests don't.
+            // Only the person who asked hears that nothing was kept. One guest can't be told from the next, so guests don't.
+            val end = when {
+                now && mine.kept -> "Saved to your ${word}s" to true
+                now -> "The $word couldn’t be saved" to false
                 !mine.kept && here() && owner != null && account.ownerScope == owner ->
-                    app.tell("Your account had to be checked again, so the $word was not saved. Try again.")
+                    "Your account had to be checked again, so the $word was not saved. Try again." to false
+                else -> null
             }
+            if (was || end != null) say(listOfNotNull(end))
         }
-        if (notice.isNotEmpty()) app.tell(notice)
-        running[job] = app.toast.takeIf { notice.isNotEmpty() }
+        running[job] = notice
+        if (notice.isNotEmpty()) say(emptyList())
         job.start()
     }
 
