@@ -50,7 +50,7 @@ class DiscoverScreen : Screen {
             Rows(app, live, listing, state, topInset(if (missing) BarHeight else BarHeight + SearchHeight), empty = Bare("Nothing to suggest", "Search for a community by name, or pick what you like.", Art.BLOOM, "Pick interests", run = pick), bones = false,
                 // The place of the topics is there from the start, or the list would stay with the row below it.
                 header = if (missing || listing.loaded && listing.rows.isEmpty()) null else ({ item("topics") { if (topics.isNotEmpty()) Topics(topics, null, { app.scope.launch { state.toTop() } }) { app.open(TopicScreen(it.path, it.name)) } } }),
-                row = { row -> if (row is Heading && row.id == first) { Eyebrow(row.title, link = "Pick interests", run = pick); true } else false })
+                row = { row -> if (row is Heading && row.id == first) { Over(row.title, "Pick interests", pick); true } else { if (row is Heading) Over(row.title); row is Heading } })
         }
     }
 
@@ -58,6 +58,17 @@ class DiscoverScreen : Screen {
 }
 
 private val SearchHeight = 56.dp
+
+/** The large heading over a group of communities. */
+@Composable
+private fun Over(title: String, link: String = "", run: () -> Unit = {}) = Column(Modifier.fillMaxWidth().background(colors.card).padding(top = 8.dp)) {
+    val below = largeText && link.isNotEmpty()
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label(title, Modifier.weight(1f).padding(vertical = 10.dp).semantics { heading() }, 18, colors.strong, FontWeight.Bold)
+        if (link.isNotEmpty() && !below) TextButton(link, size = 14, action = run)
+    }
+    if (below) TextButton(link, Modifier.padding(start = 4.dp), size = 14, action = run)
+}
 
 /** All, and the narrower choices. Nothing [chosen] means All. */
 @Composable
@@ -92,7 +103,8 @@ class TopicScreen(private val path: String, private val name: String) : Screen {
         val (listing, state) = held(live)
         Framed(app, { Crown(app, name) }) {
             Rows(app, live, listing, state, topInset(), empty = Bare("Nothing to suggest", "Try another topic, or search by name.", Art.BLOOM), bones = false,
-                header = if (listing.loaded && listing.rows.isEmpty() && under.isEmpty()) null else ({ item("topics") { if (under.isNotEmpty()) Topics(under, chosen, { chosen = null }) { chosen = it.path } } }))
+                header = if (listing.loaded && listing.rows.isEmpty() && under.isEmpty()) null else ({ item("topics") { if (under.isNotEmpty()) Topics(under, chosen, { chosen = null }) { chosen = it.path } } }),
+                row = { row -> if (row is Heading) Over(row.title); row is Heading })
         }
     }
 

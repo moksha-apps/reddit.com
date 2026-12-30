@@ -139,14 +139,14 @@ fun TileRow(app: App, live: Live, row: Tiles, height: Dp, modifier: Modifier = M
 fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false, seen: () -> Unit = {}) {
     val tie = live.marks.community(row.name, row.id)
     val large = largeText
-    ListRow({ seen(); app.open(CommunityScreen(row.name)) }, lead = { Avatar(row.icon, 36.dp, name = row.name, square = true) }, trail = {
+    ListRow({ seen(); app.open(CommunityScreen(row.name)) }, lead = { Avatar(row.icon, 40.dp, name = row.name, square = true) }, trail = {
         if (star) Tap(if (tie.favorite == true) Icons.StarFill else Icons.Star, if (tie.favorite == true) "Remove from favorites on Reddit" else "Add to favorites on Reddit", Modifier.pops(tie.favorite == true), if (tie.favorite == true) colors.accent else colors.quiet, 22.dp) { live.marks.place(row.name, "choose favorites", "Favorites") }
-        else if (!large) JoinButton(tie.joined, Modifier.padding(end = 8.dp)) { live.marks.join(row.name) }
+        else if (!large) JoinButton(tie.joined, Modifier.padding(end = 8.dp), main = true) { live.marks.join(row.name) }
     }) {
-        Label(joined("r/${row.name}"), size = 15, weight = FontWeight.Bold, lines = 2)
+        Label(joined("r/${row.name}"), size = 15, weight = FontWeight.Medium, lines = 2)
         if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), Modifier.padding(top = 1.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
-        if (row.text.isNotEmpty()) Label(row.text, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 2)
-        if (large && !star) JoinButton(tie.joined) { live.marks.join(row.name) }
+        if (row.text.isNotEmpty()) Label(row.text, Modifier.padding(top = 3.dp), 14, lines = 2)
+        if (large && !star) JoinButton(tie.joined, main = true) { live.marks.join(row.name) }
     }
 }
 
