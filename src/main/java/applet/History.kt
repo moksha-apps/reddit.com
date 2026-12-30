@@ -1,13 +1,19 @@
 package applet
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -72,7 +78,12 @@ fun LazyListScope.phoneHistory(app: App, live: Live, order: Past = Past.RECENT) 
         else Blank("Nothing opened yet", "Posts you open show here.", art = Art.STILL)
     }
     items(entries, key = { it.id }) { entry ->
-        ListRow({ app.open(ThreadScreen(entry.id, entry.community)) }, Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp), label = "Open post", trail = { Tap(Icons.Dots, "Post options", tint = colors.quiet, size = 20.dp) { app.show { EntrySheet(app, live, entry) } } }) {
+        ListRow({ app.open(ThreadScreen(entry.id, entry.community)) }, Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp), label = "Open post", trail = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PastVote(live.marks.of(entry.id).vote == 1) { app.open(ThreadScreen(entry.id, entry.community)) }
+                Tap(Icons.Dots, "Post options", tint = colors.quiet, size = 20.dp) { app.show { EntrySheet(app, live, entry) } }
+            }
+        }) {
             Label(listOfNotNull("r/" + entry.community, entry.at?.takeIf { it > 0 }?.let(::ago)).joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
             Label(live.marks.of(entry.id).named(entry.title), Modifier.padding(top = 2.dp), 15, weight = FontWeight.Bold, lines = 2, height = 20f)
             val counts = listOfNotNull(entry.score?.let { counted(it, "vote") }, entry.comments?.let { counted(it, "comment") })
@@ -81,7 +92,15 @@ fun LazyListScope.phoneHistory(app: App, live: Live, order: Past = Past.RECENT) 
     }
 }
 
-/** What this phone can do with one entry. Its votes and comments are old, so there is no arrow to press. */
+/** Shows whether the reader's vote on an opened post is up, as far as this phone knows. Votes are cast on the post itself, so it opens that. */
+@Composable
+private fun PastVote(up: Boolean, open: () -> Unit) =
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Open post", onClick = open)
+        .semantics { contentDescription = if (up) "You upvoted this post" else "Open post to vote" }, Alignment.Center) {
+        Icon(if (up) Icons.VoteUpFill else Icons.VoteUp, if (up) colors.vote(1) else colors.quiet, size = 20.dp)
+    }
+
+/** What this phone can do with one entry. Its votes and comments are old, so voting is left to the post itself. */
 @Composable
 private fun EntrySheet(app: App, live: Live, entry: Opened) {
     val path = "/comments/${entry.id.removePrefix("t3_")}/"
