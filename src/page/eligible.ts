@@ -46,8 +46,10 @@ const gone = (text: string) => /^\[\s*(deleted|removed)\b[^\]]*\]$/i.test(text.t
 /**
  * Decides about the post [id] in an answer that Reddit gave to somebody without an account. It reads the structure only:
  * elements by their names and marks by their values, and never what people wrote, except the words that stand in the place
- * of something deleted. A mark that is absent means no, as everywhere in this reader, but only on a [whole] post. A limit
- * leaves a post out, and so does everything that contradicts itself or was never seen.
+ * of something deleted. A mark that is absent means no, as everywhere in this reader, but only on a [whole] post. For
+ * ordinary link posts that was seen in Reddit's own answers, which carry an empty verdict and no mark at all. For other
+ * kinds, and for posts that are marked or removed, it was not. A limit leaves a post out, and so does everything that
+ * contradicts itself or was never seen.
  */
 export function eligible(root: Document, id: string, whole: (node: Element) => boolean): Verdict {
   if (root.querySelector(GATES)) return left("gate");
