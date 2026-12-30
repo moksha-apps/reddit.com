@@ -190,13 +190,15 @@ class Offline(private val app: App, private val live: Live) {
             if (at.isEmpty() || ids.size >= POSTS) break
         }
         if (ids.isEmpty()) return Made(End("This feed has no posts now."))
-        val some = ids.take(POSTS)
-        now.of = some.size
+        // More are listed than are kept, so a post that is left out makes room for the next one.
+        val some = ids.take(TRIES)
+        now.of = minOf(POSTS, some.size)
         lane.withLock { write { place.fresh.deleteRecursively(); if (!place.fresh.mkdirs()) throw IOException(); place.room(0) } }
         val rows = JSONArray()
         val names = HashSet<String>()
         var closed = 0; var left = 0; var shots = 0; var got = 0; var spared = 0; var size = 0L; var misses = 0; var spent = false
         for ((count, id) in some.withIndex()) {
+            if (rows.length() == POSTS) break
             check()
             val answer = live.reader.read("kept", "id" to id, wanted = wanted)
             check()
@@ -232,26 +234,32 @@ class Offline(private val app: App, private val live: Live) {
                 // Everything else proves nothing about the post. Only no answer at all speaks against the connection.
                 else -> { if (answer.status == "unclear") now.count("unclear", answer.head.optString("why", "other")) else now.count("unanswered"); left++; if (answer.good || answer.status == "unclear" || answer.code in 400..499) misses = 0 else misses++ }
             }
-            now.done = count + 1
-            if (misses == MISSES) { left += some.size - count - 1; break }
+            now.done = rows.length()
+            if (misses == MISSES) { left += (now.of - rows.length() - left).coerceIn(0, some.size - count - 1); break }
         }
         val kept = rows.length()
         val failed = shots - got - spared
+        // With all the places filled, nothing is missing for a post that couldn't be checked.
+        val short = if (kept == POSTS) 0 else left
         val notes = listOfNotNull(
             if (left > 0) "${counted(left.toLong(), "post")} couldn’t be checked." else null,
-            if (closed > 0) "${counted(closed.toLong(), "post")} left out: limited, removed or shared from another post." else null,
+            if (closed > 0) "${counted(closed.toLong(), "post")} left out: limited, removed, an ad or shared from another post." else null,
             if (spared > 0) "${counted(spared.toLong(), "picture")} left out, because of ${if (spared == 1) "its" else "their"} size." else null,
             if (failed > 0) "${counted(failed.toLong(), "picture")} didn’t load." else null)
         if (kept == 0) return Made(End((listOf("No post was kept.") + notes).joinToString(" ")))
-        // Only a run in which everything answered may replace a copy that holds more.
-        if (left > 0 || failed > 0) {
-            val (posts, pictures) = lane.withLock { withContext(Dispatchers.IO) { (said(place, mine)?.getJSONArray("rows")?.length() ?: 0) to place.shots().size } }
-            if (posts > 0 && (kept < posts || got < pictures)) return Made(End((listOf("Your older copy stays, because it holds more.") + notes).joinToString(" ")))
+        // A copy with more posts stays, whatever the reason that fewer came now. One with more pictures stays when some of the new ones failed.
+        older(place, mine)?.let { (posts, pictures) ->
+            if (kept < posts || (left > 0 || failed > 0) && got < pictures) return Made(End((listOf("Your older copy stays, because it holds more.") + notes).joinToString(" ")))
         }
         val whole = withContext(Dispatchers.Default) { JSONObject().put("version", VERSION).put("owner", ownerKey(mine)).put("feed", place.feed.name).put("at", System.currentTimeMillis())
-            .put("left", left).put("pictures", shots).put("rows", rows).toString() }
-        return Made(End((listOf("${counted(kept.toLong(), "post")} kept.") + notes).joinToString(" "), left == 0 && failed == 0), whole)
+            .put("left", short).put("pictures", shots).put("rows", rows).toString() }
+        return Made(End((listOf("${counted(kept.toLong(), "post")} kept.") + notes).joinToString(" "), short == 0 && failed == 0), whole)
     }
+
+    /** How many posts and pictures the present copy holds, or null without one that can be read. */
+    private suspend fun older(place: Place, mine: String): Pair<Int, Int>? = lane.withLock { withContext(Dispatchers.IO) {
+        said(place, mine)?.getJSONArray("rows")?.length()?.takeIf { it > 0 }?.let { it to place.shots().size }
+    } }
 
     /** A phone without room says so in different ways, so every failure to write counts as that. */
     private suspend fun write(work: () -> Unit) = withContext(Dispatchers.IO) {
@@ -316,6 +324,8 @@ class Offline(private val app: App, private val live: Live) {
 
     companion object {
         const val POSTS = 20
+        /** So many posts are looked at to keep that many. */
+        private const val TRIES = 30
         private const val SLOW = "Reddit asks you to slow down. Try again later."
         private const val VERSION = 1
         /** Files change hands one at a time, also when the session starts anew. */
