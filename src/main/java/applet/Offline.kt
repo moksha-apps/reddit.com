@@ -97,7 +97,7 @@ class Offline(private val app: App, private val live: Live) {
             if (run?.feed != feed) place.tidy()
             said(place, mine)?.let { said ->
                 val at = said.getLong("at")
-                Read(at, said.getJSONArray("rows").each { (row(it) as? Post)?.copy(kept = at) })
+                Read(at, said.getJSONArray("rows").each { (row(it) as? Post)?.takeIf(::plain)?.copy(kept = at) })
             }
         } }
         return read?.takeIf { owner == mine && it.posts.isNotEmpty() }
@@ -178,7 +178,7 @@ class Offline(private val app: App, private val live: Live) {
                 text != null -> {
                     misses = 0
                     val json = JSONObject(text)
-                    val post = row(json) as? Post
+                    val post = (row(json) as? Post)?.takeIf(::plain)
                     if (post == null) closed++ else {
                         rows.put(json)
                         for (url in pictures(post)) {
@@ -191,7 +191,7 @@ class Offline(private val app: App, private val live: Live) {
                     }
                 }
                 // Reddit answered, but it doesn't show this one to everybody.
-                answer.good || answer.code in 400..499 && answer.code != 429 -> { misses = 0; closed++ }
+                answer.status == "barred" || answer.good || answer.code in 400..499 && answer.code != 429 -> { misses = 0; closed++ }
                 else -> { left++; misses++ }
             }
             now.done = count + 1
@@ -278,6 +278,9 @@ class Offline(private val app: App, private val live: Live) {
         private fun root(context: Context) = File(context.noBackupFilesDir, "offline")
         /** Deletes everything kept in a browser profile. */
         fun erase(context: Context, slot: String) = File(root(context), slot).run { !exists() || deleteRecursively() }
+
+        /** Nothing about [post] limits who may see it. What isn't known counts as a limit. */
+        private fun plain(post: Post) = post.nsfw == false && post.spoiler != null && !post.gone && post.removed.isEmpty() && !post.promoted && post.cross == null && post.type != "crosspost"
 
         /** The pictures that the card of [post] shows. A film keeps only its picture. */
         private fun pictures(post: Post): List<String> = (listOf(post.icon) + shots(post.media) + shots(post.cross?.media)).filter { it.isNotEmpty() && Images.ours(it) }.distinct()
