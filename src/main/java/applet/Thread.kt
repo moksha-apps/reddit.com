@@ -293,23 +293,25 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                 PullRing(pull, top)
                 // It comes while the end of the post still shows, as long as there is another comment to go to.
                 val past by remember { derivedStateOf { state.firstVisibleItemIndex.let { at -> (at > 0 || state.firstVisibleItemScrollOffset > 0) && talk.tops > if (at > above() - 1) 1 else 0 } } }
-                val touch = LocalHapticFeedback.current
-                val shown = past && !search && live.data.read("jump") != "false"
-                // Out of sight it is built and drawn once the comments are there and nothing moves, so the first scroll only shows it.
-                var built by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) {
-                    snapshotFlow { open && talk.tops > 1 }.first { it }
-                    repeat(2) { withFrameNanos { } }
-                    app.visits.rest()
-                    built = true
-                }
-                if (shown || built) {
-                    val here = animateFloatAsState(if (shown) 1f else 0f, if (shown) Motion.quick() else Motion.press(), label = "next")
-                    Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).graphicsLayer {
-                        if (here.value == 0f && !shown) aside() else { alpha = here.value; scaleX = .85f + .15f * here.value; scaleY = scaleX }
-                    }.leaves { !shown }.size(52.dp).clip(colors.button).background(Brush.verticalGradient(0f to colors.gold[0], .48f to colors.gold[1], 1f to colors.gold[2])).border(1.dp, colors.goldEdge, colors.button)
-                        .combinedClickable(role = Role.Button, onClickLabel = "Next top comment", onLongClickLabel = "Previous top comment", onLongClick = { touch.performHapticFeedback(HapticFeedbackType.LongPress); scope.launch { next(-1) } }) { scope.launch { next(1) } }
-                        .semantics { contentDescription = "Next top comment" }, Alignment.Center) { Icon(Icons.Down, colors.onChip) }
+                if (live.data.read("jump") != "false") {
+                    val touch = LocalHapticFeedback.current
+                    val shown = past && !search
+                    // Out of sight it is built and drawn once the comments are there and nothing moves, so the first scroll only shows it.
+                    var built by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        snapshotFlow { open && talk.tops > 1 }.first { it }
+                        repeat(2) { withFrameNanos { } }
+                        app.visits.rest()
+                        built = true
+                    }
+                    if (shown || built) {
+                        val here = animateFloatAsState(if (shown) 1f else 0f, if (shown) Motion.quick() else Motion.press(), label = "next")
+                        Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).graphicsLayer {
+                            if (here.value == 0f && !shown) aside() else { alpha = here.value; scaleX = .85f + .15f * here.value; scaleY = scaleX }
+                        }.leaves { !shown }.size(52.dp).clip(colors.button).background(Brush.verticalGradient(0f to colors.gold[0], .48f to colors.gold[1], 1f to colors.gold[2])).border(1.dp, colors.goldEdge, colors.button)
+                            .combinedClickable(role = Role.Button, onClickLabel = "Next top comment", onLongClickLabel = "Previous top comment", onLongClick = { touch.performHapticFeedback(HapticFeedbackType.LongPress); scope.launch { next(-1) } }) { scope.launch { next(1) } }
+                            .semantics { contentDescription = "Next top comment" }, Alignment.Center) { Icon(Icons.Down, colors.onChip) }
+                    }
                 }
             }
             if (!search && !taken) Bar(app, live)
