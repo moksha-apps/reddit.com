@@ -28,6 +28,16 @@ open class SettingsPage(private val title: String, override val address: String 
     override suspend fun top(app: App) = scroll.animateScrollTo(0, Motion.page())
 }
 
+/** How much this applet keeps on the phone for the reader, or null while that is counted. It is the number the Storage page opens with. */
+@Composable
+private fun stored(app: App, live: Live): Long? {
+    val offline = live.offline
+    LaunchedEffect(offline, app.returns, live.account.covered) { offline.look() }
+    val disk by produceState<Long?>(null, app.returns) { value = app.images.diskBytes() }
+    val kept = offline.copies ?: return null
+    return disk?.plus(kept.values.sumOf { it.pictures + it.words })
+}
+
 /** The doors to every setting: Reddit's, which follow the account, and this applet's, which stay on the phone. */
 class SettingsScreen : SettingsPage("Settings", "/settings/", { app, live ->
     val self = live.account.self
@@ -45,7 +55,7 @@ class SettingsScreen : SettingsPage("Settings", "/settings/", { app, live ->
     if (self == null) Way("Preferences", glyph = Icons.Sliders) { app.open(preferences()) }
     Way("Feeds on this phone", glyph = Icons.Card) { app.open(feedSettings()) }
     Way("Theme", app.appearance.look.label, glyph = Icons.Theme) { app.show { LookSheet(app) } }
-    Way("Storage", detail = "Pictures, videos and feeds for offline reading", glyph = Icons.Data) { app.open(storageSettings()) }
+    Way("Storage", stored(app, live)?.let(app::bytes).orEmpty(), glyph = Icons.Data) { app.open(storageSettings()) }
     Way("Accounts", app.profiles.order.size.toString(), glyph = Icons.Communities) { app.open(AccountsScreen()) }
     Way("Help and about", glyph = Icons.Help) { app.open(aboutSettings()) }
     Way("Moksha Settings", glyph = Icons.Settings) { MokshaSettings.show(app.context) }
