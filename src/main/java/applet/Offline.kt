@@ -14,7 +14,7 @@ import org.json.JSONObject
 /**
  * Keeps copies of a few feeds on this phone, to read without a connection. Each belongs to the account that was proven when
  * it was made, or to the reader without one, and only they see it. It holds only posts that Reddit shows to anybody: every
- * one is read again without the sign-in, and what Reddit then refuses is left out.
+ * one is read again without the sign-in, and what Reddit then limits or doesn't answer is left out.
  *
  * A copy is made beside the older one and takes its place in one step at the end. Whatever cuts it short, the older one stays.
  */
@@ -173,7 +173,7 @@ class Offline(private val app: App, private val live: Live) {
             check()
             val answer = live.reader.read(if (popular) "popular" else "posts", "at" to at, wanted = wanted)
             check()
-            if (!answer.good) { if (ids.isEmpty()) return Made(End(why(answer))); break }
+            if (!answer.good) return Made(End(why(answer)))
             for (post in answer.rows) if (post is Post && !post.promoted && post.id.isNotEmpty()) ids += post.id
             at = answer.next
             if (at.isEmpty() || ids.size >= POSTS) break
@@ -214,24 +214,31 @@ class Offline(private val app: App, private val live: Live) {
                         }
                     }
                 }
-                // Reddit answered, but it doesn't show this one to everybody.
-                answer.status == "barred" || answer.good || answer.code in 400..499 && answer.code != 429 -> { misses = 0; closed++ }
-                else -> { left++; misses++ }
+                answer.code == 429 -> return Made(End(SLOW))
+                // Reddit showed it with a limit, or as removed or taken from another post.
+                answer.status == "barred" -> { misses = 0; closed++ }
+                // Everything else proves nothing about the post. Only no answer at all speaks against the connection.
+                else -> { left++; if (answer.good || answer.status == "unclear" || answer.code in 400..499) misses = 0 else misses++ }
             }
             now.done = count + 1
-            if (answer.code == 429 || misses == MISSES) { left += some.size - count - 1; break }
+            if (misses == MISSES) { left += some.size - count - 1; break }
         }
-        if (rows.length() == 0) return Made(End(if (left > 0) "Reddit didn’t answer." else "None of these posts is public."))
-        val before = withContext(Dispatchers.IO) { lane.withLock { said(place, mine)?.optJSONArray("rows")?.length() ?: 0 } }
-        if (left > 0 && rows.length() < before) return Made(End("Only ${counted(rows.length().toLong(), "post")} of ${some.size} came through."))
+        val kept = rows.length()
+        val failed = shots - got - spared
+        val notes = listOfNotNull(
+            if (left > 0) "${counted(left.toLong(), "post")} couldn’t be checked." else null,
+            if (closed > 0) "${counted(closed.toLong(), "post")} left out: limited, removed or shared from another post." else null,
+            if (spared > 0) "${counted(spared.toLong(), "picture")} left out, because of ${if (spared == 1) "its" else "their"} size." else null,
+            if (failed > 0) "${counted(failed.toLong(), "picture")} didn’t load." else null)
+        if (kept == 0) return Made(End((listOf("No post was kept.") + notes).joinToString(" ")))
+        // Only a run in which everything answered may replace a copy that holds more.
+        if (left > 0 || failed > 0) {
+            val (posts, pictures) = lane.withLock { withContext(Dispatchers.IO) { (said(place, mine)?.getJSONArray("rows")?.length() ?: 0) to place.shots().size } }
+            if (posts > 0 && (kept < posts || got < pictures)) return Made(End((listOf("Your older copy stays, because it holds more.") + notes).joinToString(" ")))
+        }
         val whole = withContext(Dispatchers.Default) { JSONObject().put("version", VERSION).put("owner", ownerKey(mine)).put("feed", place.feed.name).put("at", System.currentTimeMillis())
             .put("left", left).put("pictures", shots).put("rows", rows).toString() }
-        val failed = shots - got - spared
-        return Made(End(listOfNotNull("${counted(rows.length().toLong(), "post")} kept.",
-            if (left > 0) "${counted(left.toLong(), "post")} didn’t come through." else null,
-            if (closed > 0) "${counted(closed.toLong(), "post")} left out, because not everybody can see ${if (closed == 1) "it" else "them"}." else null,
-            if (spared > 0) "${counted(spared.toLong(), "picture")} left out, because of ${if (spared == 1) "its" else "their"} size." else null,
-            if (failed > 0) "${counted(failed.toLong(), "picture")} missing." else null).joinToString(" "), left == 0 && failed == 0), whole)
+        return Made(End((listOf("${counted(kept.toLong(), "post")} kept.") + notes).joinToString(" "), left == 0 && failed == 0), whole)
     }
 
     /** A phone without room says so in different ways, so every failure to write counts as that. */

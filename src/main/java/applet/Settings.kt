@@ -250,7 +250,7 @@ private fun offlineFeeds() = SettingsPage("Feeds for offline reading") { app, li
             }
         }
     }
-    Note("Each feed keeps up to ${Offline.POSTS} posts and ${Offline.SPACE / 1_000_000} MB of pictures. Only posts that everybody can see are kept, without comments and videos. Stay in Reddit until a download ends.")
+    Note("Each feed keeps up to ${Offline.POSTS} posts and ${Offline.SPACE / 1_000_000} MB of pictures. Posts that Reddit limits, removed posts and those shared from another post are left out, and so are comments and videos. Stay in Reddit until a download ends.")
     if (account.phase != Phase.GUEST) Note("Only this account sees them, and only after Reddit has confirmed it. Open Reddit before you lose the connection and leave it open.")
 }
 
