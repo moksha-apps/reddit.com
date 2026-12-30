@@ -65,7 +65,7 @@ class Images(context: Context, private val scope: CoroutineScope) {
     }
 
     /** The file itself, for saving it or for captions. */
-    suspend fun bytes(url: String): ByteArray? = if (url.isEmpty()) null else withContext(Dispatchers.IO) { fetch(url) }
+    suspend fun bytes(url: String): ByteArray? = if (url.isEmpty()) null else fetch(url).bytes
 
     /** Writes a large file to [out] as it comes, such as a video that is saved. */
     suspend fun copy(url: String, out: java.io.OutputStream): Boolean = ours(url) && withContext(Dispatchers.IO) {
@@ -118,7 +118,7 @@ class Images(context: Context, private val scope: CoroutineScope) {
     }
 
     private suspend fun read(url: String, width: Int): ImageBitmap? = withContext(Dispatchers.IO) {
-        val bytes = fetching.withPermit { fetch(url) } ?: return@withContext null
+        val bytes = fetching.withPermit { fetch(url).bytes } ?: return@withContext null
         open(bytes, width)
     }
 
@@ -127,36 +127,54 @@ class Images(context: Context, private val scope: CoroutineScope) {
         decoding.withPermit { runCatching { decode(bytes, width).apply { prepareToDraw() }.asImageBitmap() }.getOrNull() }
     }
 
-    private suspend fun fetch(url: String): ByteArray? {
-        if (!ours(url)) return null
+    /** What became of a file that was asked for: its [bytes], or why there are none. */
+    class Fetched(val end: End, val bytes: ByteArray? = null)
+    enum class End { WHOLE, REFUSED, LARGE, SLOW, FAILED }
+
+    /** Gets a file of at most [most] bytes. Nothing more is asked for or taken once it is not [wanted] any more. */
+    suspend fun fetch(url: String, most: Int = LIMIT, wanted: () -> Boolean = { true }): Fetched = withContext(Dispatchers.IO) {
+        if (!ours(url)) return@withContext Fetched(End.REFUSED)
         repeat(2) { attempt ->
+            if (attempt > 0) delay(400)
+            if (!wanted()) return@withContext Fetched(End.FAILED)
             try {
-                val connection = URL(url).openConnection() as HttpURLConnection
-                connection.instanceFollowRedirects = false
-                connection.useCaches = false
-                connection.connectTimeout = 8_000
-                connection.readTimeout = 12_000
-                try {
-                    if (connection.responseCode == 200) {
-                        if (connection.contentLengthLong > LIMIT) return null
-                        return connection.inputStream.use { input ->
-                            val bytes = ByteArrayOutputStream()
-                            val block = ByteArray(16 * 1024)
-                            while (true) {
-                                currentCoroutineContext().ensureActive()
-                                val n = input.read(block)
-                                if (n < 0) break
-                                if (bytes.size() + n > LIMIT) return null
-                                bytes.write(block, 0, n)
-                            }
-                            bytes.toByteArray()
-                        }
-                    }
-                    if (connection.responseCode < 500) return null
-                } finally { connection.disconnect() }
-            } catch (_: java.io.IOException) { if (attempt == 0) delay(400) }
+                val got = once(url, most, wanted)
+                if (got.end != End.FAILED) return@withContext got
+            } catch (_: java.io.IOException) { ensureActive() }
         }
-        return null
+        Fetched(End.FAILED)
+    }
+
+    private suspend fun once(url: String, most: Int, wanted: () -> Boolean): Fetched = coroutineScope {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
+        connection.useCaches = false
+        connection.connectTimeout = 8_000
+        connection.readTimeout = 12_000
+        // A read that waits for the network ends when the connection is closed, so a cancelled one doesn't go on behind the scenes.
+        val guard = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { connection.disconnect() } }
+        try {
+            val code = connection.responseCode
+            when {
+                code == 429 -> Fetched(End.SLOW)
+                code == 408 || code >= 500 -> Fetched(End.FAILED)
+                code != 200 -> Fetched(End.REFUSED)
+                connection.contentLengthLong > most -> Fetched(End.LARGE)
+                else -> connection.inputStream.use { input ->
+                    val bytes = ByteArrayOutputStream()
+                    val block = ByteArray(16 * 1024)
+                    while (true) {
+                        ensureActive()
+                        if (!wanted()) return@coroutineScope Fetched(End.FAILED)
+                        val n = input.read(block)
+                        if (n < 0) break
+                        if (bytes.size() + n > most) return@coroutineScope Fetched(End.LARGE)
+                        bytes.write(block, 0, n)
+                    }
+                    Fetched(End.WHOLE, bytes.toByteArray())
+                }
+            }
+        } finally { guard.cancel() }
     }
 
     private fun decode(bytes: ByteArray, width: Int): Bitmap {

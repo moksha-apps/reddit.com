@@ -74,11 +74,13 @@ class MainActivity : ComponentActivity() {
     private fun watchNetwork(appearance: Appearance) {
         val networks = getSystemService(ConnectivityManager::class.java) ?: return
         appearance.metered = networks.isActiveNetworkMetered
+        appearance.online = networks.activeNetwork != null
         val watch = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, now: NetworkCapabilities) {
                 val metered = !now.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                scope.launch { appearance.metered = metered }
+                scope.launch { appearance.metered = metered; appearance.online = true }
             }
+            override fun onLost(network: Network) { scope.launch { appearance.online = false } }
         }
         if (runCatching { networks.registerDefaultNetworkCallback(watch) }.isSuccess)
             scope.coroutineContext.job.invokeOnCompletion { runCatching { networks.unregisterNetworkCallback(watch) } }

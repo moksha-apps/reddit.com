@@ -45,6 +45,8 @@ class Appearance(private val store: SharedPreferences, unreadable: Boolean = fal
     var wifiFilms by switch("wifiFilms", true)
     /** The phone pays for what it loads now, as on mobile data. */
     var metered by mutableStateOf(false)
+    /** The phone has a network. */
+    var online by mutableStateOf(true)
     /** A picture waits for a tap. */
     val asks get() = tapMedia || metered && !mobilePictures
     /** Videos start by themselves. */

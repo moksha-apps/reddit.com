@@ -5,6 +5,7 @@ import androidx.compose.runtime.*
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -115,6 +116,7 @@ class Offline(private val app: App, private val live: Live) {
     fun keep(feed: Feed) {
         if (run != null) return
         val mine = owner ?: return
+        if (!app.appearance.online) { ends[feed] = End("You’re offline."); return }
         val stops = app.stops
         fun here() = app.live === live && app.front && app.stops == stops && owner == mine
         val now = Run(feed)
@@ -124,11 +126,23 @@ class Offline(private val app: App, private val live: Live) {
         now.job = live.scope.launch(start = CoroutineStart.LAZY) {
             var end: End? = null
             try {
-                end = make(now, place, mine) { here() && !app.appearance.metered }
+                val wanted = { here() && !app.appearance.metered && app.appearance.online }
+                val made = coroutineScope {
+                    // A request that is under way ends with the connection it was allowed on.
+                    val watch = launch { snapshotFlow(wanted).first { !it }; throw Gone() }
+                    make(now, place, mine, wanted).also { watch.cancel() }
+                }
+                end = made.end
+                if (made.words != null) withContext(NonCancellable) {
+                    lane.withLock { write { place.store(made.words) { if (now.job?.isActive == false) throw CancellationException(); if (!wanted()) throw Gone() } } }
+                }
             } catch (_: Full) {
                 end = End("This phone couldn’t store it. Free some space, then try again.")
             } catch (_: Gone) {
-                if (here()) end = End("Your Wi-Fi connection ended.")
+                end = if (here()) End("Your Wi-Fi connection ended.") else null
+            } catch (stopped: CancellationException) {
+                end = null
+                throw stopped
             } finally {
                 withContext(NonCancellable) {
                     withContext(Dispatchers.IO) { place.fresh.deleteRecursively() }
@@ -146,29 +160,33 @@ class Offline(private val app: App, private val live: Live) {
     private class Full : IOException()
     private class Gone : IOException()
 
-    private suspend fun make(now: Run, place: Place, mine: String, wanted: () -> Boolean): End {
+    /** What came of a run: how it ends, and the [words] to store with the new pictures if there are any. */
+    private class Made(val end: End, val words: String? = null)
+
+    private suspend fun make(now: Run, place: Place, mine: String, wanted: () -> Boolean): Made {
         fun check() { if (!wanted()) throw Gone() }
-        check()
         val ids = LinkedHashSet<String>()
         val guest = account.phase == Phase.GUEST
         val popular = guest && place.feed == Feed.POPULAR
         var at = if (popular) Site.POPULAR else place.feed.at + if (place.feed == Feed.POPULAR) Sort.BEST.name else ""
         for (part in 0 until PARTS) {
+            check()
             val answer = live.reader.read(if (popular) "popular" else "posts", "at" to at, wanted = wanted)
             check()
-            if (!answer.good) { if (ids.isEmpty()) return End(why(answer)); break }
+            if (!answer.good) { if (ids.isEmpty()) return Made(End(why(answer))); break }
             for (post in answer.rows) if (post is Post && !post.promoted && post.id.isNotEmpty()) ids += post.id
             at = answer.next
             if (at.isEmpty() || ids.size >= POSTS) break
         }
-        if (ids.isEmpty()) return End("This feed has no posts now.")
+        if (ids.isEmpty()) return Made(End("This feed has no posts now."))
         val some = ids.take(POSTS)
         now.of = some.size
-        write { if (root(app.context).run { mkdirs(); usableSpace } < ROOM) throw Full(); place.fresh.deleteRecursively(); if (!place.fresh.mkdirs()) throw IOException() }
+        write { place.fresh.deleteRecursively(); if (!place.fresh.mkdirs()) throw IOException(); place.room(0) }
         val rows = JSONArray()
         val names = HashSet<String>()
-        var closed = 0; var left = 0; var shots = 0; var got = 0; var size = 0L; var misses = 0
+        var closed = 0; var left = 0; var shots = 0; var got = 0; var spared = 0; var size = 0L; var misses = 0; var spent = false
         for ((count, id) in some.withIndex()) {
+            check()
             val answer = live.reader.read("kept", "id" to id, wanted = wanted)
             check()
             val text = (answer.rows.firstOrNull() as? Copied)?.text
@@ -182,9 +200,17 @@ class Offline(private val app: App, private val live: Live) {
                         for ((url, name) in wants) {
                             if (!names.add(name)) continue
                             shots++
-                            val bytes = app.images.bytes(url)?.takeIf { it.size <= SHOT && size + it.size <= SPACE }
+                            // Once a picture finds too little of the space left, no other is asked for.
+                            if (spent) { spared++; continue }
                             check()
-                            if (bytes != null) { write { File(place.fresh, name).writeBytes(bytes) }; size += bytes.size; got++ }
+                            val most = minOf(SHOT.toLong(), SPACE - size).toInt()
+                            val shot = app.images.fetch(url, most, wanted)
+                            check()
+                            when {
+                                shot.bytes != null -> { write { place.room(shot.bytes.size); File(place.fresh, name).writeBytes(shot.bytes) }; size += shot.bytes.size; got++ }
+                                shot.end == Images.End.LARGE -> { spared++; if (most < SHOT) spent = true }
+                                shot.end == Images.End.SLOW -> return Made(End(SLOW))
+                            }
                         }
                     }
                 }
@@ -195,16 +221,17 @@ class Offline(private val app: App, private val live: Live) {
             now.done = count + 1
             if (answer.code == 429 || misses == MISSES) { left += some.size - count - 1; break }
         }
-        if (rows.length() == 0) return End(if (left > 0) "Reddit didn’t answer." else "None of these posts is public.")
+        if (rows.length() == 0) return Made(End(if (left > 0) "Reddit didn’t answer." else "None of these posts is public."))
         val before = withContext(Dispatchers.IO) { lane.withLock { said(place, mine)?.optJSONArray("rows")?.length() ?: 0 } }
-        if (left > 0 && rows.length() < before) return End("Only ${counted(rows.length().toLong(), "post")} of ${some.size} came through.")
+        if (left > 0 && rows.length() < before) return Made(End("Only ${counted(rows.length().toLong(), "post")} of ${some.size} came through."))
         val whole = withContext(Dispatchers.Default) { JSONObject().put("version", VERSION).put("owner", ownerKey(mine)).put("feed", place.feed.name).put("at", System.currentTimeMillis())
             .put("left", left).put("pictures", shots).put("rows", rows).toString() }
-        lane.withLock { write { place.store(whole) { check() } } }
-        return End(listOfNotNull("${counted(rows.length().toLong(), "post")} kept.",
+        val failed = shots - got - spared
+        return Made(End(listOfNotNull("${counted(rows.length().toLong(), "post")} kept.",
             if (left > 0) "${counted(left.toLong(), "post")} didn’t come through." else null,
             if (closed > 0) "${counted(closed.toLong(), "post")} left out, because not everybody can see ${if (closed == 1) "it" else "them"}." else null,
-            if (got < shots) "${counted((shots - got).toLong(), "picture")} missing." else null).joinToString(" "), left == 0 && got == shots)
+            if (spared > 0) "${counted(spared.toLong(), "picture")} left out, because of ${if (spared == 1) "its" else "their"} size." else null,
+            if (failed > 0) "${counted(failed.toLong(), "picture")} missing." else null).joinToString(" "), left == 0 && failed == 0), whole)
     }
 
     /** A phone without room says so in different ways, so every failure to write counts as that. */
@@ -214,7 +241,7 @@ class Offline(private val app: App, private val live: Live) {
 
     private fun why(answer: Answer) = when {
         answer.status == "offline" -> "You’re offline."
-        answer.code == 429 -> "Reddit asks you to slow down. Try again later."
+        answer.code == 429 -> SLOW
         else -> "Reddit didn’t answer."
     }
 
@@ -243,9 +270,14 @@ class Offline(private val app: App, private val live: Live) {
         val text = File(whole, TEXT)
         fun shots() = whole.listFiles().orEmpty().filter { it.isFile && it.name != TEXT }
 
+        /** Leaves the phone some free space beyond the [size] that is written next. */
+        fun room(size: Int) { if (fresh.usableSpace - size < ROOM) throw Full() }
+
         /** Puts the new copy in the place of the older one. */
         fun store(words: String, last: () -> Unit) {
-            File(fresh, TEXT).outputStream().use { it.write(words.toByteArray()); it.fd.sync() }
+            val bytes = words.toByteArray()
+            room(bytes.size)
+            File(fresh, TEXT).outputStream().use { it.write(bytes); it.fd.sync() }
             last()
             old.deleteRecursively()
             if (whole.exists() && !whole.renameTo(old)) throw IOException()
@@ -262,6 +294,7 @@ class Offline(private val app: App, private val live: Live) {
 
     companion object {
         const val POSTS = 20
+        private const val SLOW = "Reddit asks you to slow down. Try again later."
         private const val VERSION = 1
         private const val TEXT = "posts.json"
         /** A feed's first parts are only a few posts each. */
