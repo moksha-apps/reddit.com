@@ -50,7 +50,7 @@ fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
 /** The frame of every row in a list: something in front, words, and something behind, over a thin line. */
 @Composable
 fun ListRow(open: (() -> Unit)?, modifier: Modifier = Modifier, label: String? = null, lead: (@Composable () -> Unit)? = null, trail: (@Composable () -> Unit)? = null, words: @Composable ColumnScope.() -> Unit) =
-    Row(modifier.fillMaxWidth().background(colors.card).ruled().then(if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = open)).heightIn(min = 56.dp)
+    Row(modifier.fillMaxWidth().background(LocalGround.current ?: colors.card).ruled().then(if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = open)).heightIn(min = 56.dp)
         .padding(start = 16.dp, end = if (trail == null) 16.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
         lead?.let { Box(Modifier.padding(end = 12.dp)) { it() } }
         Column(Modifier.weight(1f).padding(vertical = 11.dp), content = words)

@@ -69,7 +69,7 @@ private fun AddRow(app: App) {
 }
 
 @Composable
-private fun Portrait(profiles: Profiles, id: String) = Avatar(profiles.face(id)?.icon.orEmpty(), 40.dp, name = profiles.face(id)?.name ?: profiles.label(id))
+private fun Portrait(profiles: Profiles, id: String) = Avatar(profiles.face(id)?.icon.orEmpty(), 42.dp, name = profiles.face(id)?.name ?: profiles.label(id))
 
 @Composable
 private fun Names(profiles: Profiles, id: String, use: Boolean = false) {

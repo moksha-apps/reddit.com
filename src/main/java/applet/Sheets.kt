@@ -73,17 +73,20 @@ fun come(wanted: Boolean, open: () -> Float): State<Boolean> {
     return here
 }
 
+/** What the panel at the bottom shows. A [long] one has a list that scrolls by itself. */
+class Sheet(val long: Boolean, val draw: @Composable ColumnScope.() -> Unit)
+
 /** The panel at the bottom for menus and choices. It follows the finger, and keeps its content while it slides away. */
 @Composable
 fun SheetHost(app: App, shut: () -> Boolean = { false }) {
-    var last by remember { mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null) }
+    var last by remember { mutableStateOf<Sheet?>(null) }
     val open = remember { Animatable(0f) }
     val current = app.sheet
     LaunchedEffect(current) {
         if (current != null) { last = current; open.animateTo(1f, Motion.rise()) }
         else { open.animateTo(0f, Motion.fall()); last = null }
     }
-    val content = last ?: return
+    val sheet = last ?: return
     Layer(app)
     val here by come(app.sheet != null) { open.value }
     val scope = rememberCoroutineScope()
@@ -125,7 +128,9 @@ fun SheetHost(app: App, shut: () -> Boolean = { false }) {
             .draggable(rememberDraggableState { drag(it) }, Orientation.Vertical, onDragStopped = { drop(it) })
             .semantics { paneTitle = "Options" }.nestedScroll(pull).navigationBarsPadding().imePadding()) {
             Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp, bottom = 5.dp).size(width = 36.dp, height = 4.dp).clip(CircleShape).background(colors.edge))
-            Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) { content() }
+            CompositionLocalProvider(LocalGround provides colors.page) {
+                Column(Modifier.weight(1f, false).then(if (sheet.long) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(bottom = 18.dp)) { sheet.draw(this) }
+            }
         }
     }
 }

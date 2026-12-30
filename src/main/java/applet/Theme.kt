@@ -113,6 +113,9 @@ val MokshaLight = Palette(
 
 private val current = staticCompositionLocalOf { MokshaLight }
 
+/** The colour a row lies on where that is not the page itself, such as a sheet. */
+val LocalGround = staticCompositionLocalOf<Color?> { null }
+
 val colors: Palette @Composable get() = current.current
 
 fun Color.argb() = toArgb()

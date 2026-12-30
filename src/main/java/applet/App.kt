@@ -126,7 +126,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     var ended by mutableStateOf(false)
     /** How wide a page is drawn, for what moves along with it. */
     var pageWidth = 0f
-    var sheet by mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null)
+    var sheet by mutableStateOf<Sheet?>(null)
         private set
     /** The communities at the side of Home are open. */
     var drawer
@@ -322,7 +322,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     }
 
     /** A sheet, a question or the drawer covers the button for the sound, so each ends the sound before it opens. */
-    fun show(content: @Composable ColumnScope.() -> Unit) { playback.silence(); sheet = content }
+    fun show(long: Boolean = false, content: @Composable ColumnScope.() -> Unit) { playback.silence(); sheet = Sheet(long, content) }
     fun hide() { sheet = null }
     fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = false, not: () -> Unit = {}, run: () -> Unit) { playback.silence(); sheet = null; question = Question(title, text, yes, no, danger, not, run = run) }
     /** Asks for a few words in [form] before [run]. */

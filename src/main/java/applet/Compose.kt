@@ -130,7 +130,7 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
             else WriteBar(app, if (cross == null) "New post" else "Crosspost", "Open Reddit", idle && filled, { if (cross == null) DraftsLink(app, idle) }) { check(app, live) }
             Unsaved(app, live, paper, ::kept)
             Row(Modifier.fillMaxWidth().background(colors.page).ruled().heightIn(min = 52.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clickable(idle, role = Role.Button, onClickLabel = "Choose where to post") { app.open(PickScreen(if (cross == null) "Post to" else "Crosspost to") { go(it) }) }.heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clickable(idle, role = Role.Button, onClickLabel = "Choose where to post") { app.show(long = true) { Picking(app, live, if (cross == null) "Post to" else "Crosspost to") { go(it) } } }.heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (sub.isEmpty()) Icon(Icons.Communities, colors.accent, Modifier.padding(end = 10.dp), 22.dp)
                     else Avatar(if (person) live.mine.picture else live.mine.communities.find { it.name.equals(sub, true) }?.icon.orEmpty(), 30.dp, Modifier.padding(end = 10.dp), if (person) sub.drop(2) else sub, square = !person)
                     Label(if (sub.isEmpty()) "Choose a community" else place, Modifier.weight(1f, false), 15, weight = FontWeight.Bold, lines = 1)

@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
@@ -60,47 +61,44 @@ fun Flairs(flairs: List<Flair>, chosen: (Flair) -> Boolean, needed: Boolean, pic
 }
 
 /** Where a post can go: the reader's own page, a community they joined, or any other they look for. */
-class PickScreen(private val title: String, private val pick: (String) -> Unit) : Screen {
-    override val key = "pick"
-    override val bare = true
-    override val rises = true
-    private var filter by mutableStateOf("")
-    private var others by mutableStateOf<List<Community>>(emptyList())
-    private var looking by mutableStateOf(false)
-
-    @Composable
-    override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-        val focus = LocalFocusManager.current
-        val words = filter.trim()
-        fun choose(name: String) { focus.clearFocus(); pick(name); app.leave() }
-        LaunchedEffect(Unit) { live.mine.start() }
-        LaunchedEffect(words) {
-            if (words.length < 2) { others = emptyList(); looking = false; return@LaunchedEffect }
-            looking = true
-            delay(Motion.typing)
-            live.reader.read("search", "at" to Site.search(words, "communities", "", "", "")).let { if (it.good) others = it.rows.filterIsInstance<Community>() }
-            looking = false
-        }
-        TopBar(app, title, close = true) { }
-        Field(filter, { filter = it }, "Find a community", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), one = true, glyph = Icons.Search, capitals = false)
-        val mine = live.mine.communities.filter { it.name.contains(words, true) }
-        val rest = others.filter { found -> mine.none { it.id == found.id } }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
-            if (words.isEmpty()) live.account.self?.let { self -> item("self") { Place("u/${self.name}", "Your profile", live.mine.picture, false) { choose("u_${self.name}") } } }
-            items(mine, { it.id }) { one -> Place("r/${one.name}", "Joined", one.icon, true, Modifier.animateItem()) { choose(one.name) } }
-            items(rest, { it.id }) { one -> Place("r/${one.name}", one.text, one.icon, true, Modifier.animateItem()) { choose(one.name) } }
-            if (looking || !live.mine.loaded && !live.mine.failed) item("wait") { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Ring() } }
-            else if (words.length > 1 && mine.isEmpty() && rest.isEmpty()) item("none") { Blank("No community by that name", "Check the spelling, or try fewer letters.", art = Art.DUNES) }
-        }
+@Composable
+fun ColumnScope.Picking(app: App, live: Live, title: String, pick: (String) -> Unit) {
+    var filter by remember { mutableStateOf("") }
+    var others by remember { mutableStateOf<List<Community>>(emptyList()) }
+    var looking by remember { mutableStateOf(false) }
+    // The list keeps the most height it had, so the field stays where it is while fewer names match.
+    var tall by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+    val focus = LocalFocusManager.current
+    val words = filter.trim()
+    fun choose(name: String) { focus.clearFocus(); pick(name); app.hide() }
+    LaunchedEffect(Unit) { live.mine.start() }
+    LaunchedEffect(words) {
+        if (words.length < 2) { others = emptyList(); looking = false; return@LaunchedEffect }
+        looking = true
+        delay(Motion.typing)
+        live.reader.read("search", "at" to Site.search(words, "communities", "", "", "")).let { if (it.good) others = it.rows.filterIsInstance<Community>() }
+        looking = false
     }
-
-    @Composable
-    private fun Place(name: String, detail: String, icon: String, square: Boolean, modifier: Modifier = Modifier, open: () -> Unit) =
-        ListRow(open, modifier, lead = { Avatar(icon, 36.dp, name = name.drop(2), square = square) }) {
-            Label(name, size = 15, weight = FontWeight.Bold, lines = 1)
-            if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13, colors.quiet, lines = 2)
-        }
+    SheetTitle(title)
+    Field(filter, { filter = it }, "Find a community", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), one = true, glyph = Icons.Search, capitals = false)
+    val mine = live.mine.communities.filter { it.name.contains(words, true) }
+    val rest = others.filter { found -> mine.none { it.id == found.id } }
+    LazyColumn(Modifier.weight(1f, false).heightIn(min = tall).onSizeChanged { with(density) { it.height.toDp() }.let { now -> if (now > tall) tall = now } }) {
+        if (words.isEmpty()) live.account.self?.let { self -> item("self") { Place("u/${self.name}", "Your profile", live.mine.picture, false) { choose("u_${self.name}") } } }
+        items(mine, { it.id }) { one -> Place("r/${one.name}", "Joined", one.icon, true, Modifier.animateItem()) { choose(one.name) } }
+        items(rest, { it.id }) { one -> Place("r/${one.name}", one.text, one.icon, true, Modifier.animateItem()) { choose(one.name) } }
+        if (looking || !live.mine.loaded && !live.mine.failed) item("wait") { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Ring() } }
+        else if (words.length > 1 && mine.isEmpty() && rest.isEmpty()) item("none") { Blank("No community by that name", "Check the spelling, or try fewer letters.", art = Art.DUNES) }
+    }
 }
+
+@Composable
+private fun Place(name: String, detail: String, icon: String, square: Boolean, modifier: Modifier = Modifier, open: () -> Unit) =
+    ListRow(open, modifier, lead = { Avatar(icon, 36.dp, name = name.drop(2), square = square) }) {
+        Label(name, size = 15, weight = FontWeight.Medium, lines = 1)
+        if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13, colors.quiet, lines = 2)
+    }
 
 /** The post that is posted again somewhere else. */
 @Composable
