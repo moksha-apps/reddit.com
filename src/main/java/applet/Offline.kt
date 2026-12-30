@@ -180,16 +180,22 @@ class Offline(private val app: App, private val live: Live) {
         val guest = account.phase == Phase.GUEST
         val popular = guest && place.feed == Feed.POPULAR
         var at = if (popular) Site.POPULAR else place.feed.at + if (place.feed == Feed.POPULAR) Sort.BEST.name else ""
+        // Whether the list came to its own end, or gave as many posts as are kept.
+        var whole = false
         for (part in 0 until PARTS) {
             check()
             val answer = live.reader.read(if (popular) "popular" else "posts", "at" to at, wanted = wanted)
             check()
             if (!answer.good) return Made(End(why(answer)))
-            for (post in answer.rows) if (post is Post && !post.promoted && post.id.isNotEmpty()) ids += post.id
+            val posts = answer.rows.filterIsInstance<Post>().filter { it.id.isNotEmpty() }
+            for (post in posts) if (!post.promoted) ids += post.id
             at = answer.next
+            // The last part of a list has posts and names no next one. One with neither was not understood, and says nothing about the end.
+            whole = ids.size >= POSTS || at.isEmpty() && posts.isNotEmpty()
             if (at.isEmpty() || ids.size >= POSTS) break
         }
-        if (ids.isEmpty()) return Made(End("This feed has no posts now."))
+        if (ids.isEmpty()) return Made(End("Reddit listed no posts."))
+        if (!whole && older(place, mine) != null) return Made(End("The list of posts came incomplete. Your older copy stays."))
         // More are listed than are kept, so a post that is left out makes room for the next one.
         val some = ids.take(TRIES)
         now.of = minOf(POSTS, some.size)
@@ -242,6 +248,7 @@ class Offline(private val app: App, private val live: Live) {
         // With all the places filled, nothing is missing for a post that couldn't be checked.
         val short = if (kept == POSTS) 0 else left
         val notes = listOfNotNull(
+            if (!whole) "The list of posts came incomplete." else null,
             if (left > 0) "${counted(left.toLong(), "post")} couldn’t be checked." else null,
             if (closed > 0) "${counted(closed.toLong(), "post")} left out: limited, removed, an ad or shared from another post." else null,
             if (spared > 0) "${counted(spared.toLong(), "picture")} left out, because of ${if (spared == 1) "its" else "their"} size." else null,
@@ -251,9 +258,9 @@ class Offline(private val app: App, private val live: Live) {
         older(place, mine)?.let { (posts, pictures) ->
             if (kept < posts || (left > 0 || failed > 0) && got < pictures) return Made(End((listOf("Your older copy stays, because it holds more.") + notes).joinToString(" ")))
         }
-        val whole = withContext(Dispatchers.Default) { JSONObject().put("version", VERSION).put("owner", ownerKey(mine)).put("feed", place.feed.name).put("at", System.currentTimeMillis())
+        val words = withContext(Dispatchers.Default) { JSONObject().put("version", VERSION).put("owner", ownerKey(mine)).put("feed", place.feed.name).put("at", System.currentTimeMillis())
             .put("left", short).put("pictures", shots).put("rows", rows).toString() }
-        return Made(End((listOf("${counted(kept.toLong(), "post")} kept.") + notes).joinToString(" "), short == 0 && failed == 0), whole)
+        return Made(End((listOf("${counted(kept.toLong(), "post")} kept.") + notes).joinToString(" "), whole && short == 0 && failed == 0), words)
     }
 
     /** How many posts and pictures the present copy holds, or null without one that can be read. */
