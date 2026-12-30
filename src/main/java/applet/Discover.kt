@@ -241,16 +241,25 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
         val kept = live.data.list(past).filter { it.contains(words, true) }
         if (inside.isNotEmpty()) item("inside") { Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).animateItem(null, null, Motion.fade())) { Within() } }
         if (words.isNotEmpty()) item("go") { Phrase(words, Icons.Search) { go(words) } }
-        if (words.length > 1 && inside.isEmpty()) {
+        // The communities the reader joined are known here, so they come at the first letter and nothing is asked for them.
+        val named = words.removePrefix("/").let { if (it.startsWith("r/", true)) it.drop(2) else it }
+        val own = if (inside.isNotEmpty() || named.isEmpty()) emptyList() else live.mine.communities.filter { it.name.contains(named, true) }.sortedBy { !it.name.startsWith(named, true) }.take(3)
+        if (words.isNotEmpty() && inside.isEmpty()) {
             // Someone who types u/ or r/ names one place, so it comes first.
-            val place = communityName(words)
+            val place = communityName(words)?.takeIf { name -> words.length > 1 && own.none { it.name.equals(name, true) } }
             val person = Regex("/?u/([A-Za-z0-9_-]{2,21})").matchEntire(words)?.groupValues?.get(1) ?: words.takeIf { place == null && Regex("[A-Za-z0-9_-]{3,20}").matches(it) }
-            if (place != null || ideas.isNotEmpty()) item("communities") { Eyebrow("Communities") }
-            place?.let { name -> item("community") { ListRow({ visit(app, live, "r/$name") }, lead = { Avatar("", 36.dp, name = name, square = true) }) { Label("r/$name", size = 15, weight = FontWeight.Bold, lines = 1) } } }
-            items(ideas.filterNot { it.name.equals(place, true) }, { it.id }) { CommunityRow(app, live, it) { live.data.remember(past, "r/${it.name}") } }
+            if (place != null || own.isNotEmpty() || ideas.isNotEmpty()) item("communities") { Eyebrow("Communities") }
+            place?.let { name -> item("community") { ListRow({ visit(app, live, "r/$name") }, lead = { Avatar("", 36.dp, name = name, square = true) }) { Label("r/$name", size = 15, weight = FontWeight.Medium, lines = 1) } } }
+            items(own, { "own:${it.id}" }) { one ->
+                ListRow({ visit(app, live, "r/${one.name}") }, Modifier.animateItem(null, Motion.grow(), Motion.fade()), lead = { Avatar(one.icon, 36.dp, name = one.name, square = true) }) {
+                    Label("r/${one.name}", size = 15, weight = FontWeight.Medium, lines = 1)
+                    Label("Joined", Modifier.padding(top = 1.dp), 13, colors.quiet, lines = 1)
+                }
+            }
+            items(ideas.filterNot { idea -> idea.name.equals(place, true) || own.any { it.name.equals(idea.name, true) } }, { it.id }) { CommunityRow(app, live, it) { live.data.remember(past, "r/${it.name}") } }
             person?.let { name ->
                 item("people") { Eyebrow("People") }
-                item("person") { ListRow({ visit(app, live, "u/$name") }, lead = { Avatar("", 36.dp, name = name) }) { Label("u/$name", size = 15, weight = FontWeight.Bold, lines = 1); Label("Go to this profile", Modifier.padding(top = 2.dp), 13, colors.quiet) } }
+                item("person") { ListRow({ visit(app, live, "u/$name") }, lead = { Avatar("", 36.dp, name = name) }) { Label("u/$name", size = 15, weight = FontWeight.Medium, lines = 1); Label("Go to this profile", Modifier.padding(top = 2.dp), 13, colors.quiet) } }
             }
         }
         if (live.data.lists(past) == null) item("unread list") {
