@@ -4,21 +4,51 @@ Problem ID: reddit-applet
 Problem: Build a new Reddit applet from scratch on the Moksha platform
 Spirit animal: 🦝 Raccoon
 
-Checked on 24 December 2026 on signed-in www.reddit.com in a desktop browser at 1280 × 900. Every request below was made from inside the signed-in page. The phone layout was checked later in the applet itself. Where the two differ, [what the phone website does differently](#what-the-phone-website-does-differently) is right.
+## Current integration
 
-The tables describe the site and integration choices at the time of the observations. Use [SPEC.md](../SPEC.md) for current scope and [verification](verification.md) for emulator evidence.
+The applet reads Reddit pages. **All website writes are off**, including the trial upvote. An action opens the relevant page for the reader. A later read describes the state Reddit shows then. It cannot attribute that state to a particular tap. See [the product guide](../SPEC.md) and [verification record](verification.md).
+
+### Identity and reading
+
+[Identity](../src/page/identity.ts) checks the outer page's sign-in flag and account ID. An absent flag alone proves neither an owner nor sign-out. A public shell can support guest reading before the login control mounts. The applet covers private content as soon as proof lapses. It can cross-check the session through the [profile reader](../src/page/areas/profiles.ts) and waits for a complete identity reply.
+
+Signed-in lists can use the browser session and matching prefetched results. Guest Popular reads up to 40 rows already on the public page. It can encounter an app prompt, a sign-in request or a restriction instead of posts. Other guest reads can receive HTTP 403. [Transport](../src/page/transport.ts) omits credentials and rejects redirects and cache reuse on anonymous requests. It handles HTTP 429 and Retry-After before reading a response body. A missing delay supplies no reliable wait time.
+
+- [Posts](../src/page/posts.ts) looks for a primary post image, a preview or a responsive image, with other images in the media container as fallbacks. Link previews also look for thumbnails and `img[data-link-preview-image]`. These are reader choices. An image alone proves neither its owner nor its warning state.
+- [Search](../src/page/areas/search.ts) uses title anchors and navigation links outside rich text. It excludes links in `[id*="rtjson"]` and `.md` for posts and in `[id^="search-comment-t1_"]` for comments. A comment needs its own matching link. Conflicting destinations produce an uncertain row. A later unambiguous result can replace it. Search suggestions use community results, separate from the phone's joined list and recents.
+- [Discussion reading](../src/page/areas/reading.ts) accepts a More partial only for the current post under `/svc/shreddit/more-comments/`, with one nonempty cursor and a missing or POST method. It submits a form for replies. The historical samples below do not establish every current method or guest response. Without a usable continuation the reader can open Reddit.
+- Missing rules mean unknown availability. A redirect that worked in a signed-in browser can fail on a public read. Related communities and bookmarks have no verified separate fields. Current activity, moderator permissions, moderated communities, total karma and full message exchanges need live confirmation.
+- Membership, favorite, mute and block facts expire after ten minutes. A valid profile ID can expose a Chat link without proving that the recipient accepts chat. The Inbox count requires foreground proof and opt-in. A failed or unreadable bell response resets the time check so a later eligible read can try again.
+
+### Offline eligibility
+
+Feed order and content checks use different reads. A private listing can supply candidate IDs. For each one the applet requests the CommentsPage partial under `/svc/shreddit/partial-feed-post/` without credentials. A successful status alone cannot authorize storage.
+
+[Eligibility](../src/page/eligible.ts) checks the exact post, community, completeness, gate structure, warning values, deletion markers and moderation state. Ad ancestry, crossposts, extra posts, restrictions and adult flags can exclude the item. Missing or conflicting evidence can yield an unclear result. A positive spoiler stays covered. Only ordinary link posts have established that absent warning flags on a complete post mean false. Other types, gates and removal responses still need live checks. A refusal without evidence of the cause counts as unchecked.
+
+The reader can omit the full body to fit a 46,000-byte record. If the shortened record is still too large, the post stays out. The [copy rules](../SPEC.md#keeping-feeds-for-offline-reading) cover the payload budget, free space, replacement and offline access. In particular, a size omission alone can reduce the picture count without reducing the post count.
+
+### Vote evidence on 29 December 2026
+
+Four neutral cards on the loaded signed-in page each had one `rpl-action-bar` and one nested `shreddit-vote-animations` with matching post IDs. The holder had an empty `logged-in` attribute. The post lacked `vote-type`. Each direction had one enabled button with the corresponding action and `aria-pressed="false"`. There were no equivalent arrows in the light DOM.
+
+That observation covered no separately fetched partial, press, reply, changed arrow or reversal. The disabled trial in [Actions.kt](../src/main/java/applet/Actions.kt) is limited to a neutral post becoming upvoted. [The page check](../src/page/stage.ts) expects a matching target and operation and a successful `updatePostVoteState` result with the expected `voteState`. A generic success flag is insufficient. Verify those fields and an independent fresh read before relying on the result.
+
+## Historical site observations
+
+The desktop notes below describe signed-in www.reddit.com on 24 December 2026 at 1280 × 900. The [mobile notes](#what-the-phone-website-does-differently) record later differences on that build. Historical operations and controls describe the website and earlier implementation. They do not establish current applet support or authorize sending a request.
 
 Words used in the tables:
 
-- **Native** means the applet draws it.
-- **Site** means the applet opens the website's own page or dialog.
+- **Native** means the earlier applet drew it.
+- **Site** means the earlier applet opened the website's own page or dialog.
 - **Drop** records a limitation of that implementation.
 - **Run** means the request was sent and the reply was read. **Seen** means the shape was read from the site's code or markup and never sent.
 
 ## What the applet must respect
 
 1. The signed-in account's identity and feed are private. Never copy a username, account id, feed row or token into a document, a log, a commit or a screenshot. Use r/test, r/programming, r/Kotlin, r/androiddev and r/AskReddit as examples.
-2. The site refuses some requests on purpose. JSON post listings return 403, and so do command-line downloads of its scripts. Do not work around a refusal. Everything needed is available to the signed-in page by other routes.
+2. The site refuses some requests on purpose. JSON post listings return 403, and so do command-line downloads of its scripts. Do not work around a refusal.
 3. CAPTCHA, SMS codes, email codes and phone prompts belong to the person. The applet shows the real page for them.
 4. Never repeat a write whose result is unknown. Read the state again instead.
 5. Spending money stays on the site: awards, Premium, advertising and paid subscriptions.
@@ -143,7 +173,7 @@ Content-Type: application/json
 {"operation":"<name>","variables":{…},"csrf_token":"<csrf_token cookie>"}
 ```
 
-A success is status 200 with an empty outer `errors` list and `data.<field>.ok` equal to `true`. `<field>` is the operation name with a small first letter. Several replies also return the new state, such as `voteState`. The page can read the `csrf_token` cookie. Only stored operation names are accepted.
+The earlier checks counted a response as successful when it had status 200 with an empty outer `errors` list and `data.<field>.ok` equal to `true`. `<field>` is the operation name with a small first letter. Several replies also return the new state, such as `voteState`. The page can read the `csrf_token` cookie. Only stored operation names are accepted.
 
 | Action | Operation and input | Checked |
 | --- | --- | --- |
@@ -234,7 +264,7 @@ Reporting is a dialog with several steps that follow local law and community rul
 | Wiki | `/r/<name>/wiki/index/`. Some communities turn it off |
 | Small card | `/svc/shreddit/community-hover-card/<name>`, 3 KB |
 
-The community page also has Create Post, Join, sort, card or compact view, highlights, rules, user flair, Message Mods and the moderator list. All are Native except the installed apps and user flair, which are Site.
+The community page also has Create Post, Join, sort, card or compact view, highlights, rules, user flair, Message Mods and the moderator list. The current applet reads community details, prepares drafts locally and opens Reddit for changes.
 
 Joined communities are in `left-nav-communities-controller[initialstatejson]` from `/svc/shreddit/left-nav-communities-section`. Each has `id`, `prefixedName`, `isFavorite`, `styles.icon64` and `styles.primaryColor`. The first page load after joining returned an empty list. A later one had all three. Custom feeds are in `left-nav-multireddits-controller[initialstatejson]` from `/svc/shreddit/left-nav-multireddits-section`, with `path`, `displayName`, `isFavorited` and `icon`.
 
@@ -254,7 +284,7 @@ Private, quarantined, adult and banned communities each show a gate instead of p
 | `media` | `search-media-feed`, items with `zoomable-img` |
 | `people` | `[data-testid="search-author"]` |
 
-The next page is the `faceplate-partial[src]` that starts with `/svc/shreddit/search/`. Posts and media have a sort (relevance, hot, top, new, comments) and a time range. Comments have a sort. `SubredditTypeahead {query, productSurface:"web3x", filters:[]}` returns suggestions with `id`, `name`, `prefixedName` and `isNsfw`. The site keeps recent searches. The applet should keep its own, on the phone.
+The next page is the `faceplate-partial[src]` that starts with `/svc/shreddit/search/`. Posts and media have a sort (relevance, hot, top, new, comments) and a time range. Comments have a sort. `SubredditTypeahead {query, productSurface:"web3x", filters:[]}` returns suggestions with `id`, `name`, `prefixedName` and `isNsfw`. The site keeps recent searches. The applet keeps its own recents on the phone.
 
 ## Profiles
 
@@ -285,7 +315,7 @@ Each settings page puts its whole state into JSON in an `initialstate` attribute
 | Page | Element | Decision |
 | --- | --- | --- |
 | `/settings/account` | `settings-account-section` | Site. It holds email, phone, password, passkey, birthday, gender, location, linked accounts, two-factor and Delete account |
-| `/settings/profile` | `settings-profile-section`, `settings-profile-visibility-section`, `settings-profile-advanced-section` | Native for display name, about, visibility switches. Site for avatar, banner and social links |
+| `/settings/profile` | `settings-profile-section`, `settings-profile-visibility-section`, `settings-profile-advanced-section` | Read available values locally. Edit on Reddit |
 | `/settings/privacy` | `settings-privacy-section` | Native |
 | `/settings/preferences` | `settings-preferences` | Native |
 | `/settings/notifications` | `settings-notifications-section` | Native |
@@ -320,7 +350,7 @@ Others have their own operation:
 
 ## Account
 
-- `/api/me.json` tells whether someone is signed in, and as whom. `shreddit-app` has `user-logged-in` and `logged-in-user-id` on every page. The applet can prove the owner with either.
+- `/api/me.json` tells whether someone is signed in, and as whom. `shreddit-app` has `user-logged-in` and `logged-in-user-id` on every page. The current reader uses page markers and can request a fresh identity check.
 - `/login/` holds `auth-flow-manager`, with Google, Apple, a passkey, and email or username with a password. A password may need a one-time code. The applet shows the real page.
 - Google sign-in was later observed in the applet. Keep the full login page available.
 - Sign out is `POST /svc/shreddit/account/logout`. This was only seen.

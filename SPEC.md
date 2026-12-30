@@ -1,79 +1,146 @@
-# Reddit product specification
+# Reddit on Android
 
-People can browse communities anonymously, then sign in to vote, write and manage their own conversations. Home, Explore, Create, Inbox and You remain distinct. A drawer provides quick access to communities and custom feeds.
+Read a feed, search a discussion, save a picture or draft a reply in the applet. To publish the reply, choose **Open Reddit**, paste the copied words and send them on Reddit's page. The draft stays on the phone until you discard it.
 
-These are target behaviors. Verify site permissions, account eligibility and device support before offering an action. The [task list](TODO.md) tracks delivery and open decisions.
+The same boundary applies to votes, saves, membership, account settings and every other website change. The applet can read results after a visit. Opening a page never confirms a change. The [delivery checklist](TODO.md) lists each screen and flow, including proposed states that cannot occur in this build.
 
-## 1. Accounts and onboarding
+## Moving around
 
-Let guests read Popular and communities. Offer interests and suggested communities as an onboarding path. Use Reddit for sign-in and challenges. Isolate feeds, drafts, inboxes and preferences per account. Switch, reorder, add, remove or reconnect an account. Offer a link-opening account prompt and identify the account on cross-account notifications.
+Home, Explore, Inbox and You each remember their own pages while the session lasts. Create opens over the current page. Select another tab to switch stacks. Tap the selected tab again to return to its first page. At the root, tap Home to scroll up, then again to refresh. Explore opens Search when already at the top.
 
-## 2. Feed controls and posts
+- Use the menu button to slide open Communities. The drawer lists favorites, custom feeds and joined communities, with links to the full lists, creation and Settings. Drag left, tap outside or use Back to close it. There is no edge gesture to open it.
+- Scroll a list to move the bars out of the way. Pull down at the top to refresh. Near the end, lists with a continuation load more. A failed next page leaves earlier rows available. New replies can arrive above the first visible comment. The applet tries to keep that comment in place. Changing the query, sort or owner separates the results.
+- New pages slide in, tabs fade and sheets rise over a dimmed page. A sheet marks the current choice where known. Scroll a long sheet to its top before dragging it down. Tap outside or press Back to dismiss it. A confirmation asks before a destructive choice. A brief notice can offer a follow-up such as Undo.
+- Back closes the top question, sheet or drawer before leaving the page. A page can first close search or ask about unsaved work. Back from another tab's root returns to Home. At the Home root it leaves the applet. A Back gesture previews the return where supported. Cancelling restores the page. A covered screen cannot receive that gesture.
+- Some pages, including full-screen media, take over the navigation area. Wider screens can use a side rail. The app follows Android's animation scale. Buttons remain available for actions that have swipe shortcuts.
 
-Remember position independently in For you, Following, Popular, News and Latest. Group news by story. Support country selection for Popular, Best, Hot, New, Top with time range and Rising where available, and Card, Classic or Compact density. Mark when readers catch up.
+## 1. Start, sign in and change accounts
 
-Render text, link previews, polls, images, galleries, video and crossposts with attribution and flair. Cover mature material and spoilers, disclose ads and affiliations and explain removed or archived content. Offer voting, poll participation, save, follow, hide, recommendation feedback, share, copy, report, crisis support and community mute. Make optional row swipes configurable.
+On a clean first start the applet records the main browser profile. On later starts it reads the saved choice. If it finds existing data without a trustworthy choice, **Choose an account** appears even for a single profile. Selecting a profile starts the browser and account check. A saved choice alone cannot unlock private data.
 
-## 3. Post detail and discussion
+Welcome explains where sign-in happens. Scroll for guest browsing, interests, theme, account choices and access to Reddit. Sign in on Reddit's own page, including any security prompts. Close the page to return. During startup or a switch, placeholder rows stand in for the feed. The applet hides private content immediately when it must check again, including after a site visit. An expired session returns to sign-in. Sign out opens Reddit, where the reader finishes logging out.
 
-Preserve formatting and identify authors and moderators. Collapse a comment by its header or an entire branch by its guide line. Show hidden counts, jump to the next root, search, fold all, filter to the author, reload or follow updates. Support Best, Top, New, Controversial, Old, Q&A and live order.
+**Browse without an account** opens public reading. Guests can try Popular and News, explore interests, choose a suggested community or enter its name. Tap interests to select or remove them, or Skip to go back. The applet stores the selection locally. **Show me communities** sends the chosen topics to Reddit as a community search. Done returns to Home. The choices do not personalize For you. The separate Popular shortcuts use a fixed list. A restricted action asks the guest to sign in or keep reading. Signing in does not repeat the action.
 
-Keep votes, replies, edit, delete, notification controls, copying, save, share, profile, block and report available according to ownership. Preserve missing-parent context. Open galleries, save pictures, play video or read an external page with a collapsible discussion panel.
+Tap the Home avatar or Accounts to switch, add or reconnect a profile. A successful switch can offer Undo. An unfinished addition can continue or return to the previous profile. In Manage accounts, drag a handle or use Move up and Move down. Choose whether incoming links prompt for an account. Supported community, discussion and profile links can open with the current choice or another profile. Cancel leaves the original page alone.
+
+A stalled browser can offer Restart browser, Reconnect, Open Reddit and Moksha Settings. A slow startup without a live browser shows recovery after eight seconds. A rate limit shows a wait only if Reddit supplies one. If the local data file is damaged, writes stop. **Start empty** first preserves the damaged file. If that fails, the applet leaves it alone.
+
+The main profile stays on the phone. Removal requires an open, verified secondary profile and checks for other saved data. Confirm before losing local work and browser access. Interrupted removal has a recovery row. Unmatched data appears as a count and stays closed. The applet reads activity only for the open account.
+
+## 2. Home, cards and sharing
+
+Tap a feed name or swipe horizontally between feeds. Turning on row swipes disables feed paging by gesture. Home remembers the position of each loaded list.
+
+| Feed | Behavior |
+| --- | --- |
+| For you | Reddit's recommended order. No sort picker. |
+| Following | Reddit's order for subscriptions. An empty feed points to Explore. |
+| Popular | Signed-in readers can sort. Region opens Reddit. Guests see up to 40 public rows from the page, with sorting and further browsing on Reddit. |
+| News | Discussions of the same article group together. Open the group to choose a discussion. There are no topic tabs. |
+| Latest | Newest first. A divider marks where older posts begin when the previous visit falls within the list. Only Latest shows this divider. |
+
+Popular when signed in and community lists offer Best, Hot, New, Top and Rising. Top adds an hour, day, week, month, year or all time. Where a view picker appears, choose Card for a large preview, Classic for a thumbnail or Compact for titles. A list can override the phone default.
+
+Tap a card to open its discussion. Tap a community, author, link, picture or embedded original to follow that item. Hold a card or tap its menu for options. Cards can show a recommendation, flair, age, score, comment count, prior visit, affiliation, ad label and posting restrictions. Hidden scores stay unnamed. Text, link previews, galleries, videos, polls and crossposts have different previews. Unknown warnings can hold a preview back. Reveal a spoiler or covered adult picture deliberately. An embedded original has its own warning check.
+
+- Polls show available options, the selected choice and results when supplied. Voting opens Reddit. Archived discussions take no votes here. Locked and archived discussions close replies. Removed content can leave a notice or disappear on the next read.
+- Vote, save, follow, reply alerts, hide, show fewer, mute, block and report lead to Reddit as appropriate. A fresh read can confirm a new save and offer **See saved**. Hiding an ad is local and offers Undo. Ad explanations and reports open Reddit. **Get help for the author** explains how to request support through the author's website profile.
+- Share can copy a link, open Android sharing, start an eligible crosspost, copy embed code for a community post or preview a post image for export on supported Android versions. Copy text where offered. Android can show its own copy notice. The share sheet has no direct Chat recipient list.
+- Optional row swipes apply to posts and comments. Set each direction to Upvote, Downvote, Save, Reply or Nothing. The initial choices are right for Upvote and left for Save. Drag past 76 dp for color and haptic feedback, then release on the same page and account. Pull back or cancel to leave the row unchanged. Website actions still open Reddit.
+
+## 3. Discussions, pictures, video and links
+
+The post can appear before comments finish loading. Formatted text includes links, emphasis, quotes, lists, code, tables and concealed spoilers. Tap a spoiler to reveal it. The discussion distinguishes an empty conversation, failed comments and an unavailable post. A missing post does not establish who removed it. Try the comments or the original page where available.
+
+Comment headers mark the author, moderators, administrators and pinned replies where known. Tap a header to fold or reopen a branch. A guide line folds its ancestor. Folded rows show a preview and hidden count. Hold the header for options. Deleted or removed comments can leave replies behind. **More replies** expands a known continuation. Retry a failed read or continue on Reddit. **Continue this thread** opens one conversation. **All comments** restores the wider discussion.
+
+Tap the jump button for the next top-level comment, or hold it for the previous one. Search matches loaded comments and authors. Clear the query or close search to return. Thread options filter to the post author, fold or expand replies, reload and open follow controls on Reddit. Set automatic folding for AutoModerator in Preferences.
+
+Order comments by Best, Top, New, Controversial, Old, Q&A or Live. Live checks every 30 seconds while a full discussion is visible near the top and no other comments are loading. It pauses away from the top, in a single conversation or when hidden. A failed read needs recovery. There is no live audience count.
+
+Reply opens a local editor when allowed. Comment options include copying, sharing, the author's profile and actions on Reddit such as voting, saving, following, changing reply notices, reporting or deleting your own comment. Editing can start locally if the full text is available. Truncated text opens the website for editing. Post titles cannot be edited.
+
+### Media viewer
+
+Pictures expand into a full-screen viewer with a dark `#231a1d` surround. Tap once to hide or restore controls. Double-tap to zoom in or reset, pinch up to four times and pan while enlarged. Swipe sideways through a gallery or pick a thumbnail. Drag vertically to dismiss, or use Close or Back. A short drag settles back. Options apply to the settled picture and can open the original, copy its link, share or save to the phone. A changed selection can cancel a save.
+
+Swipe vertically through available videos. Pull down on the first to dismiss. Tap to restore controls or toggle playback. Tap or drag the timeline to seek. Settings offer speed, looping, captions and automatic or available quality choices. A failed video offers retry. A stream without a downloadable file cannot be saved. Android exports are separate from cached previews and kept feeds. Leaving the applet or losing proof stops unfinished work. Cleanup can finish later. A save already handed to Android can still complete without a notice.
+
+Autoplay starts off. Even when enabled, video starts muted. Turn sound on for the stationary video in front. The applet allows eight seconds for playback to show evidence of startup. Separate audio waits for evidence of a moving picture. Player progress cannot prove that the current frame is visible or that sound reached the listener. This deadline does not cut off a quiet passage in an established session. Moving between videos, opening a sheet, losing focus or leaving stops sound. Returning requires another press.
+
+The viewer's comment control opens a discussion separately. There is no collapsible comment panel. Outside links can ask for confirmation, then use an isolated page or the reader's browser. Unsupported in-app browsing points to Moksha Settings. A failed page can offer the browser. With **Show the discussion after an article**, closing a supported in-app article can open its thread if the source and owner still match. Cancelling the prompt keeps the original list.
 
 ## 4. Explore and search
 
-Browse topic suggestions and join directly. Offer Answers with follow-up questions and manageable history. Search across Reddit, one community or a person. Show suggestions and recent terms. Separate posts, communities, comments with parent context, media and people. Filter by time and order by relevance, activity, votes, recency or comment count.
+Explore lists topics and community groups. Choose a topic, go back to all topics, pick interests or search by name. Empty suggestions offer another topic or search. Join happens on Reddit. Reddit Answers opens the website for questions, progress, follow-ups and history.
 
-## 5. Community membership
+Search distinguishes typing from submitting. Local recent terms and up to three matching joined communities can appear from the first letter. Outside community scope, ordinary input of two or more characters can go to Reddit after a pause for up to eight community suggestions. A refusal or rate limit stops those requests for that screen. Direct community and profile suggestions can open the named destination. Tap a phrase or the keyboard Search key to run a search. Remove one recent term or confirm clearing the list. Community searches have separate recents.
 
-Pair the banner and membership state with Posts, Highlights, Wiki and Media. Expose rules, moderators, related communities, flair and sorting. Let members favorite, leave, set user flair, contact moderators and adjust alert frequency. Explain private requests, adult and quarantine gates and unavailable communities.
+- All-Reddit results have Posts, Communities, Comments, Media and People. Community scope limits results to Posts, Comments and Media. Remove its chip to broaden the search. Flair shortcuts and profile author searches prefill a query.
+- Posts and Media support Relevance, Hot, Top, New and Most comments. Comments omit Hot and Most comments. Ranked results have time filters. Media uses a grid. A comment can link to its conversation and parent post. Inconsistent links produce a separate row that flags the uncertainty.
+- Empty results can widen the time range or scope. A refused guest search offers the same search on Reddit and a separate retry. Back from the website restores the search. Trending, spelling correction and phrase prediction are unavailable.
 
-List joined and favorite communities. Create, edit, copy, share and delete custom feeds and manage their membership. Open community creation and moderation tools on Reddit.
+## 5. Communities and custom feeds
 
-## 6. Publishing and drafts
+The community header shows available artwork, description, membership and counts. Weekly visitors, members and current activity mean different things. Posts supports sorting and a view choice. Highlights shows pinned posts. Media and flair filters use loaded posts. **Search all posts** requests a wider search. Empty tabs explain whether there are no posts, pictures, pins, pages or matches. An eligible empty community can offer the first post.
 
-Preserve title and destination across text, image, video, link and poll modes. Autosave drafts, support rich text and Markdown, caption and reorder media, and choose flair and tags against community rules. Validate the proposed 300-character title, 20-image limit and one to seven day polls before use. Support draft continuation and deletion, posting progress, crossposting, editing, marking, deletion and post statistics.
+About shows the description, available statistics, rules, moderator information and contact options. Wiki lists pages and opens their text. Missing rules can be read on Reddit. Moderator roles depend on what Reddit supplies. User flair opens Reddit. Bookmarks and related communities have no separate verified lists.
 
-## 7. Inbox
+Join or Joined, Leave, favorites, mute, notification levels, custom feed membership and moderator tools open the relevant website destination. Notification choices include all new posts, popular posts and off. Message mods starts a draft with a warning that all moderators can read it. Private access requests have their own draft. Consent for adult or quarantined communities happens on Reddit. Check access again after returning. Banned, missing, private, restricted and Premium-only pages can present distinct explanations. An ambiguous refusal cannot establish which restriction applies.
 
-Separate activity notifications, private messages and chat. Open the source of an alert, mark items read, quiet a type and answer safely from Android. Compose and manage private mail. Handle chat requests, attachments, reactions, copying, deletion, mute, hide and block.
+Filter the full joined list by name or pull to refresh. Empty lists lead to discovery. Open a custom feed to read, sort by Hot, New, Rising or Top, change the view or share its link. Create, edit, copy, delete and changes to the included communities or profiles happen on Reddit. The list cannot reliably show privacy or reconstruct all members from recent posts.
 
-## 8. Profiles and history
+## 6. Create, edit and keep drafts
 
-Separate public overview, posts, comments, karma and About from private saved posts and comments, opened history, hidden and voted items. Allow profile edits, history clearing, unhiding and achievement inspection. Support follow and block, private activity and unavailable users.
+Create starts with the current community when available. **Post to** opens a sheet above the draft. Pick your profile, a joined community or a search result. Some restrictions appear only after selection. Choose text, pictures, video, link or a local poll. A crosspost keeps the original as its source. The title counter uses the form's limit or 300 characters. Missing text, files, required flair or an invalid address can stop progress.
 
-## 9. Account and app settings
+- The writing toolbar offers Markdown emphasis, strike, code, quotes, lists and links. Select words or insert at the cursor. A link needs a valid address. The handoff copies text. Reddit controls its final rendering.
+- Pick up to 16 pictures or one video with Android. Hold and drag pictures into order or use move controls. Tap a picture to save a caption, description and optional link. Discarding unsaved caption edits leaves the saved notes alone. The draft keeps notes and file counts. Pick the files again after reopening and on Reddit.
+- Polls start with two choices and three days. Add up to six choices and choose one to seven days. Keep or copy the poll. The mobile form has no verified poll submission path.
+- Check flair, adult, spoiler, brand affiliation and reply preferences. A first-post reminder can show community rules. If they fail to load, read them on Reddit or continue without them where offered. Choose tags again on the site. The applet does not upload, track publishing progress or confirm moderation approval.
 
-Distinguish Reddit preferences from phone-only settings. Open Reddit for credentials, connected apps, two-step sign-in, account deletion, data requests, advertising and purchases including Premium and awards. Offer help, content policy, version, update, licenses and original-page access.
+Editors wait for stored work before accepting changes. They save drafts locally. **Open Reddit** first checks that the draft saved and still belongs to the same page and owner. It copies the words for pasting and opens the destination. A failed save or intervening change can keep the editor open. Check Reddit before repeating any uncertain submission.
 
-## Interaction details
+Back from changed work offers keeping, discarding or returning to the editor. Discard can erase an existing draft. Open **Drafts** from Create to resume posts and messages. A reply with its destination intact reopens directly. Older or ambiguous replies offer available context and copying. Edits and crossposts can lead back to the discussion. Damaged entries can offer raw text recovery. Select one or several drafts and confirm deletion. A draft that changed during deletion stays.
 
-Preserve each feed's view choice and provide alternatives to swipe voting and saving. Show the selected choice in sheets. Offer Undo on reversible feed and membership changes.
+## 7. Inbox and alerts
 
-Keep recent queries on this phone. Show trending terms, removable community scope, flair shortcuts and parent posts on comment results.
+Guests see a sign-in prompt. Notifications group activity into Today and Earlier and link to its source. Hide an item locally with Undo or open Reddit for category controls and Mark all as read. An empty inbox points to Explore. Messages has All messages, Unread and Sent. A discussion reply opens the thread. Other rows open an exchange, retaining the known message if the rest fails. Retry or open Reddit for reply, deletion, marking unread, reporting and blocking.
 
-Let authors drag pictures into order and add individual captions, links and descriptions. Distinguish required flair, mature, spoiler and brand-affiliation labels. Offer three days initially for a poll.
+New message collects a recipient, subject up to 100 characters and body up to 10,000. A community access request allows 500 characters. The applet keeps these drafts separately and hands sending to Reddit. Chat opens Reddit for requests, conversations, attachments and management. The site decides who can receive a message.
 
-Show upload and Answers progress. Handle missing, banned, restricted and quarantined communities separately. Explain how to continue from empty feeds, drafts, chats and searches.
+The Inbox number and phone notifications start off. With alerts enabled, the active verified profile checks for activity roughly once a minute while open. Opening Inbox clears the local count. It does not mark the website's notifications read. Other profiles and guests have no live count. Android permission controls delivery. Alerts show a generic profile label and activity message, omit the contents and request secret lock-screen visibility. A valid tap opens Inbox for the matching profile. Quiet hours use phone time, can cross midnight and cover the whole day when both times match. There is no background reply action.
 
-## Preference coverage
+## 8. You, profiles and history
 
-Set gender, feed location, profile maturity, activity visibility by community, follower visibility, discoverability and ad personalization or topic exclusions.
+Guests see sign-in, Accounts, Opened on this phone and Theme. Signed-in readers see their profile and Settings. Overview, Posts and Comments show available activity. Profile posts sort by Hot, New or Top. The owner also has Saved, History, Hidden, Upvoted and Downvoted. Saved and both vote lists use Classic. Reddit history uses Compact. Filter Saved by posts or comments. Unsaving, unhiding and taking back a vote happen on Reddit.
 
-Choose app and content languages, translation, mature content and blur, recommendations, hidden words, blocked people and muted communities.
+History defaults to this phone and can switch to Reddit's list. The local list keeps up to 100 distinct discussions whose post became readable in front. Recent, Oldest and Community reorder it. Counts are snapshots and older entries can lack them. Warning titles use generic labels. The arrow opens the post without voting. Remove one entry, clear the list or pause recording without changing Reddit's history. An unreadable history is protected against replacement.
 
-Set comment defaults, automatic moderator folding, link handling and the attached post panel. Control opening feed, view density, video and image data use, gestures, jump button and text size.
+Another profile adds About, with available biography, karma, moderated communities and activity inferred from loaded rows. Achievements uses trophy titles and local illustrations. Retry a failed read or see the full page on Reddit. Search the author's posts, copy the profile link or start a message. Follow, Chat where available, block, unblock and report open Reddit. Blocked, suspended, missing and inaccessible profiles have limited views. Hidden activity can look like an empty list. Profile editing, artwork and social links finish on Reddit.
 
-Set alert categories, per-community levels and quiet hours. Control chat and message eligibility, online presence and Android notification permission.
+## 9. Settings and storage
 
-Report media and offline feed space separately and allow downloaded media cleanup.
+Settings separates local choices from Reddit values. A missing value stays unknown. Failed reads offer retry. A website change can prompt a reread on return.
 
-## Recovery and decisions
+| Scope | Choices |
+| --- | --- |
+| Phone | Moksha theme by default, Classic Light or Classic Dark, default density, three text sizes, picture loading and mobile data, adult picture covers, muted autoplay and its network limit, row gestures |
+| Current local profile | Opening feed, list view overrides, hidden words and phrases, history, default comment order, AutoModerator folding, jump button, outside links, activity alerts and quiet hours |
+| Reddit | Account and security, email, gender, feed location, connected apps, data requests, deletion, profile visibility, followers, discoverability, partner ads and sensitive topics, recommendations, mature content, translation, languages, styling, playback, animation, editor and link preferences, notification categories, chat eligibility, presence, blocked people and muted communities |
 
-Distinguish loading, empty collections, offline, failed requests, expired sessions, rate limits and changed pages. Preserve rejected posts, replies and chat drafts. Revert refused votes and reconcile uncertain sends.
+Choose Reddit's comment order or a regular sort as the default. Live is a per-thread choice. Add or remove hidden words locally. A failed list read warns that filtering is unavailable. Blocked and muted lists support browsing and opening the relevant website controls. Help and about links to help, policy, version information, Android app info, licenses, Moksha Settings and the original page. There is no automatic update check. The applet's own interface is English.
 
-Validate site labels, limits, report choices, sort options and archival rules before relying on them. The original exploration could not verify Reddit live.
+### Keeping feeds for offline reading
 
-Resolve conflicts between feed and post swipes, archived voting, achievement totals, stale Join and deleted rows, signed-out badges and the destination after one account signs out.
+Storage separates media from feed text. Choose **Feeds for offline reading** and a feed, then Download or Update. Guests have Popular and News. Signed-in readers have all five Home feeds. Popular uses Best. The applet shows progress, Cancel, the result and the stored date and size. One download or cleanup runs at a time. Keep the applet open on an unmetered connection with the same owner.
 
-Define draft selection actions and the ownership of reading preferences. Specify entry points for interests, crisis help, challenges, rules, quarantine, captions, Android permission and Top time ranges.
+1. The applet reads up to eight listing parts and considers up to 30 distinct non-promoted candidates to keep at most 20 posts. Signed-in feed order can reflect the account. Each candidate gets a separate read without credentials.
+2. Gates, restricted communities, adult material, ads, removed posts, crossposts and ambiguous answers can exclude a post. A known spoiler remains covered. The reader treats absent warning flags on complete posts as negative. Only ordinary links have confirmed that convention. Large bodies can be shortened or omitted.
+3. A copy holds text, counts and available stills. It can include an icon, up to three gallery pictures, one link preview or a video poster. It excludes playable video, inline media and discussions. Each picture has a 2 MiB limit. The run reads at most 8,000,000 bytes of picture payload, including failed attempts. Network overhead and buffering are outside this count. Each write checks for 64 MiB left free.
+4. A failed list, rate limit, cancellation or interrupted connection can stop the run. The result separates posts left out from posts that could not be checked, and pictures over budget from failed loads. An incomplete list cannot replace a readable copy. Fewer posts always preserve it. Fewer pictures preserve it when a post could not be checked or a picture failed. With equal post counts, size omissions alone can replace more pictures with fewer. A genuinely shorter feed requires Clear before Download.
+
+A copy is a fallback. The applet tries the live feed first. A failed first-page read can show dated rows if the failure is neither an access gate nor an HTTP 4xx response. Existing live rows usually take precedence. Guest Popular has a separate fallback path. Storage has no direct preview. The displayed age is a snapshot. Signing out can leave hidden files on the phone. Account copies stay hidden without current proof, including after an offline cold start.
+
+Expand long text, reveal a spoiler or scroll a gallery within a kept card. Missing pictures stay missing and links in the body are plain text. Only Share and Open on Reddit leave the card. Clear one feed or all kept feeds for this owner. Rows already on screen can remain until reload. **Clear downloaded media** clears shared previews and this owner's kept pictures while retaining feed text, drafts, accounts and Android exports.

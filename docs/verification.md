@@ -6,11 +6,65 @@ Problem: Build a new Reddit applet from scratch on the Moksha platform
 
 Spirit animal: 🦝 Raccoon
 
-Checked on 24 and 25 December 2026 in Moksha (Dev), Standalone, on an Android 17 emulator with a signed-in test account. Lite was not built or checked. No check used a physical phone.
+## Current source and limits
+
+The default Dev build, applet check and strict TypeScript check passed for the code at `bcc622c`. The existing Node suite passed 17 of 18 cases. [The guest Popular test](../test/reader.test.mjs#L171) expects conflicting destinations to disappear. The current reader returns two additional uncertain rows. The expectation awaits developer approval.
+
+A host run passed 51 page samples. A separate set covering History, navigation, Post to and suggestions passed 49 checks and failed three. Each failure reproduced the same roughly 64 dp field movement with a different number of retained pages. These checks do not establish touch behavior, rendering or storage safety on Android.
+
+The final source review found the reported offline eligibility, incomplete-list, rate-limit, picture-budget, decoding and History cases addressed. Final pictures fit within 8,192 pixels per side and eight million pixels. An intermediate decode can reach 16 million pixels. Files above 65,535 pixels on a side or 100 million pixels exceed the input limits. A simulated cancellation time does not measure Android cancellation. Picture writes have no guarantee against sudden power loss.
+
+On 30 December 2026 the phone received an in-place Dev upgrade to `bcc622c`. First display took 2,641 ms. Signed-in Home opened and scrolled silently without a crash. Scrolling down had 165 late frames of 379. Scrolling up had 104 of 315. First display does not measure the time to live posts. This walk did not cover Search or Download.
+
+No attended Download with reason counts or current website write is established by these results. A successful video or photo export on an earlier build does not cover this revision. See [the remaining checks](../TODO.md#remaining-verification) and [the offline rules](../SPEC.md#keeping-feeds-for-offline-reading).
+
+## Earlier phone evidence
+
+The following observations come from individual Dev builds. They cover only the named steps.
+
+| Build | Observation |
+| --- | --- |
+| `ff25c7f` | Guest Popular opened in both tested engines without public posts. WebView showed an app prompt on Reddit. |
+| `2005dff` | Shortcuts, manual lookup and a single interest worked while Popular had no rows. A restricted community and search opened their matching website pages. Back returned to the applet. |
+| `96dd73c` | Guest search opened from recents while Popular loaded. A refusal offered the website before Retry. Back restored both choices. All 18 tests then passed. The package, bundled fonts and notices were checked on that build. |
+| `8ac0b5f` | Following, Popular, News, a discussion and Back to the same position worked. The separate vote observation is in the [website map](site.md#vote-evidence-on-29-december-2026). |
+| `878aace` | A full-screen layer intercepted touches. A successful launch did not mean the app was usable. |
+| `37da3b8` | Touch worked on the paths tried. Back muted the video. This was a limited recovery check. |
+| `0fc57c1` | The drawer opened. A disposable reply could be kept and discarded. The chooser did not appear, so the missing-choice restart case remains open. |
+| `16ec591` | Pictures and videos failed to stay open full screen. |
+| `fb93e0e` | Both viewers stayed open and Back restored position. A saved draft survived one forced stop and was deleted. Typing a search did not submit it. |
+| `51f5acc` and `79b581c` | Navigation and typing stayed silent. A saved draft reopened on the first build. The first scroll in a large discussion stalled on the second. |
+| `7389623` and `56af571` | A public video started silent, played audibly after a press and returned muted after leaving. One unexpected thread opening during scrolling on the first build did not repeat. |
+| `f1fb427` | Cold display took 2,975 ms. Scrolling down had 132 late frames of 362 and up had 53 of 405. A public video became audible after a press and stayed silent on return. One picture matched the viewer after export. The success notice was not confirmed. Download was not exercised. |
+
+Earlier guest fixtures checked delayed cards, duplicate and hidden rows, cancellation, owner changes, notices, refused requests and explicit retry. Other host checks covered Unicode splits, stale continuations, search scope, link validation, local Markdown, draft destinations and quiet hours. The current conflict-row expectation supersedes the earlier assumption that every mismatched card disappears.
+
+### Guest reader timing
+
+Each Samsung measurement covers one cold start after an in-place Dev update. Both builds were debuggable and network conditions varied. Neither run established a time to the first native Popular post. At `2005dff`, Popular showed no native cards. At `96dd73c`, the guest opened Search while Popular was still loading.
+
+| Revision | Time to first display | Janky frames in the first ten seconds |
+| --- | ---: | ---: |
+| `2005dff` | 2,761 ms | 23 of 47 |
+| `96dd73c` | 2,100 ms | 14 of 19 |
+
+On a Mac, a Node fixture timed guest Popular reads of 20 synthetic cards. Each median covers 15 samples per revision and excludes browser work, network time and drawing.
+
+| When the cards appeared | `9e38a6f` median | `5f883dd` median |
+| --- | ---: | ---: |
+| Already present | Under 1 ms | Under 1 ms |
+| After 15 ms | 152 ms | 43 ms |
+| After 175 ms | 304 ms | 203 ms |
+
+With a synthetic app prompt and no cards, the median reader time was 6,502 ms before notice detection and under 1 ms with it. Each run used three samples. Both medians for 20 cards already present stayed under 1 ms over 15 samples each.
+
+## Historical emulator checks
+
+Checked on 24 and 25 December 2026 in Moksha (Dev), Standalone, on an Android 17 emulator with a signed-in test account. Lite was not built or checked. This emulator run used no phone.
 
 "Seen working" means that the screen or the action was used on the emulator and Reddit accepted it. It does not mean that the refusal, the lost reply and the account switch from the plan were also tried for that action.
 
-## Seen working
+### Seen working on the December emulator build
 
 | Area | What was used |
 | --- | --- |
@@ -29,7 +83,7 @@ Checked on 24 and 25 December 2026 in Moksha (Dev), Standalone, on an Android 17
 | Account | Sign in with Google, sign out, reading without an account, sign in again |
 | App | Rotation, the wide layout, offline start and recovery, interruption, text at a larger display size, screen-reader order, the Back preview |
 
-## After the code review
+### After the earlier code review
 
 The December review recorded fixes for 17 findings. The following subset was exercised on the emulator. The IDs refer to that review in Git history.
 
@@ -46,22 +100,22 @@ The December review recorded fixes for 17 findings. The following subset was exe
 
 Source review and compilation covered the remaining fixes. The emulator did not reproduce the timing or replies needed to prove them. See [remaining verification](../TODO.md#remaining-verification).
 
-## On Reddit's own page
+### On Reddit's own page in that build
 
 Chat, reports, Answers, saved drafts, achievements, Premium, awards, moderation, creating a community, avatar, banner, social links, blocked and muted lists, email settings and account security. The applet opened Reddit pages for posts, settings and sign-out in the checks. The chat, Premium, moderation and awards pages were not each used.
 
-## Not offered by the phone website
+### Missing from the mobile layout at the time
 
 Creating a poll, pictures and GIFs in comments, and your own flair in a community.
 
-## Not done or not proven
+### Limits of that run
 
-- The applet cannot rename a custom feed or change its description. "Edit on Reddit" opens the page that can.
+- Name and description changes required the website. All custom feed changes now use Reddit.
 - A message to a person was only seen when Reddit refused it.
 - Adult consent and access requests for private communities were not tried.
 - A second account was not available, so nothing proves that one account's data stays hidden from another in every case. Sign-out and guest mode were checked.
 - An expired session in the middle of a write was not tried.
-- Drafts are lost when Android ends the app.
+- That build lost drafts when Android ended the app. Current editors keep drafts locally.
 - Lite, consent and reconnect were not checked.
 
 ## Speed
@@ -77,4 +131,4 @@ Measured with host graphics, a non-debuggable compiled build and a busy computer
 | Thread scrolling, 288 frames | The same | p50 17 ms, p95 32 ms, p99 65 ms, worst 89 ms |
 | Memory after 8 more threads | Within 15 MiB | It went down from between 188 and 211 MB to 186 MB |
 
-The p95 and p99 targets were missed. No frame took more than 100 ms. A measurement on a phone is needed to tell how much of this comes from the emulator.
+The p95 and p99 targets were missed. No frame took more than 100 ms. Later phone walks used different builds and journeys. They cannot isolate emulator overhead.
