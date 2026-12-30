@@ -42,8 +42,9 @@ class Offline(private val app: App, private val live: Live) {
     /** What is kept for this reader, or null while that is being looked up. */
     var copies by mutableStateOf<Map<Feed, Copy>?>(null)
         private set
-    /** Files change hands one at a time. */
-    private val lane = Mutex()
+    private var clearing by mutableStateOf(false)
+    /** Nothing is being kept or cleared, and what is shown of the files is up to date. */
+    val idle get() = run == null && !clearing
 
     private val account get() = live.account
     /** Whose copies these are. Nobody's while it isn't proven who is here. */
@@ -114,7 +115,7 @@ class Offline(private val app: App, private val live: Live) {
 
     /** Makes a new copy of [feed]. One is made at a time, only on a connection without a data limit, and only while the reader stays. */
     fun keep(feed: Feed) {
-        if (run != null) return
+        if (!idle) return
         val mine = owner ?: return
         if (!app.appearance.online) { ends[feed] = End("You’re offline."); return }
         val stops = app.stops
@@ -123,7 +124,8 @@ class Offline(private val app: App, private val live: Live) {
         run = now
         ends -= feed
         val place = Place(home(mine), feed)
-        now.job = live.scope.launch(start = CoroutineStart.LAZY) {
+        // It begins at once, so it also tidies up after a stop that follows in the same moment.
+        now.job = live.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var end: End? = null
             try {
                 val wanted = { here() && !app.appearance.metered && app.appearance.online }
@@ -145,16 +147,15 @@ class Offline(private val app: App, private val live: Live) {
                 throw stopped
             } finally {
                 withContext(NonCancellable) {
-                    withContext(Dispatchers.IO) { place.fresh.deleteRecursively() }
+                    lane.withLock { withContext(Dispatchers.IO) { place.fresh.deleteRecursively() } }
                     // Whoever is here now may be somebody else.
                     if (owner == mine || app.live === live && account.ownerScope == mine) ends[feed] =
                         end ?: End(if (here()) "The download was stopped." else "The download ended, because Reddit left the screen or your account had to be checked again.")
-                    if (run === now) run = null
                     look()
+                    if (run === now) run = null
                 }
             }
         }
-        now.job?.start()
     }
 
     private class Full : IOException()
@@ -181,7 +182,7 @@ class Offline(private val app: App, private val live: Live) {
         if (ids.isEmpty()) return Made(End("This feed has no posts now."))
         val some = ids.take(POSTS)
         now.of = some.size
-        write { place.fresh.deleteRecursively(); if (!place.fresh.mkdirs()) throw IOException(); place.room(0) }
+        lane.withLock { write { place.fresh.deleteRecursively(); if (!place.fresh.mkdirs()) throw IOException(); place.room(0) } }
         val rows = JSONArray()
         val names = HashSet<String>()
         var closed = 0; var left = 0; var shots = 0; var got = 0; var spared = 0; var size = 0L; var misses = 0; var spent = false
@@ -252,21 +253,24 @@ class Offline(private val app: App, private val live: Live) {
         else -> "Reddit didn’t answer."
     }
 
-    /** Deletes the copy of [feed], or all of them. Posts that are on the screen stay there until the list loads again. */
-    suspend fun clear(feed: Feed? = null): Boolean = change({ feed == null || it == feed }) { mine ->
+    /** Deletes the copy of [feed], or all of them. Posts that are on the screen stay there until the list loads again. Null when nothing was tried. */
+    suspend fun clear(feed: Feed? = null): Boolean? = change { mine ->
         if (feed == null) !home(mine).exists() || home(mine).deleteRecursively()
         else Place(home(mine), feed).run { listOf(fresh, old, whole).all { !it.exists() || it.deleteRecursively() } }
-    }.also { if (feed == null) ends.clear() else ends -= feed }
+    }?.also { if (it) { if (feed == null) ends.clear() else ends -= feed } }
 
-    /** Deletes the pictures of all copies. The posts stay. */
-    suspend fun clearPictures(): Boolean = change({ true }) { mine -> Feed.entries.flatMap { Place(home(mine), it).shots() }.map { it.delete() }.all { it } }
+    /** Deletes the pictures of all copies. The posts stay. Null when nothing was tried. */
+    suspend fun clearPictures(): Boolean? = change { mine -> Feed.entries.flatMap { Place(home(mine), it).shots() }.map { it.delete() }.all { it } }
 
-    private suspend fun change(ends: (Feed) -> Boolean, work: (String) -> Boolean): Boolean {
-        run?.takeIf { ends(it.feed) }?.job?.cancelAndJoin()
-        val mine = owner ?: return false
-        val done = lane.withLock { withContext(Dispatchers.IO) { work(mine) } }
-        look()
-        return done
+    /** Does what the reader asked of their files. Whose they are is settled first, and nothing else starts until the screen shows the outcome. */
+    private suspend fun change(work: (String) -> Boolean): Boolean? {
+        val mine = owner?.takeIf { idle } ?: return null
+        clearing = true
+        try {
+            return withContext(NonCancellable) {
+                lane.withLock { withContext(Dispatchers.IO) { work(mine) } }.also { look() }
+            }
+        } finally { clearing = false }
     }
 
     /** The files of one feed. */
@@ -303,6 +307,8 @@ class Offline(private val app: App, private val live: Live) {
         const val POSTS = 20
         private const val SLOW = "Reddit asks you to slow down. Try again later."
         private const val VERSION = 1
+        /** Files change hands one at a time, also when the session starts anew. */
+        private val lane = Mutex()
         private const val TEXT = "posts.json"
         /** A feed's first parts are only a few posts each. */
         private const val PARTS = 8

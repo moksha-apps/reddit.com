@@ -208,13 +208,13 @@ private fun storageSettings() = SettingsPage("Storage") { app, live ->
     }
     Way("Pictures and video", media?.let(app::bytes) ?: "…") { app.open(mediaStorage()) }
     Way("Feeds for offline reading", if (copies == null) "…" else app.bytes(words)) { app.open(offlineFeeds()) }
-    Pill("Clear downloaded media", Modifier.fillMaxWidth().padding(16.dp), quiet = true, height = 46.dp, wide = true) {
+    Pill("Clear downloaded media", Modifier.fillMaxWidth().padding(16.dp), enabled = offline.idle && copies != null, quiet = true, height = 46.dp, wide = true) {
         app.ask("Clear downloaded media?", "Pictures load again when you need them, on every account. Your kept feeds stay without their pictures.", "Clear") {
             scope.launch {
                 val kept = offline.clearPictures()
-                val cleared = app.images.clearPictures() && kept
+                val cleared = if (kept == null) null else app.images.clearPictures() && kept
                 round++
-                app.tell(if (cleared) "Downloaded media cleared" else "Some files couldn’t be cleared")
+                app.tell(cleared("Downloaded media", cleared))
             }
         }
     }
@@ -223,6 +223,12 @@ private fun storageSettings() = SettingsPage("Storage") { app, live ->
 
 @Composable
 private fun Note(text: String) = Label(text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 14, colors.quiet, height = 21f)
+
+private fun cleared(what: String, done: Boolean?) = when (done) {
+    true -> "$what cleared"
+    false -> "Some files couldn’t be cleared"
+    null -> "Nothing was cleared. Try again in a moment."
+}
 
 private fun mediaStorage() = SettingsPage("Pictures and video") { app, live ->
     val disk by produceState<Long?>(null, app.returns) { value = app.images.diskBytes() }
@@ -244,9 +250,9 @@ private fun offlineFeeds() = SettingsPage("Feeds for offline reading") { app, li
     else {
         if (app.appearance.metered) Banner("Feeds download only on Wi-Fi or another connection without a data limit.", glyph = Icons.Offline)
         for (feed in if (account.phase == Phase.GUEST) listOf(Feed.POPULAR, Feed.NEWS) else Feed.entries) key(feed) { Keeping(app, offline, feed, copies[feed]) }
-        if (copies.size > 1) Pill("Clear all kept feeds", Modifier.fillMaxWidth().padding(16.dp), quiet = true, height = 46.dp, wide = true) {
+        if (copies.size > 1) Pill("Clear all kept feeds", Modifier.fillMaxWidth().padding(16.dp), enabled = offline.idle, quiet = true, height = 46.dp, wide = true) {
             app.ask("Clear all kept feeds?", "This deletes their posts and pictures from this phone. Nothing changes on Reddit.", "Clear") {
-                scope.launch { app.tell(if (offline.clear()) "Kept feeds cleared" else "Some files couldn’t be cleared") }
+                scope.launch { app.tell(cleared("Kept feeds", offline.clear())) }
             }
         }
     }
@@ -287,10 +293,10 @@ private fun Keeping(app: App, offline: Offline, feed: Feed, copy: Offline.Copy?)
     Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
         if (run != null) Pill("Cancel", quiet = true) { offline.stop() }
         else {
-            Pill(if (copy == null) "Download" else "Update", enabled = offline.run == null && !app.appearance.metered) { offline.keep(feed) }
-            if (copy != null) Pill("Clear", quiet = true) {
+            Pill(if (copy == null) "Download" else "Update", enabled = offline.idle && !app.appearance.metered) { offline.keep(feed) }
+            if (copy != null) Pill("Clear", enabled = offline.idle, quiet = true) {
                 app.ask("Clear ${feed.label}?", "This deletes its kept posts and pictures from this phone. Nothing changes on Reddit.", "Clear") {
-                    scope.launch { app.tell(if (offline.clear(feed)) "${feed.label} cleared" else "Some files couldn’t be cleared") }
+                    scope.launch { app.tell(cleared(feed.label, offline.clear(feed))) }
                 }
             }
         }
