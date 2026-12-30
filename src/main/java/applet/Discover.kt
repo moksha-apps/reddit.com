@@ -265,8 +265,8 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
             items(kept, { "recent:$it" }) { one ->
                 val place = inside.isEmpty() && (one.startsWith("r/") || one.startsWith("u/")) && one.drop(2).matches(Regex("[A-Za-z0-9_-]+"))
                 ListRow({ if (place) visit(app, live, one) else go(one) }, Modifier.animateItem(null, Motion.grow(), Motion.fade()),
-                    lead = { if (place) Avatar("", 30.dp, name = one, square = one.startsWith("r/")) else Icon(Icons.Clock, colors.quiet, size = 20.dp) },
-                    trail = { Tap(Icons.Close, "Forget $one", tint = colors.quiet, size = 18.dp) { app.keep(live, past, { it - one }) } }) { Label(one, size = 15, weight = FontWeight.Medium, lines = 1) }
+                    lead = { if (place) Avatar(live.mine.communities.find { one.startsWith("r/") && it.name.equals(one.drop(2), true) }?.icon.orEmpty(), 30.dp, name = one, square = one.startsWith("r/")) else Icon(Icons.Clock, colors.quiet, size = 20.dp) },
+                    trail = { Tap(Icons.Close, "Forget $one", tint = colors.quiet, size = 22.dp) { app.keep(live, past, { it - one }) } }) { Label(one, size = 15, weight = FontWeight.Medium, lines = 1) }
             }
         } else if (words.isEmpty()) item("start") {
             Label(if (inside.isEmpty()) "Search for posts, communities, comments or people." else "Search the posts and comments of r/$inside.", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 30.dp), 15, colors.quiet, align = TextAlign.Center)
