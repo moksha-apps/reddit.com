@@ -1,10 +1,16 @@
 package applet
 
 import computer.nirvana.moksha.runtime.MokshaSettings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,8 +45,7 @@ class SettingsScreen : SettingsPage("Settings", "/settings/", { app, live ->
     if (self == null) Way("Preferences", glyph = Icons.Sliders) { app.open(preferences()) }
     Way("Feeds on this phone", glyph = Icons.Card) { app.open(feedSettings()) }
     Way("Theme", app.appearance.look.label, glyph = Icons.Theme) { app.show { LookSheet(app) } }
-    val media by produceState<Long?>(null, app.returns) { value = app.images.diskBytes() }
-    Way("Storage", detail = media?.let { "Pictures on disk: ${app.bytes(it)}" }.orEmpty(), glyph = Icons.Data) { app.open(storageSettings()) }
+    Way("Storage", detail = "Pictures, videos and feeds for offline reading", glyph = Icons.Data) { app.open(storageSettings()) }
     Way("Accounts", app.profiles.order.size.toString(), glyph = Icons.Communities) { app.open(AccountsScreen()) }
     Way("Help and about", glyph = Icons.Help) { app.open(aboutSettings()) }
     Way("Moksha Settings", glyph = Icons.Settings) { MokshaSettings.show(app.context) }
@@ -187,25 +192,109 @@ private fun feedSettings() = SettingsPage("Feeds on this phone") { app, live ->
     }
 }
 
-private fun storageSettings() = SettingsPage("Storage") { app, _ ->
+private fun storageSettings() = SettingsPage("Storage") { app, live ->
+    val offline = live.offline
     var round by remember { mutableIntStateOf(0) }
-    val media by produceState<Long?>(null, round) { value = app.images.diskBytes() }
+    val disk by produceState<Long?>(null, round, app.returns) { value = app.images.diskBytes() }
+    LaunchedEffect(offline, app.returns, live.account.covered) { offline.look() }
+    val copies = offline.copies
+    val shots = copies?.values?.sumOf { it.pictures } ?: 0
+    val words = copies?.values?.sumOf { it.words } ?: 0
+    val media = disk?.plus(shots)
     val scope = rememberCoroutineScope()
-    Column(Modifier.padding(16.dp)) {
-        Label(media?.let(app::bytes) ?: "…", Modifier.semantics { heading() }, 28, colors.accent, FontWeight.Bold)
-        Label("Pictures on disk", size = 14, color = colors.quiet)
+    Column(Modifier.padding(16.dp).semantics(true) { heading() }) {
+        Label(media?.let { app.bytes(it + words) } ?: "…", size = 28, color = colors.accent, weight = FontWeight.Bold)
+        Label("Pictures, videos and saved feeds", size = 14, color = colors.quiet)
     }
-    Figure("Held in memory now", remember(round, media) { app.bytes(app.images.memoryBytes()) })
+    Way("Pictures and video", media?.let(app::bytes) ?: "…") { app.open(mediaStorage()) }
+    Way("Feeds for offline reading", if (copies == null) "…" else app.bytes(words)) { app.open(offlineFeeds()) }
     Pill("Clear downloaded media", Modifier.fillMaxWidth().padding(16.dp), quiet = true, height = 46.dp, wide = true) {
-        app.ask("Clear downloaded media?", "Pictures load again when you need them. This covers every account on this phone.", "Clear") {
+        app.ask("Clear downloaded media?", "Pictures load again when you need them, on every account. Your kept feeds stay without their pictures.", "Clear") {
             scope.launch {
-                val cleared = app.images.clearPictures()
+                val kept = offline.clearPictures()
+                val cleared = app.images.clearPictures() && kept
                 round++
                 app.tell(if (cleared) "Downloaded media cleared" else "Some files couldn’t be cleared")
             }
         }
     }
-    Label("Drafts and accounts are kept. Feeds are never stored for offline reading.", Modifier.padding(horizontal = 16.dp), 14, colors.quiet, height = 21f)
+    Note("Drafts and accounts are kept.")
+}
+
+@Composable
+private fun Note(text: String) = Label(text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 14, colors.quiet, height = 21f)
+
+private fun mediaStorage() = SettingsPage("Pictures and video") { app, live ->
+    val disk by produceState<Long?>(null, app.returns) { value = app.images.diskBytes() }
+    LaunchedEffect(live.offline, app.returns, live.account.covered) { live.offline.look() }
+    Figure("Pictures of kept feeds", live.offline.copies?.values?.sumOf { it.pictures }?.let(app::bytes) ?: "…")
+    disk?.takeIf { it > 0 }?.let { Figure("From older versions", app.bytes(it)) }
+    Figure("Held in memory now", remember(disk) { app.bytes(app.images.memoryBytes()) })
+    Note("Videos play from Reddit and aren’t stored. Only their still pictures are.")
+}
+
+/** One block for each feed: what is kept of it, how a download goes, and the steps for it. */
+private fun offlineFeeds() = SettingsPage("Feeds for offline reading") { app, live ->
+    val offline = live.offline
+    val account = live.account
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(offline, app.returns, account.covered) { offline.look() }
+    val copies = offline.copies
+    if (copies == null) Note("Kept feeds show here once Reddit has confirmed who is here.")
+    else {
+        if (app.appearance.metered) Banner("Feeds download only on Wi-Fi or another connection without a data limit.", glyph = Icons.Offline)
+        for (feed in if (account.phase == Phase.GUEST) listOf(Feed.POPULAR, Feed.NEWS) else Feed.entries) key(feed) { Keeping(app, offline, feed, copies[feed]) }
+        if (copies.size > 1) Pill("Clear all kept feeds", Modifier.fillMaxWidth().padding(16.dp), quiet = true, height = 46.dp, wide = true) {
+            app.ask("Clear all kept feeds?", "This deletes their posts and pictures from this phone. Nothing changes on Reddit.", "Clear") {
+                scope.launch { app.tell(if (offline.clear()) "Kept feeds cleared" else "Some files couldn’t be cleared") }
+            }
+        }
+    }
+    Note("Each feed keeps up to ${Offline.POSTS} posts and ${Offline.SPACE / 1_000_000} MB of pictures. Only posts that everybody can see are kept, without comments and videos. Stay in Reddit until a download ends.")
+    if (account.phase != Phase.GUEST) Note("Only this account sees them, and only after Reddit has confirmed it. Open Reddit before you lose the connection and leave it open.")
+}
+
+@Composable
+private fun Keeping(app: App, offline: Offline, feed: Feed, copy: Offline.Copy?) = Column(Modifier.fillMaxWidth().ruled().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    val scope = rememberCoroutineScope()
+    val run = offline.run?.takeIf { it.feed == feed }
+    val end = offline.ends[feed]
+    Label(feed.label, Modifier.semantics { heading() }, 15, weight = FontWeight.Medium)
+    Label(when {
+        copy == null -> "Not kept"
+        copy.posts == 0 -> "This copy can’t be read. Download it again or clear it."
+        else -> listOfNotNull(counted(copy.posts.toLong(), "post"), "from ${lately(copy.at)}", if (copy.pictures > 0) "${app.bytes(copy.words)} and ${app.bytes(copy.pictures)} of pictures" else app.bytes(copy.words),
+            if (copy.left > 0) "${counted(copy.left.toLong(), "post")} missing" else null, if (copy.missing > 0) "${counted(copy.missing.toLong(), "picture")} missing" else null).joinToString(" · ")
+    }, Modifier.padding(top = 2.dp), 13, colors.quiet)
+    AnimatedVisibility(run != null, enter = Motion.unfold(), exit = Motion.fold()) {
+        // The numbers stay while the bar folds away.
+        val shown = remember { mutableStateOf(run) }.apply { if (run != null) value = run }.value
+        Column(Modifier.padding(top = 10.dp)) {
+            val part by animateFloatAsState(shown?.run { if (of == 0) 0f else done / of.toFloat() } ?: 0f, Motion.grow(), label = "kept")
+            val full = colors.accent
+            val empty = colors.line
+            Spacer(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).drawBehind { drawRect(empty); drawRect(full, size = size.copy(width = size.width * part)) })
+            Label(shown?.run { if (of == 0) "Looking for posts…" else "$done of $of posts" }.orEmpty(), Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, 13, colors.quiet)
+        }
+    }
+    AnimatedVisibility(run == null && end != null, enter = Motion.unfold(), exit = Motion.fold()) {
+        val shown = remember { mutableStateOf(end) }.apply { if (end != null) value = end }.value
+        Row(Modifier.padding(top = 8.dp).semantics(true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (shown?.good == true) Icons.Check else Icons.Info, if (shown?.good == true) colors.accent else colors.danger, Modifier.padding(end = 8.dp), 17.dp)
+            Label(shown?.text.orEmpty(), Modifier.weight(1f), 13)
+        }
+    }
+    Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
+        if (run != null) Pill("Cancel", quiet = true) { offline.stop() }
+        else {
+            Pill(if (copy == null) "Download" else "Update", enabled = offline.run == null && !app.appearance.metered) { offline.keep(feed) }
+            if (copy != null) Pill("Clear", quiet = true) {
+                app.ask("Clear ${feed.label}?", "This deletes its kept posts and pictures from this phone. Nothing changes on Reddit.", "Clear") {
+                    scope.launch { app.tell(if (offline.clear(feed)) "${feed.label} cleared" else "Some files couldn’t be cleared") }
+                }
+            }
+        }
+    }
 }
 
 private fun aboutSettings() = SettingsPage("Help and about") { app, _ ->
