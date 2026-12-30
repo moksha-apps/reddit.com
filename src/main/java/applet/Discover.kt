@@ -64,7 +64,7 @@ private val SearchHeight = 56.dp
 private fun Over(title: String, link: String = "", run: () -> Unit = {}) = Column(Modifier.fillMaxWidth().background(colors.card).padding(top = 8.dp)) {
     val below = largeText && link.isNotEmpty()
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label(title, Modifier.weight(1f).padding(vertical = 10.dp).semantics { heading() }, 18, colors.strong, FontWeight.Bold)
+        Label(title, Modifier.weight(1f).padding(vertical = 10.dp).semantics { heading() }, 18, colors.text, FontWeight.Bold)
         if (link.isNotEmpty() && !below) TextButton(link, size = 14, action = run)
     }
     if (below) TextButton(link, Modifier.padding(start = 4.dp), size = 14, action = run)
