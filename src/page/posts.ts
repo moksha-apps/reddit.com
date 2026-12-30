@@ -264,3 +264,11 @@ export function following(root: ParentNode, marks = 'faceplate-partial[src*="aft
   const all = [...root.querySelectorAll(marks)].filter(node => !node.closest("shreddit-post"));
   return attr(all[all.length - 1], "src");
 }
+
+/** What a row says about the reader. A public answer has nobody to say it of. */
+const PRIVATE = new Set(["vote", "saved", "followed", "replies", "joined", "favorite", "muted", "level", "banned", "moderator", "blocked", "crosspostable", "suggested"]);
+export function general(row: Row): Row {
+  const kept = Object.fromEntries(Object.entries(row).filter(([name]) => !PRIVATE.has(name))) as Row;
+  const poll = row.poll as { options: object[] } | null | undefined;
+  return poll ? { ...kept, poll: { ...poll, options: poll.options.map(one => ({ ...one, chosen: false })) } } : kept;
+}

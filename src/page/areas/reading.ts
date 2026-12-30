@@ -1,8 +1,8 @@
 import type { Area, Effect, Read, Result, Row } from "../area.ts";
 import { attr, has, link, number, pause, time, unwrap, words } from "../dom.ts";
 import { shell } from "../identity.ts";
-import { commentVote, following, leads, place, post, posts, POST_VOTES, route, stray } from "../posts.ts";
-import { rich } from "../rich.ts";
+import { commentVote, following, general, leads, place, post, posts, POST_VOTES, route, stray } from "../posts.ts";
+import { bytes, rich } from "../rich.ts";
 import { html, MORE, publicHtml, wholeHtml } from "../transport.ts";
 
 /** Some communities show a question or a notice where their posts would be. */
@@ -84,6 +84,8 @@ const body = (root: Document): ParentNode => {
 };
 
 const POST = /^t3_[a-z0-9]+$/;
+/** A kept post must fit into one record with room to spare. */
+const KEPT_MAX = 46_000;
 /** The thread in the address of its comments. It stands after the community, whose own name may look like an ID. */
 const THREAD = /^\/svc\/shreddit\/comments\/r\/[^/?]+\/(t3_[a-z0-9]+)(?=[/?]|$)/i;
 
@@ -198,6 +200,18 @@ function pages(page: typeof publicHtml): Record<string, Read> {
       const row = node && post(node, true);
       if (!row && root.querySelector("shreddit-post")) return { rows: [], status: "unavailable" };
       return { rows: row ? [row] : [] };
+    },
+
+    /** One post as somebody without an account sees it, to keep on the phone. Reddit refuses to show a stranger what isn't public. */
+    async kept({ id }, signal): Promise<Result> {
+      if (!POST.test(String(id))) return { rows: [], status: "unavailable" };
+      const root = await publicHtml(`/svc/shreddit/partial-feed-post/${id}?pvc=CommentsPage`, signal);
+      const node = root.querySelector(`shreddit-post[id="${id}"]`);
+      const whole = node && post(node, true), card = node && post(node);
+      if (!whole || !card || whole.promoted) return { rows: [] };
+      const row = general({ ...whole, text: card.text });
+      const kept = { k: "kept", id: String(id), row };
+      return { rows: [bytes(kept) <= KEPT_MAX ? kept : { ...kept, row: { ...row, body: [], cut: true } }] };
     },
 
     async thread({ at }, signal, early): Promise<Result> {

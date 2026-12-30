@@ -4,6 +4,7 @@ import { bytes } from "./rich.ts";
 import { anonymously, MORE, Refused } from "./transport.ts";
 import { publicShell, viewer } from "./identity.ts";
 import { isPopular, popular, POPULAR } from "./popular.ts";
+import { general } from "./posts.ts";
 import { publicPages } from "./areas/reading.ts";
 import { publicSearch } from "./areas/search.ts";
 import { areas } from "./areas/index.ts";
@@ -26,14 +27,6 @@ function fitting(row: Row): Row[] {
   if (bytes(row) <= ROW_MAX) return [row];
   const short = { ...row, body: [], cut: true };
   return bytes(short) <= ROW_MAX ? [short] : [];
-}
-
-/** What a row says about the reader. A public answer has nobody to say it of. */
-const PRIVATE = new Set(["vote", "saved", "followed", "replies", "joined", "favorite", "muted", "level", "banned", "moderator", "blocked", "crosspostable", "suggested"]);
-function general(row: Row): Row {
-  const kept = Object.fromEntries(Object.entries(row).filter(([name]) => !PRIVATE.has(name))) as Row;
-  const poll = row.poll as { options: object[] } | null | undefined;
-  return poll ? { ...kept, poll: { ...poll, options: poll.options.map(one => ({ ...one, chosen: false })) } } : kept;
 }
 
 /** Publishes the status and then the rows, so the applet knows an empty answer from a missing one. */

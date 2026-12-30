@@ -43,6 +43,8 @@ data class Post(
     val suggested: String,
     val text: String, val body: List<Block>?, val cut: Boolean, val media: Media?, val poll: Poll?, val cross: Cross?,
     val story: String, val affiliate: Boolean, val promoted: Boolean,
+    /** When the phone kept this copy, or 0 for one that Reddit just gave. */
+    val kept: Long = 0,
 ) : Row {
     /** The post is on someone's own page and not in a community. */
     val personal get() = subName.startsWith("u/")
@@ -52,6 +54,9 @@ data class Post(
 @Immutable
 data class Said(override val id: String, val path: String, val title: String, val post: String, val sub: String, val icon: String,
                 val author: String, val at: Long, val score: Long, val vote: Int?, val text: String) : Row
+
+/** A post as the page wrote it for keeping on the phone. */
+class Copied(override val id: String, val text: String) : Row
 
 /** A post as search shows it. */
 @Immutable
@@ -159,6 +164,7 @@ fun row(o: JSONObject): Row? {
             o.optJSONObject("poll")?.let { poll -> Poll(poll.optBoolean("open"), poll.optJSONArray("options").each { Option(it.text("id"), it.text("text"), it.optLong("votes"), it.optBoolean("chosen")) }, poll.optLong("total"), poll.optLong("ends")) },
             o.optJSONObject("cross")?.let { Cross(it.text("id"), it.text("path"), it.text("sub"), it.text("title"), it.optJSONObject("media")?.let(::media), it.text("text"), it.maybe("nsfw"), it.maybe("spoiler")) },
             s("story"), b("affiliate"), b("promoted"))
+        "kept" -> o.optJSONObject("row")?.let { Copied(id, it.toString()) }
         "said" -> Said(id, s("path"), s("title"), s("post"), s("sub"), s("icon"), s("author"), n("at"), n("score"), vote(), s("text"))
         "found" -> Found(id, s("path"), s("title"), s("sub"), s("subName"), s("icon"), n("at"), n("score"), maybeCount("comments"), s("image"),
             if (n("w") > 0 && n("h") > 0) n("w").toFloat() / n("h") else 1f, maybe("nsfw"), maybe("spoiler"))
