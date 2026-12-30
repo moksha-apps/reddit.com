@@ -104,9 +104,9 @@ class ExchangeScreen(private val last: Message, private val whom: String) : Scre
             if (phase == "loading") Box(Modifier.padding(24.dp)) { Ring() }
             if (phase == "failed") Banner("The rest of this exchange didn’t load.", glyph = Icons.Warn, action = "Try again") { live.scope.launch { read(live) } }
         }
-        if (whom.isNotEmpty()) Column(Modifier.fillMaxWidth().background(colors.bar)) {
+        if (whom.isNotEmpty()) Column(Modifier.fillMaxWidth().background(colors.page)) {
             Divider()
-            Pill("Reply", Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp), quiet = true, height = 46.dp, wide = true, glyph = Icons.Reply) {
+            Pill("Reply", Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), quiet = true, height = 46.dp, wide = true, glyph = Icons.Reply) {
                 app.open(MessageScreen(whom, if (last.title.startsWith("re:", true)) last.title else "re: ${last.title}"))
             }
         }
