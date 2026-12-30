@@ -202,30 +202,39 @@ class Images(context: Context, private val scope: CoroutineScope) {
             val scale = scale(w, h, width)
             // On its way to an exact size a picture is first up to twice as wide and high. One that is too large for that only takes a whole step down.
             val step = floor(1 / scale)
-            if (w.toFloat() * h / step / step > 2 * PIXELS) decoder.setTargetSampleSize(ceil(1 / scale).toInt())
-            else if (scale < 1f) decoder.setTargetSize((w * scale).roundToInt().coerceAtLeast(1), (h * scale).roundToInt().coerceAtLeast(1))
+            if (w.toDouble() * h / step / step > 2 * PIXELS) decoder.setTargetSampleSize(sample(w, h, ceil(1 / scale).toInt()) { it + 1 })
+            else if (scale < 1) decoder.setTargetSize(side(w, scale), side(h, scale))
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val (w, h) = bounds.outWidth to bounds.outHeight
-        val most = scale(w, h, Int.MAX_VALUE)
+        scale(w, h, width)
         var step = 1
-        while (w / (step * 2) >= width || step * most < 1) step *= 2
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = step })
+        while (w / (step * 2) >= width) step *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample(w, h, step) { it * 2 } })
     }
 
     companion object {
         private const val LIMIT = 20 shl 20
         /** The longest side and the most pixels of a drawn picture, and of the file that it is made from. */
         private const val SIDE = 8_192
-        private const val PIXELS = 8_000_000f
+        private const val PIXELS = 8_000_000L
         private const val FILE_SIDE = 65_535
         private const val FILE_PIXELS = 100_000_000L
 
         /** How much smaller a picture of [w] by [h] is drawn to be at most [width] wide and to stay within the bounds. A small file can hold a huge picture, so this is settled before any of it is unpacked. */
-        internal fun scale(w: Int, h: Int, width: Int): Float {
+        internal fun scale(w: Int, h: Int, width: Int): Double {
             require(w in 1..FILE_SIDE && h in 1..FILE_SIDE && w.toLong() * h <= FILE_PIXELS)
-            return minOf(1f, width.toFloat() / w, minOf(SIDE.toFloat() / h, SIDE.toFloat() / w, sqrt(PIXELS / w / h)))
+            return minOf(1.0, width.toDouble() / w, minOf(SIDE.toDouble() / h, SIDE.toDouble() / w, sqrt(PIXELS.toDouble() / w / h)))
+        }
+
+        /** One side of the smaller picture. It is rounded down, so that both sides together stay within the bounds. */
+        internal fun side(length: Int, scale: Double): Int = floor(length * scale + 1e-6).toInt().coerceAtLeast(1)
+
+        /** The first sample step from [least] on with which a picture stays within the bounds, however the decoder rounds. */
+        internal fun sample(w: Int, h: Int, least: Int, next: (Int) -> Int): Int = generateSequence(least, next).first { step ->
+            val (across, down) = (w + step - 1) / step to (h + step - 1) / step
+            across <= SIDE && down <= SIDE && across.toLong() * down <= PIXELS
         }
 
         private val HOSTS = listOf("redd.it", "redditmedia.com", "redditstatic.com")
