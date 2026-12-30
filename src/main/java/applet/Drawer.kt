@@ -63,9 +63,9 @@ private fun Panel(app: App, live: Live, open: Animatable<Float, *>, there: () ->
         val drag = if (!on) Modifier else Modifier.draggable(rememberDraggableState { by -> scope.launch { if (app.drawer) open.snapTo((open.value + by / width).coerceIn(0f, 1f)) } }, Orientation.Horizontal,
             onDragStopped = { speed -> if (!app.drawer) Unit else if (speed < -900f || speed < 200f && open.value < .6f) app.drawer = false else open.animateTo(1f, Motion.settle(), speed / width) })
         // Both parts have a layer of their own, so a frame of the movement changes two numbers and draws nothing again.
-        if (on) Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = .4f * open.value; compositingStrategy = CompositingStrategy.ModulateAlpha }.background(Color.Black).then(drag).pointerInput(Unit) { detectTapGestures { app.drawer = false } }
+        if (on) Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = .5f * open.value; compositingStrategy = CompositingStrategy.ModulateAlpha }.background(Color.Black).then(drag).pointerInput(Unit) { detectTapGestures { app.drawer = false } }
             .semantics { contentDescription = "Close"; onClick { app.drawer = false; true } })
-        Column(Modifier.width(room).fillMaxHeight().graphicsLayer { translationX = (open.value * (1f - app.lean.value * .15f) - 1f) * size.width }.background(colors.card)
+        Column(Modifier.width(room).fillMaxHeight().graphicsLayer { translationX = (open.value * (1f - app.lean.value * .15f) - 1f) * size.width }.background(colors.page)
             .drawBehind { drawRect(edge, Offset(size.width - 1.dp.toPx(), 0f), size.copy(width = 1.dp.toPx())) }.then(drag).then(if (on) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier).semantics { paneTitle = "Communities" }.statusBarsPadding()) {
             Side(app, live)
         }
@@ -77,7 +77,7 @@ private fun Side(app: App, live: Live) {
     val member = live.account.self != null
     val mine = live.mine
     fun go(run: () -> Unit) { app.drawer = false; run() }
-    Row(Modifier.fillMaxWidth().ruled().height(BarHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(BarHeight).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Label("Communities", Modifier.weight(1f).semantics { heading() }, 20, colors.text, FontWeight.Bold)
         Tap(Icons.Settings, "Settings") { go { app.open(SettingsScreen()) } }
     }
@@ -98,7 +98,9 @@ private fun Side(app: App, live: Live) {
             if (starred.isNotEmpty()) item("head:star") { Eyebrow("Favourites") }
             items(starred.take(some), { "star:${it.id}" }) { Place(app, live, it, glides(Motion.fade())) }
             item("head:custom") { Eyebrow("Custom feeds", link = if (mine.custom.isEmpty()) "New" else "Manage") { go { if (mine.custom.isEmpty()) live.marks.newFeed() else app.open(FeedsScreen()) } } }
-            items(mine.custom.take(some), { "feed:${it.path}" }) { one -> SheetRow(one.name, Icons.Folder) { go { app.open(CustomScreen(one.path, one.name)) } } }
+            items(mine.custom.take(some), { "feed:${it.path}" }) { one ->
+                Nook({ go { app.open(CustomScreen(one.path, one.name)) } }, one.name, { if (one.icon.isEmpty()) Box(Modifier.size(30.dp), Alignment.Center) { Icon(Icons.Folder, colors.quiet, size = 21.dp) } else Avatar(one.icon, 30.dp, name = one.name, square = true) })
+            }
             item("head:joined") { Eyebrow("Joined") }
             items(mine.communities.take(some), { "joined:${it.id}" }) { Place(app, live, it, glides()) }
             if (!mine.loaded) item("wait") {
@@ -108,16 +110,23 @@ private fun Side(app: App, live: Live) {
                 } else Bones(posts = false, count = 2)
             } else if (mine.communities.isEmpty()) item("none") { Label("Communities you join show up here.", Modifier.padding(16.dp), 15, colors.quiet) }
         }
-        item("all") { SheetRow("All communities", Icons.Communities) { go { if (member) app.open(MineScreen()) else app.choose(Tab.DISCOVER) } } }
+        item("all") { SheetRow("All communities", Icons.Lines) { go { if (member) app.open(MineScreen()) else app.choose(Tab.DISCOVER) } } }
     }
 }
 
 @Composable
 private fun Place(app: App, live: Live, one: Community, modifier: Modifier) =
-    Row(modifier.fillMaxWidth().clickable(role = Role.Button) { app.open(CommunityScreen(one.name)) }.ruled().heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Nook({ app.open(CommunityScreen(one.name)) }, "r/${one.name}", { Avatar(one.icon, 30.dp, name = one.name, square = true) }, modifier) {
         val tie = live.marks.community(one.name, one.id)
-        Avatar(one.icon, 28.dp, Modifier.padding(end = 12.dp), one.name, square = true)
-        Label("r/${one.name}", Modifier.weight(1f), 15, weight = FontWeight.Medium, lines = 1)
         Tap(if (tie.favorite == true) Icons.StarFill else Icons.Star, if (tie.favorite == true) "Remove r/${one.name} from favourites on Reddit" else "Add r/${one.name} to favourites on Reddit", Modifier.pops(tie.favorite == true),
-            if (tie.favorite == true) colors.accent else colors.quiet, 21.dp) { live.marks.place(one.name, "choose favorites", "Favorites") }
+            if (tie.favorite == true) colors.accent else colors.quiet, 22.dp) { live.marks.place(one.name, "choose favorites", "Favorites") }
+    }
+
+/** A place under a heading, set in from the rows that stand on their own. */
+@Composable
+private fun Nook(open: () -> Unit, name: String, lead: @Composable () -> Unit, modifier: Modifier = Modifier, trail: @Composable () -> Unit = {}) =
+    Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).ruled().heightIn(min = 48.dp).padding(start = 32.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.padding(end = 12.dp)) { lead() }
+        Label(name, Modifier.weight(1f).padding(vertical = 4.dp), 15, weight = FontWeight.Medium, lines = 2)
+        trail()
     }
