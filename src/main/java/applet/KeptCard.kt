@@ -30,7 +30,7 @@ fun KeptCard(app: App, live: Live, row: KeptPost) {
         Row(edge.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             val side = 30.dp
             val shape = if (post.personal) CircleShape else if (colors.square) RoundedCornerShape(3.dp) else RoundedCornerShape(side * .22f)
-            KeptPicture(live, row, post.icon, 90, Modifier.padding(end = 10.dp).size(side), shape) { Avatar("", side, name = post.subName) }
+            KeptPicture(live, row, post.icon, 90, Modifier.padding(end = 10.dp).size(side), shape) { Box(Modifier.padding(end = 10.dp)) { Avatar("", side, name = post.subName) } }
             Column {
                 Label(post.subName, size = 14, weight = FontWeight.Bold, lines = if (largeText) 3 else 1)
                 Label(listOf(if (post.personal) "" else "u/${post.author}", ago(post.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = if (largeText) 3 else 1)
