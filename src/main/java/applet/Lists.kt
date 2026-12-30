@@ -178,7 +178,6 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                         if (copy != null) {
                             ids.clear()
                             rows.clear()
-                            live.marks.keep(copy.posts)
                             rows += copy.posts.filter { ids.add(it.id) }
                             next = ""
                             came = copy.at
@@ -323,7 +322,7 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
     // Worked out again only when the rows, the hidden words or the filter change, not each time the list is drawn.
     val filtered by remember(listing, words, include) { derivedStateOf {
         if (include == null && words.isEmpty()) listing.rows.toList() else listing.rows.filter { row ->
-            include?.invoke(row) != false && (row !is Post || words.none { row.title.contains(it, true) || row.text.contains(it, true) })
+            include?.invoke(row) != false && (if (row is KeptPost) row.post else row as? Post).let { post -> post == null || words.none { post.title.contains(it, true) || post.text.contains(it, true) } }
         }
     } }
     val shown by remember(listing, words, include, group) { derivedStateOf { group?.invoke(filtered) ?: filtered } }

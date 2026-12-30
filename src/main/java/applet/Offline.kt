@@ -33,7 +33,7 @@ class Offline(private val app: App, private val live: Live) {
     /** How the last one ended. */
     class End(val text: String, val good: Boolean = false)
     /** The posts of one copy and when they were read. */
-    class Read(val at: Long, val posts: List<Post>)
+    class Read(val at: Long, val posts: List<KeptPost>)
 
     var run by mutableStateOf<Run?>(null)
         private set
@@ -97,7 +97,7 @@ class Offline(private val app: App, private val live: Live) {
             if (run?.feed != feed) place.tidy()
             said(place, mine)?.let { said ->
                 val at = said.getLong("at")
-                Read(at, said.getJSONArray("rows").each { (row(it) as? Post)?.takeIf(::plain)?.copy(kept = at) })
+                Read(at, said.getJSONArray("rows").each { (row(it) as? Post)?.takeIf(::plain)?.let { KeptPost(it, at, feed) } })
             }
         } }
         return read?.takeIf { owner == mine && it.posts.isNotEmpty() }
@@ -111,6 +111,14 @@ class Offline(private val app: App, private val live: Live) {
             Feed.entries.firstNotNullOfOrNull { feed ->
                 try { File(Place(home(mine), feed).whole, name).takeIf { it.isFile }?.readBytes() } catch (_: IOException) { null }
             }
+        }.takeIf { owner == mine }
+    }
+
+    /** A picture that was kept with [feed]. */
+    suspend fun picture(feed: Feed, url: String): ByteArray? {
+        val mine = owner ?: return null
+        return withContext(Dispatchers.IO) {
+            try { File(Place(home(mine), feed).whole, ownerKey(url)).takeIf { it.isFile }?.readBytes() } catch (_: IOException) { null }
         }.takeIf { owner == mine }
     }
 
@@ -283,11 +291,12 @@ class Offline(private val app: App, private val live: Live) {
         private fun plain(post: Post) = post.nsfw == false && post.spoiler != null && !post.gone && post.removed.isEmpty() && !post.promoted && post.cross == null && post.type != "crosspost"
 
         /** The pictures that the card of [post] shows. A film keeps only its picture. */
-        private fun pictures(post: Post): List<String> = (listOf(post.icon) + shots(post.media) + shots(post.cross?.media)).filter { it.isNotEmpty() && Images.ours(it) }.distinct()
-        private fun shots(media: Media?) = when (media) {
-            is Stills -> media.items.take(3).map { it.url }
-            is Preview -> media.items.take(1).map { it.url }
-            is Video -> listOf(media.poster)
+        private fun pictures(post: Post): List<String> = (listOf(post.icon) + shots(post.media).map { it.url }).filter { it.isNotEmpty() && Images.ours(it) }.distinct()
+        /** Those of [media] that are kept. */
+        fun shots(media: Media?): List<Still> = when (media) {
+            is Stills -> media.items.take(3)
+            is Preview -> media.items.take(1)
+            is Video -> if (media.poster.isEmpty()) emptyList() else listOf(Still(media.poster, "", "", 0, 0))
             null -> emptyList()
         }
     }

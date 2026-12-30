@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
     when (row) {
         is Post -> PostCard(app, live, row, inside)
+        is KeptPost -> KeptCard(app, live, row)
         is Story -> Column {
             PostCard(app, live, row.discussions.first(), inside)
             Line("More discussions of this story", counted(row.discussions.size.toLong(), "post"), glyph = Icons.Comment) {

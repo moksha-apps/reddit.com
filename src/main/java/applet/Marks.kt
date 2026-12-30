@@ -130,9 +130,6 @@ class Marks(private val app: App, private val live: Live) {
         }
     }
 
-    /** Takes what a copy on this phone says about posts that nothing newer is known of. */
-    fun keep(rows: List<applet.Row>) = take(rows.filter { it.id !in held })
-
     /** Takes the whole list of the reader's communities. Whatever it does not name is not joined, also when it is empty. */
     fun members(all: List<Community>) {
         val names = all.mapTo(HashSet()) { it.name.lowercase() }

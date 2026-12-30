@@ -43,8 +43,6 @@ data class Post(
     val suggested: String,
     val text: String, val body: List<Block>?, val cut: Boolean, val media: Media?, val poll: Poll?, val cross: Cross?,
     val story: String, val affiliate: Boolean, val promoted: Boolean,
-    /** When the phone kept this copy, or 0 for one that Reddit just gave. */
-    val kept: Long = 0,
 ) : Row {
     /** The post is on someone's own page and not in a community. */
     val personal get() = subName.startsWith("u/")
@@ -54,6 +52,10 @@ data class Post(
 @Immutable
 data class Said(override val id: String, val path: String, val title: String, val post: String, val sub: String, val icon: String,
                 val author: String, val at: Long, val score: Long, val vote: Int?, val text: String) : Row
+
+/** A [post] from the copy of [feed] on this phone, which was made [at] that time. It isn't a post of Reddit's lists, so nothing there takes it for one. */
+@Immutable
+class KeptPost(val post: Post, val at: Long, val feed: Feed) : Row { override val id get() = post.id }
 
 /** A post as the page wrote it for keeping on the phone. */
 class Copied(override val id: String, val text: String) : Row

@@ -119,6 +119,11 @@ class Images(context: Context, private val scope: CoroutineScope) {
 
     private suspend fun read(url: String, width: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         val bytes = kept(url) ?: fetching.withPermit { fetch(url) } ?: return@withContext null
+        open(bytes, width)
+    }
+
+    /** A picture from a file of this phone, [width] pixels wide. */
+    suspend fun open(bytes: ByteArray, width: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         decoding.withPermit { runCatching { decode(bytes, width).apply { prepareToDraw() }.asImageBitmap() }.getOrNull() }
     }
 
@@ -227,7 +232,7 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
     }
 }
 
-private fun DrawScope.fill(image: ImageBitmap, alpha: Float, fit: Boolean) {
+internal fun DrawScope.fill(image: ImageBitmap, alpha: Float, fit: Boolean) {
     val (across, down) = size.width / image.width to size.height / image.height
     if (fit) {
         val scale = minOf(across, down)
