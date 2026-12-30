@@ -55,7 +55,9 @@ fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
     if (held.gone) return
     Looks(live, held, !post.bare)
     Box(Modifier.animateContentSize(Motion.grow())) {
-        Swipes(app, live, post.id, { swipe ->
+        // A copy on this phone doesn't know how things stand on Reddit now, so nothing is changed from it.
+        if (post.kept > 0) Card(app, live, post, held, inside)
+        else Swipes(app, live, post.id, { swipe ->
             when (swipe) {
                 Swipe.UPVOTE -> app.vote(live, post.id, 1, post.archived)
                 Swipe.DOWNVOTE -> app.vote(live, post.id, -1, post.archived)
@@ -87,9 +89,9 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
                 Column(Modifier.weight(1f)) {
                     Label((if (inside.isNotEmpty() || post.personal) who(post) else post.subName) + " · " + ago(post.at), size = 13, color = colors.quiet, lines = 1)
                     Label(post.title, Modifier.padding(vertical = 3.dp), 15, ink, FontWeight.Bold, 2, height = 20f)
-                    Label(listOfNotNull(if (post.hidden) null else counted(held.score, "vote"), post.comments?.let { counted(it, "comment") }, if (held.nsfw == true) "18+" else null, if (held.spoiler == true) "Spoiler" else null).joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
+                    Label((if (post.kept > 0) listOf(then(post)) else listOfNotNull(if (post.hidden) null else counted(held.score, "vote"), post.comments?.let { counted(it, "comment") })).plus(listOfNotNull(if (held.nsfw == true) "18+" else null, if (held.spoiler == true) "Spoiler" else null)).joinToString(" · "), size = 13, color = colors.quiet, lines = if (post.kept > 0) 2 else 1)
                 }
-                VoteTap(1, held, post.archived, live.marks.here(post.id)) { app.vote(live, post.id, 1, post.archived, tapped = true) }
+                if (post.kept == 0L) VoteTap(1, held, post.archived, live.marks.here(post.id)) { app.vote(live, post.id, 1, post.archived, tapped = true) }
                 Tap(Icons.Dots, "More options", tint = colors.quiet, size = 20.dp, action = menu)
             }
             return@Column
@@ -126,7 +128,7 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
     val home = inside.isNotEmpty() || post.personal
     val tie = live.marks.community(post.sub, post.subId)
     // The button stays for a moment after joining, so the reader sees that it worked.
-    val asked = remember(post.id) { !home && tie.joined != true && (detail || post.suggested.isNotEmpty()) }
+    val asked = remember(post.id) { !home && post.kept == 0L && tie.joined != true && (detail || post.suggested.isNotEmpty()) }
     val large = largeText
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         val spot = rememberSpot()
@@ -250,10 +252,22 @@ fun CheckVote(live: Live, id: String, modifier: Modifier = Modifier, ink: Color 
     }
 }
 
+/** The numbers of a copy on this phone, with how old they are. */
+private fun then(post: Post) = listOfNotNull(if (post.hidden) null else "${short(post.score)} ${if (post.score == 1L) "vote" else "votes"}", post.comments?.let { counted(it, "comment") }).joinToString(" and ").let { said ->
+    if (said.isEmpty()) "Saved ${lately(post.kept)}" else "$said, ${lately(post.kept)}"
+}
+
 /** What a reader does with a post most: vote, read the comments, save and share. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, reply: (() -> Unit)? = null, here: Boolean = live.marks.here(post.id), vote: (Int) -> Unit = { app.vote(live, post.id, it, post.archived, tapped = true) }) = Column {
+    if (post.kept > 0) {
+        Row(modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(then(post), Modifier.weight(1f), 14, colors.quiet)
+            Tap(Icons.Share, "Share", tint = colors.quiet, size = 22.dp) { app.show { ShareSheet(app, live, post) } }
+        }
+        return@Column
+    }
     val held = live.marks.of(post.id)
     val edge = modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
     val votes: @Composable () -> Unit = { Votes(held, post.hidden, vote, shut = post.archived, here = here) }

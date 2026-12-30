@@ -93,7 +93,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             try {
                 coroutineScope {
                     val whole = async {
-                        if (post?.body != null && !again) return@async true
+                        if (post?.let { it.body != null && it.kept == 0L } == true && !again) return@async true
                         val answer = live.reader.read("post", "id" to id)
                         val found = answer.rows.firstOrNull { it.id == id } as? Post
                         live.rest()
@@ -395,7 +395,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             if (!covered && post.body != null && post.cut) Pill("Read the rest on Reddit", Modifier.padding(horizontal = 16.dp), quiet = true) { app.reveal(post.path, "Reddit") }
             if (!covered) post.poll?.let { PollBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
             if (!covered) post.cross?.let { CrossBox(app, live, post, it, Modifier.padding(horizontal = 16.dp)) }
-            if (post.ratio > 0) Label("${(post.ratio * 100).toInt()}% upvoted", Modifier.padding(start = 16.dp, top = 8.dp), 13, colors.quiet)
+            if (post.ratio > 0 && post.kept == 0L) Label("${(post.ratio * 100).toInt()}% upvoted", Modifier.padding(start = 16.dp, top = 8.dp), 13, colors.quiet)
             PostBar(app, live, post, reply = { if (!closed && !post.locked && !post.archived && post.comments == 0L) answer(app) else app.scope.launch { state.animateScrollToItem(1) } })
         }
     }

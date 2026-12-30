@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.first
 /** One list Reddit gives in parts. It lives in its screen, so it is still there when the reader comes back. [arrange] may add headings to one part, or leave rows out. */
 @Stable
 class Listing(private val live: Live, private val kind: String, private val at: String, private vararg val fields: Pair<String, Any>,
-              val guestPage: GuestPage? = null, private val arrange: (List<applet.Row>) -> List<applet.Row> = { it }) {
+              val guestPage: GuestPage? = null, /** The feed whose copy on this phone stands in when Reddit can't be reached. */ private val feed: Feed? = null, private val arrange: (List<applet.Row>) -> List<applet.Row> = { it }) {
     val rows = mutableStateListOf<applet.Row>()
     val popular get() = kind == "popular"
     /** Its loading shapes look like posts and not like lines. */
@@ -66,9 +66,11 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         private set
     /** The rows are from before a refresh that did not work. */
     val old get() = failed && loaded && lastRequest.isEmpty() && rows.isNotEmpty()
-    val age get() = since(came).replaceFirstChar { it.lowercase() }.replace("just now", "a moment ago")
+    val age get() = lately(came)
     var offline by mutableStateOf(false)
         private set
+    /** The rows are the copy on this phone. */
+    private var copied = false
     private var job: Job? = null
     private var lastRequest by mutableStateOf("")
     private var reconnect = false
@@ -129,6 +131,9 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                     answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields)
                 }
                 if (!guest && answer === Reader.FAILED && live.account.owner == null) { interrupted = sameOwner(); return@launch }
+                // Reddit can't be reached, which is not the same as Reddit refusing. Posts that are already here are newer than any copy.
+                val away = !answer.good && answer.status != "gate" && answer.code !in 400..499
+                val copy = if (feed != null && away && from.isEmpty() && (popular || copied || rows.isEmpty())) live.offline.open(feed) else null
                 if (from.isEmpty()) live.rest()
                 if (!sameOwner()) return@launch
                 Snapshot.withMutableSnapshot {
@@ -170,9 +175,19 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                             answer.code >= 500 -> "Your connection is fine. This is usually short."
                             else -> "Check your connection or try again in a moment."
                         }
+                        if (copy != null) {
+                            ids.clear()
+                            rows.clear()
+                            live.marks.keep(copy.posts)
+                            rows += copy.posts.filter { ids.add(it.id) }
+                            next = ""
+                            came = copy.at
+                            loaded = true
+                            copied = true
+                        }
                         return@withMutableSnapshot
                     }
-                    if (from.isEmpty()) { ids.clear(); rows.clear(); head = answer.head; loaded = true; came = System.currentTimeMillis() }
+                    if (from.isEmpty()) { ids.clear(); rows.clear(); head = answer.head; loaded = true; copied = false; came = System.currentTimeMillis() }
                     live.marks.take(answer.rows)
                     val fresh = arrange(answer.rows).filter { ids.add(it.id) }
                     // A row with clear links takes the place of its unclear copy, on whichever page either one came.

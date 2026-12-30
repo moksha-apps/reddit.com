@@ -63,9 +63,9 @@ class HomeScreen : Screen {
 
     private fun held(live: Live, feed: Feed = this.feed): Pair<Listing, LazyListState> {
         if (feed == Feed.POPULAR && live.account.phase == Phase.GUEST)
-            return lists.getOrPut(Site.POPULAR) { Listing(live, "popular", Site.POPULAR) to LazyListState() }
+            return lists.getOrPut(Site.POPULAR) { Listing(live, "popular", Site.POPULAR, feed = Feed.POPULAR) to LazyListState() }
         val at = if (feed == Feed.POPULAR) feed.at + sort.name + (if (sort == Sort.TOP) "&t=${span.name}" else "") else feed.at
-        return lists.getOrPut(at) { Listing(live, "posts", at) to LazyListState() }
+        return lists.getOrPut(at) { Listing(live, "posts", at, feed = feed.takeIf { it != Feed.POPULAR || sort == Sort.BEST }) to LazyListState() }
     }
 
     @Composable

@@ -304,6 +304,9 @@ fun since(at: Long): String {
     }
 }
 
+/** The same inside a sentence. */
+fun lately(at: Long) = since(at).replaceFirstChar { it.lowercase() }.replace("just now", "a moment ago")
+
 /** When a message came: its age within a day, then the weekday, then the day, and for another year only that year. */
 fun stamp(at: Long): String {
     val now = System.currentTimeMillis()
