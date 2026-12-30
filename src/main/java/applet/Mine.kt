@@ -116,6 +116,7 @@ class Recents(private val live: Live, private val main: Boolean) {
 /** All communities the reader has joined. */
 class MineScreen : Screen {
     override val key = "mine"
+    override val bare = true
     override val address = "/best/communities/1/"
     private var filter by mutableStateOf("")
     private val state = LazyListState()

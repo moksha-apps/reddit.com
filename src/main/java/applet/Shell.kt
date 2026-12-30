@@ -1,5 +1,6 @@
 package applet
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -107,10 +108,14 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                 }
             }
         }
-        val bare = visits.top.bare
+        val low = visits.top.low
+        val sunk = remember { Animatable(if (low) 1f else 0f) }
+        LaunchedEffect(low) { sunk.animateTo(if (low) 1f else 0f, Motion.quick()) }
+        val seen by remember { derivedStateOf { sunk.value < 1f } }
         ToastHost(app)
         // Each of these guards only its own place. A guard on a box that fills the screen would take the touches of the pages below.
-        if (!bare && !wide) BottomBar(app, live, Modifier.align(Alignment.BottomStart).graphicsLayer { translationY = app.bars.level * size.height }.leaves { app.bars.away || app.busy })
+        // It slides out below a page that has none, and comes back the same way. What is leaving takes no press.
+        if ((!low || seen) && !wide) BottomBar(app, live, Modifier.align(Alignment.BottomStart).graphicsLayer { translationY = maxOf(app.bars.level, sunk.value) * size.height }.leaves { app.bars.away || app.busy || visits.top.low })
         val shut = { app.unproven || app.opening }
         DrawerHost(app, live, shut)
         SheetHost(app, shut)

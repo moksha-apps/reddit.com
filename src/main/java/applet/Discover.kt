@@ -110,6 +110,7 @@ fun flaired(name: String) = "flair:\"${name.replace("\"", "")}\""
 class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS, private val flairs: List<String> = emptyList()) : Screen {
     private var inside by mutableStateOf(inside)
     override val key = "search:$inside:$initial:$text"
+    override val low get() = writing
     override val address get() = if (writing || asked.isEmpty()) "/search/" else resultsPath.removePrefix("/svc/shreddit")
     private var text by mutableStateOf(text)
     /** The words the results on screen are for. */

@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 /** The custom feeds of the person who is signed in. */
 class FeedsScreen : Screen {
     override val key = "feeds"
+    override val bare = true
     override val address = "/best/communities/1/"
     private val state = LazyListState()
 
@@ -48,6 +49,7 @@ private fun counted(count: Long, stem: String, one: String, many: String) = "${s
 /** A person's own collection of communities, as one list. */
 class CustomScreen(private val path: String, private val name: String) : Screen {
     override val key = "custom:$path"
+    override val bare = true
     override val address = path
     private var sort by mutableStateOf(Sort.HOT)
     private var span by mutableStateOf(Span.DAY)

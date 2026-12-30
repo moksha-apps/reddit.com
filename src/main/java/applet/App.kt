@@ -25,6 +25,8 @@ interface Screen {
     @Composable fun Draw(app: App, live: Live)
     /** The page fills the screen, without the bottom bar. */
     val bare: Boolean get() = false
+    /** A phone shows no bottom bar here, though a wide screen may keep its rail, as beside a search that is being written. */
+    val low: Boolean get() = bare
     /** The page comes up from the bottom, as the composer does, instead of in from the side. */
     val rises: Boolean get() = false
     /** The page lets the one below show through, as a photo does while it is dragged away. It fades in and out. */

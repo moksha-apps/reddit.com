@@ -96,7 +96,7 @@ fun Veil(app: App, wide: Boolean) = Box(Modifier.fillMaxSize().background(colors
             }
         }
     }
-    if (!wide && !page.bare) BottomBar(app, null, Modifier.align(Alignment.BottomStart).graphicsLayer { translationY = app.bars.level * size.height }.leaves { true })
+    if (!wide && !page.low) BottomBar(app, null, Modifier.align(Alignment.BottomStart).graphicsLayer { translationY = app.bars.level * size.height }.leaves { true })
     Box(Modifier.align(Alignment.Center)) { Ring() }
 }
 
