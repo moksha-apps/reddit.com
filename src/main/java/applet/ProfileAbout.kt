@@ -7,7 +7,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -72,15 +74,14 @@ class AchievementsScreen(private val name: String, won: List<Trophy>?, private v
         }
         if (won.isEmpty()) Blank("Nothing unlocked yet", "Reddit gives these out as you post, comment and visit.", art = Art.ORBIT)
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
-            for (pair in won.chunked(2)) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(12.dp)) {
-                for (one in pair) Column(Modifier.weight(1f).fillMaxHeight().clip(colors.box).background(colors.page).border(1.dp, colors.edge, colors.box).semantics(true) { }) {
-                    Box(Modifier.fillMaxWidth().height(92.dp).background(colors.well), Alignment.Center) {
-                        if (one.icon.isNotEmpty()) Picture(one.icon, 210, Modifier.size(64.dp)) else Icon(Icons.Crown, colors.accent, size = 36.dp)
+            for ((row, pair) in won.chunked(2).withIndex()) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(12.dp)) {
+                for ((side, one) in pair.withIndex()) Column(Modifier.weight(1f).fillMaxHeight().clip(colors.box).background(colors.page).border(1.dp, colors.edge, colors.box).semantics(true) { if (one.text.isNotEmpty()) stateDescription = one.text }) {
+                    // Reddit gives a badge of 70 pixels, too small to fill the card, so it lies on a drawing.
+                    Box(Modifier.fillMaxWidth().height(90.dp), Alignment.Center) {
+                        Artwork(BEHIND[(row * 2 + side) % BEHIND.size], Modifier.fillMaxSize(), wide = true)
+                        if (one.icon.isNotEmpty()) Picture(one.icon, 210, Modifier.size(56.dp), back = Color.Transparent)
                     }
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                        Label(one.name, size = 14, weight = FontWeight.Bold, lines = 3)
-                        if (one.text.isNotEmpty()) Label(one.text, Modifier.padding(top = 2.dp), 12, colors.quiet, lines = 2)
-                    }
+                    Label(one.name, Modifier.padding(horizontal = 12.dp, vertical = 11.dp), 14, weight = FontWeight.Bold, lines = 3)
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -90,3 +91,5 @@ class AchievementsScreen(private val name: String, won: List<Trophy>?, private v
 
     override suspend fun top(app: App) = scroll.animateScrollTo(0, Motion.page())
 }
+
+private val BEHIND = listOf(Art.BLOOM, Art.WEAVE, Art.DUNES, Art.PEAK, Art.STILL, Art.ORBIT)
