@@ -50,7 +50,12 @@ async function request(address: string, signal: AbortSignal, accept: string, for
     init.body = new URLSearchParams(anonymous ? form : { ...form, csrf_token: token() }).toString();
   }
   const response = await fetch(readable(address), init);
-  if (!response.ok) throw new Refused(response.status, /"reason": *"([a-z_]+)"/.exec((await response.text()).slice(0, 500))?.[1], response.status === 429 ? pause(response.headers.get("retry-after")) : 0);
+  // Being asked to slow down is known from the headers. Its text could still get lost on the way and must not hide that.
+  if (response.status === 429) {
+    void response.body?.cancel().catch(() => {});
+    throw new Refused(429, "", pause(response.headers.get("retry-after")));
+  }
+  if (!response.ok) throw new Refused(response.status, /"reason": *"([a-z_]+)"/.exec((await response.text()).slice(0, 500))?.[1]);
   // Reddit sends a visitor it does not trust to another page with status 200.
   if (new URL(response.url).pathname.startsWith("/login")) throw new Refused(401);
   return response.text();
