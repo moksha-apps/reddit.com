@@ -1,7 +1,9 @@
 package applet
 
+import android.content.Intent
 import android.net.Uri
 import computer.nirvana.moksha.client.ClientFailure
+import computer.nirvana.moksha.runtime.MokshaSettings
 import computer.nirvana.moksha.runtime.WebsiteSheet
 import kotlinx.coroutines.launch
 
@@ -34,30 +36,65 @@ fun screenAt(path: String, query: (String) -> String? = { null }): Screen? {
 // The slug of a title comes before the comment. New links say "comment" in its place.
 private fun thread(sub: String, id: String, slug: String, comment: String) = ThreadScreen("t3_$id", sub, comment.takeIf { slug.isNotEmpty() && Regex("[a-z0-9]+").matches(it) }.orEmpty())
 
-/** Opens any link: here when the applet draws it, on Reddit when only Reddit does, and in a browser otherwise. */
-fun App.follow(link: String) {
+/** Where a link really leads. Reddit shows its own pictures on a page whose address holds theirs, and that could be any other. */
+fun destination(link: String): Uri {
     val uri = Uri.parse(if (link.startsWith("/")) Site.ORIGIN + link else link)
+    val inner = if (uri.host?.lowercase() in HOSTS && uri.path == "/media") uri.getQueryParameter("url") else null
+    return inner?.let(Uri::parse)?.takeIf { it.isHierarchical && it.path != "/media" } ?: uri
+}
+
+/** Opens the one place an unclear row leads to. It was not what the row says it is, so anything outside Reddit is named and asked about first. */
+fun App.wander(row: Stray) = route(row.path, null, unsure = true)
+
+/** Opens any link: here when the applet draws it, on Reddit when only Reddit does, and in a browser otherwise. */
+fun App.follow(link: String) = route(link, null)
+
+fun App.article(post: Post) = route(post.url, post)
+
+private fun App.route(link: String, post: Post?, unsure: Boolean = false) {
+    val uri = destination(link)
     val host = uri.host?.lowercase().orEmpty()
     val path = uri.path.orEmpty()
     when {
         uri.scheme != "https" && uri.scheme != "http" -> tell("This link can’t be opened here")
         host in HOSTS -> {
-            if (path == "/media") uri.getQueryParameter("url")?.let { follow(it); return }
             val screen = screenAt(path, uri::getQueryParameter)
             if (screen != null) open(screen) else reveal(path + (uri.encodedQuery?.let { "?$it" } ?: ""), "Reddit")
         }
         host == "redd.it" && path.length > 1 -> open(ThreadScreen("t3_${path.trim('/')}"))
         (host == "i.redd.it" || host == "preview.redd.it") -> open(ViewerScreen(listOf(Still(uri.toString(), "", uri.toString(), 0, 0))))
-        else -> away(uri.toString())
+        host.isEmpty() || uri.userInfo != null -> tell("This web address is invalid")
+        unsure || live?.data?.read("askLinks") == "true" -> ask("Open an outside link?", "Continue to $host", "Open") { away(uri.toString(), post) }
+        else -> away(uri.toString(), post)
     }
 }
 
-/** Opens a page that is not Reddit's, over the applet. */
-fun App.away(address: String) {
-    val session = live?.session ?: return
+/** Outside pages use the runtime's isolated browser. Leave the source intact on refusal or cancellation. */
+fun App.away(address: String, post: Post? = null) {
+    val active = live ?: return
+    if (active.data.read("browserLinks") == "true") { browse(address); return }
+    val source = visits.top
+    val owner = active.account.ownerScope
+    val discussion = post != null && active.data.read("articleThread") == "true"
+    val title = if (discussion || source is ThreadScreen) "Discussion" else visits.tab.label
     playback.stop()
     scope.launch {
-        val shown = try { session.openLink(MAIN, address, WebsiteSheet("", color = palette.page.argb(), accent = palette.accent.argb())) } catch (_: ClientFailure) { false }
-        if (!shown) tell("Couldn’t open the link")
+        val sheet = WebsiteSheet(title, color = palette.page.argb(), accent = palette.accent.argb())
+        val shown = try { active.session.openLink(MAIN, address, sheet) } catch (_: ClientFailure) { false }
+        if (live !== active || visits.top !== source || owner != active.account.ownerScope || active.account.covered) return@launch
+        if (!shown) {
+            if (!MokshaSettings.engine(context).supportsOutsideLinks)
+                tell("Outside links need Android System WebView.", "Moksha Settings") { MokshaSettings.show(context) }
+            else tell("This page didn’t load. The site may be down for a moment.", "Open in your browser") { browse(address) }
+        } else if (post != null && discussion && (source as? ThreadScreen)?.id != post.id) {
+            open(ThreadScreen(post.id, post.sub, start = post))
+        }
     }
+}
+
+/** Hands an outside page to the reader's own browser. */
+private fun App.browse(address: String) {
+    playback.stop()
+    val open = Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)
+    if (runCatching { context.startActivity(open) }.isFailure) tell("No browser could open this link")
 }

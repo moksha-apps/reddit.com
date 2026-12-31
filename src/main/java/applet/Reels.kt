@@ -1,7 +1,9 @@
 package applet
 
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
@@ -16,12 +18,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 val LocalReels = staticCompositionLocalOf<Reels?> { null }
-/** The page is the one on top, so its videos may play. */
-val LocalFront = staticCompositionLocalOf { true }
+/** The page is the one on top, so its videos may play. It comes as a state, so only what reads it is drawn again when that changes, not every row. */
+val LocalFront = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(true) }
+/** This part can be seen, also while a finger still moves it into place. Out of sight nothing turns, fades or loads a picture. */
+val LocalSeen = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(true) }
+
+/** Rows glide to a new place and fade when they go, and [enter] when they come. Out of sight they are just where they belong. */
+@Composable
+fun LazyItemScope.glides(enter: FiniteAnimationSpec<Float>? = null) =
+    if (LocalSeen.current.value) Modifier.animateItem(enter, Motion.grow(), Motion.fade()) else Modifier
 
 /** Which video of a list is in view. One plays at a time: the one that shows most, once the list has rested on it. */
 class Reels {
     private val boxes = HashMap<String, LayoutCoordinates>()
+    /** The videos of the whole list, in order. */
+    var films: () -> List<Post> = { emptyList() }
     private var count by mutableIntStateOf(0)
 
     fun place(id: String, at: LayoutCoordinates) { if (boxes.put(id, at) == null) count++ }
@@ -31,15 +42,16 @@ class Reels {
 
     @Composable
     fun Watch(app: App, state: LazyListState) {
-        val front = LocalFront.current
-        LaunchedEffect(front, state, app.appearance.autoplay) {
-            if (!front || !app.appearance.autoplay) return@LaunchedEffect
-            snapshotFlow { listOf(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, count, app.playback.held, app.away || !app.front, app.sheet != null) }.collectLatest {
+        val front = LocalFront.current.value
+        LaunchedEffect(front, state, app.appearance.plays) {
+            if (!front || !app.appearance.plays) return@LaunchedEffect
+            snapshotFlow { listOf(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, count, app.playback.held, app.visits.moving, app.away || !app.front, app.sheet != null) }.collectLatest {
                 val playback = app.playback
-                if (playback.held || app.away || !app.front) return@collectLatest
+                if (playback.held || app.visits.moving || app.away || !app.front) return@collectLatest
                 if (playback.current in boxes && share(playback.current) < .4f) playback.stop()
                 delay(250)
-                if (app.sheet != null) return@collectLatest
+                // Things may have changed while this waited.
+                if (app.sheet != null || playback.held || app.visits.moving || app.away || !app.front || !app.appearance.plays || app.live?.account?.covered != false) return@collectLatest
                 val best = boxes.keys.maxByOrNull(::share) ?: return@collectLatest
                 if (share(best) >= .65f && best != playback.current && share(playback.current) < .65f) playback.want(best)
             }
@@ -61,6 +73,3 @@ fun PlayMark(modifier: Modifier = Modifier) =
 
 fun clock(seconds: Int): String = if (seconds >= 3600) String.format(java.util.Locale.US, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     else String.format(java.util.Locale.US, "%d:%02d", seconds / 60, seconds % 60)
-
-/** The file that plays: the largest one the phone's screen can use, or the stream when there is no file. */
-val Video.file: String get() = (cuts.filter { minOf(it.width, it.height) <= 720 }.maxByOrNull { it.width.toLong() * it.height } ?: cuts.minByOrNull { it.width })?.url ?: source

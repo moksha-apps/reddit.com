@@ -15,7 +15,7 @@ export function note({ target, submissionId, attemptId }: Named, accepted: boole
   if (entries.size > ENTRIES_MAX) entries.delete(entries.keys().next().value!);
 }
 
-export const settled = (submissionId: string) => [...entries.values()].some(entry => entry.submissionId === submissionId);
+const settled = (submissionId: string) => [...entries.values()].some(entry => entry.submissionId === submissionId);
 
 /** The host's own look at a write: where things stood before, and then this press's own answer. */
 export function writeEvidence(_: Document, args: unknown) {

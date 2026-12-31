@@ -12,8 +12,8 @@ const READABLE = [
 ];
 
 export class Refused extends Error {
-  /** `reason` is the word Reddit gives for closing a community, such as "private" or "banned". */
-  constructor(readonly status: number, readonly reason = "") { super(`Reddit answered ${status}`); }
+  /** `reason` is the word Reddit gives for closing a community, such as "private" or "banned". `wait` is how many seconds it asks to wait, or 0. */
+  constructor(readonly status: number, readonly reason = "", readonly wait = 0) { super(`Reddit answered ${status}`); }
 }
 
 export function readable(address: string): string {
@@ -23,14 +23,38 @@ export function readable(address: string): string {
   return path;
 }
 
-async function request(address: string, signal: AbortSignal, accept: string, form?: Record<string, string>): Promise<string> {
+/** The only address a read may post to: the replies behind a "more" row, which the page asks for with a cursor. */
+export const MORE = /^\/svc\/shreddit\/more-comments\/(?:r\/)?[a-z0-9_-]+\/(t3_[a-z0-9]+)\/?(?:\?|$)/i;
+
+/** The asks of somebody without an account. Whoever may have signed in meanwhile, their session is not sent along. */
+const strangers = new WeakSet<AbortSignal>();
+export const anonymously = (signal: AbortSignal) => { strangers.add(signal); };
+
+const DAY = 86_400;
+/** The seconds in a `Retry-After` header. A date there, or anything else that is no plain number, names no time. */
+const pause = (header: string | null) => header && /^\d{1,5}$/.test(header) && Number(header) <= DAY ? Number(header) : 0;
+
+async function request(address: string, signal: AbortSignal, accept: string, form?: Record<string, string>, fresh = false): Promise<string> {
+  const anonymous = strangers.has(signal);
   const init: RequestInit = { signal, headers: { Accept: accept } };
+  if (anonymous) {
+    init.credentials = "omit";
+    init.redirect = "error";
+    init.cache = "no-store";
+  }
+  if (fresh) init.cache = "no-store";
   if (form) {
+    if (!MORE.test(readable(address)) || Object.keys(form).join() !== "cursor") throw new Error("Not a form this applet sends");
     init.method = "POST";
     init.headers = { Accept: accept, "Content-Type": "application/x-www-form-urlencoded" };
-    init.body = new URLSearchParams({ ...form, csrf_token: token() }).toString();
+    init.body = new URLSearchParams(anonymous ? form : { ...form, csrf_token: token() }).toString();
   }
   const response = await fetch(readable(address), init);
+  // Being asked to slow down is known from the headers. Its text could still get lost on the way and must not hide that.
+  if (response.status === 429) {
+    void response.body?.cancel().catch(() => {});
+    throw new Refused(429, "", pause(response.headers.get("retry-after")));
+  }
   if (!response.ok) throw new Refused(response.status, /"reason": *"([a-z_]+)"/.exec((await response.text()).slice(0, 500))?.[1]);
   // Reddit sends a visitor it does not trust to another page with status 200.
   if (new URL(response.url).pathname.startsWith("/login")) throw new Refused(401);
@@ -38,24 +62,40 @@ async function request(address: string, signal: AbortSignal, accept: string, for
 }
 
 /** One answer asked for before anybody needed it. It is used once, and only while it is new. */
-let ready: { path: string; at: number; text: Promise<string | null> } | null = null;
+let ready: { current: () => boolean; path: string; at: number; text: Promise<string | null> } | null = null;
 const READY_MS = 60_000;
 
 /** Asks for a page now, so that the first read of it does not have to wait for everything that comes before. */
-export function ahead(address: string) {
+export function ahead(address: string, current: () => boolean) {
   const text = request(address, AbortSignal.timeout(20_000), PARTIAL).catch(() => null);
-  ready = { path: readable(address), at: Date.now(), text };
+  ready = { current, path: readable(address), at: Date.now(), text };
 }
 
 async function early(address: string): Promise<string | null> {
   const found = ready;
   if (found?.path !== readable(address)) return null;
   ready = null;
-  return Date.now() - found.at < READY_MS ? found.text : null;
+  if (!found.current() || Date.now() - found.at >= READY_MS) return null;
+  const text = await found.text;
+  return found.current() ? text : null;
 }
 
 export const html = async (address: string, signal: AbortSignal, form?: Record<string, string>): Promise<Document> =>
-  new DOMParser().parseFromString((form ? null : await early(address)) ?? await request(address, signal, PARTIAL, form), "text/html");
+  new DOMParser().parseFromString((form || strangers.has(signal) ? null : await early(address)) ?? await request(address, signal, PARTIAL, form), "text/html");
+
+/** A whole page as Reddit gives it to the person who is signed in right now. No earlier copy of it is ever used. */
+export const wholeHtml = async (address: string, signal: AbortSignal): Promise<Document> =>
+  new DOMParser().parseFromString(await request(address, signal, "text/html", undefined, true), "text/html");
+
+/** No session, prefetch, form or redirect while a public page lacks an account marker. */
+export async function publicHtml(address: string, signal: AbortSignal): Promise<Document> {
+  const path = readable(address);
+  if (!/^\/svc\/shreddit\/(?:feeds\/news-feed|(?:r\/[a-z0-9_]+\/)?search\/|community-more-posts\/[a-z]+\/?|partial-feed-post\/t3_[a-z0-9]+|comments\/r\/[a-z0-9_-]+\/t3_[a-z0-9]+(?:\/t1_[a-z0-9]+)?)(?:\?|$)/i.test(path))
+    throw new Error("Expected a public feed or discussion");
+  anonymously(signal);
+  const body = await request(path, signal, PARTIAL);
+  return new DOMParser().parseFromString(body, "text/html");
+}
 
 export const json = async (address: string, signal: AbortSignal): Promise<any> =>
   JSON.parse(await request(address, signal, "application/json"));

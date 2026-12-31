@@ -11,7 +11,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.json.JSONObject
 
-/** The page everything is read from. It stays at Reddit's front, so its proof of the account lasts. */
+/** The reading page stays at home for private reads. Guests can open the public Popular page here. */
 const val MAIN = "main"
 /** The page for what needs a real address: a new post, a comment, and Reddit itself when it is shown. */
 const val ACTION = "action"
@@ -21,6 +21,8 @@ fun encoded(text: String): String = URLEncoder.encode(text, "UTF-8")
 /** The addresses Reddit's own pages use for their lists. */
 object Site {
     const val ORIGIN = "https://www.reddit.com"
+    const val CREATE_COMMUNITY = "/subreddits/create"
+    const val POPULAR = "/r/popular/"
     fun community(name: String, sort: String, time: String) = "/svc/shreddit/community-more-posts/$sort/?name=${encoded(name)}" + if (time.isEmpty()) "" else "&t=$time"
     /** [path] is `/user/<who>/m/<feed>`. */
     fun custom(path: String, sort: String, time: String) = path.trim('/').split('/').let { "/svc/shreddit/feeds/custom-feed?curator=${encoded(it[1])}&feedName=${encoded(it[3])}&sort=$sort" } + if (time.isEmpty()) "" else "&t=$time"
@@ -43,23 +45,47 @@ class Answer(val status: String, val head: JSONObject, val rows: List<Row>, val 
 class Reader(private val session: Session, private val account: Account) {
     private val count = AtomicLong(System.nanoTime())
 
-    suspend fun read(kind: String, vararg fields: Pair<String, Any>, early: ((Answer) -> Unit)? = null): Answer {
+    /** Asks Reddit for one thing. Nothing more is asked, and no answer counts, once it is not [wanted] any more. */
+    suspend fun read(kind: String, vararg fields: Pair<String, Any>, wanted: () -> Boolean = { true }, early: ((Answer) -> Unit)? = null): Answer {
         val ask = JSONObject().put("kind", kind)
         for ((name, value) in fields) ask.put(name, value)
         val guest = account.phase == Phase.GUEST
+        if (kind == "popular") {
+            if (!guest) return UNAVAILABLE
+            account.openPopular()
+        }
+        return if (guest) withTimeoutOrNull(8_000) {
+            if (account.connection.first { it != ReaderState.WAITING } == ReaderState.CONNECTED &&
+                account.guestReadable && (kind != "popular" || account.onPopular))
+                collect(ask, true, wanted, early) else UNAVAILABLE
+        } ?: UNAVAILABLE else collect(ask, false, wanted, early)
+    }
+
+    private suspend fun collect(ask: JSONObject, guest: Boolean, wanted: () -> Boolean, early: ((Answer) -> Unit)?): Answer {
         val person = account.self?.id
+        val generation = account.guestGeneration
+        fun active() = wanted() && if (guest) account.guestReadable && generation == account.guestGeneration
+            else account.phase == Phase.READY && account.self?.id == person && !account.covered
         var first: Answer? = null
         val rows = ArrayList<Row>()
         var failures = 0
         while (failures < 3) {
             if (!guest && withTimeoutOrNull(20_000) { account.proof.first { it > 0 } } == null) return FAILED
-            val answer = once(if (guest) "guest" else "list", ask.put("nonce", count.incrementAndGet()).toString(), if (first == null) early else null)
-            if (!guest && account.self?.id != person) return FAILED
-            if (answer == null) { failures++; delay(150); continue }
+            if (!active()) return FAILED
+            val preview = early?.takeIf { first == null }?.let { emit -> { part: Answer -> if (active()) emit(part) } }
+            val answer = once(if (guest) "guest" else "list", ask.put("nonce", count.incrementAndGet()).toString(), preview)
+            if (!active()) return FAILED
+            if (answer == null) {
+                if (guest) return UNAVAILABLE
+                failures++
+                delay(150)
+                continue
+            }
             val start = first ?: answer.also { first = it }
             // What did not fit one answer waits on the page.
-            if (answer.good) rows += answer.rows else if (first === answer) return answer
-            if (!answer.good || !answer.next.startsWith("rest:")) return Answer(start.status, start.head, rows, if (answer.good) answer.next else "")
+            if (!answer.good) return answer
+            rows += answer.rows
+            if (!answer.next.startsWith("rest:")) return Answer(start.status, start.head, rows, answer.next)
             ask.put("at", answer.next)
         }
         return FAILED
@@ -72,14 +98,15 @@ class Reader(private val session: Session, private val account: Account) {
             withTimeoutOrNull(35_000) {
                 session.observeObjects(query, Bounds(0, 256)).use { watch ->
                     var told = false
-                    watch.states.map { state ->
+                    watch.states.combine(account.connection) { state, connection ->
+                        if (feed == "guest" && connection != ReaderState.CONNECTED) return@combine Read(UNAVAILABLE, true)
                         when (state) {
                             is FeedState.Rows -> state.items.firstOrNull()?.takeIf { state.items.size.toLong() >= state.total.toLong() }?.let { top ->
                                 val head = top.value
                                 val done = head.optBoolean("done")
                                 // A long answer comes in pieces, and only the last one is marked complete.
-                                if (done && !state.complete) return@map null
-                                if (!done && (early == null || told)) return@map null
+                                if (done && !state.complete) return@combine null
+                                if (!done && (early == null || told)) return@combine null
                                 Read(Answer(head.optString("status"), head, state.items.drop(1).mapNotNull { row(it.value) }, head.optString("next")), done)
                             }
                             is FeedState.Failed, FeedState.Closed -> Read(null, true)
@@ -93,5 +120,8 @@ class Reader(private val session: Session, private val account: Account) {
 
     private class Read(val answer: Answer?, val done: Boolean)
 
-    companion object { val FAILED = Answer("error", JSONObject(), emptyList(), "") }
+    companion object {
+        val FAILED = Answer("error", JSONObject(), emptyList(), "")
+        val UNAVAILABLE = Answer("unavailable", JSONObject(), emptyList(), "")
+    }
 }

@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "test": "node --experimental-transform-types --test test/*.test.mjs",
     "start": "npm run build && adb install -r build/outputs/apk/standalone/developer/applet-standalone-developer.apk && adb shell am start -n app.moksha.a90ce957778d13b453b74.dev/applet.MainActivity",
     "build": "node \"${MOKSHA_HOME:?set it to a Moksha checkout}/cli/moksha/bin/moksha.mjs\" applet build . --runtime embedded",
     "build:lite": "node \"${MOKSHA_HOME:?set it to a Moksha checkout}/cli/moksha/bin/moksha.mjs\" applet build . --runtime shared",

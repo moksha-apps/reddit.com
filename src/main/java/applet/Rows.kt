@@ -2,14 +2,13 @@ package applet
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** How each kind of row looks in a list. */
@@ -17,129 +16,143 @@ import androidx.compose.ui.unit.dp
 fun RowView(app: App, live: Live, row: applet.Row, inside: String = "") {
     when (row) {
         is Post -> PostCard(app, live, row, inside)
+        is KeptPost -> KeptCard(app, live, row)
+        is Story -> Column {
+            PostCard(app, live, row.discussions.first(), inside)
+            Line("More discussions of this story", counted(row.discussions.size.toLong(), "post"), glyph = Icons.Comment) {
+                app.show {
+                    SheetTitle("Discussions")
+                    for (post in row.discussions) {
+                        Line(post.subName, live.marks.of(post.id).named(post.title), glyph = Icons.Comment) {
+                            app.open(ThreadScreen(post.id, post.sub, start = post))
+                        }
+                    }
+                }
+            }
+        }
         is Said -> SaidCard(app, live, row)
-        is Found -> FoundCard(app, row)
+        is Found -> FoundCard(app, live, row)
         is Community -> CommunityRow(app, live, row)
         is Person -> PersonRow(app, row)
+        is Tiles -> TileRow(app, live, row, 150.dp)
         is Custom -> Line(row.name, "Custom feed", row.icon, Icons.Folder) { app.open(CustomScreen(row.path, row.name)) }
         is Topic -> Line(row.name, "", "", Icons.Tag) { app.open(TopicScreen(row.path, row.name)) }
-        is Heading -> Head(row.title)
-        is Notice -> NoticeRow(app, row)
-        is Message -> MessageRow(app, row)
-        is Body -> Box(Modifier.fillMaxWidth().background(colors.card).padding(16.dp)) { Prose(row.body, open = app::follow, show = { app.show(it) }) }
-        is Rule -> RuleRow(app, row)
+        is Heading -> Eyebrow(row.title, Modifier.background(colors.card))
+        is Notice -> NoticeRow(app, live, row)
+        is Message -> MessageRow(app, live, row)
+        is Body -> Box(Modifier.fillMaxWidth().background(colors.card).padding(16.dp)) { Prose(row.body, open = app::follow, show = app.lifting()) }
+        is Stray -> Line(row.title, row.detail, glyph = Icons.Link, open = if (row.host.isEmpty()) null else ({ app.wander(row) }))
         is Trophy -> Line(row.name, row.text, row.icon, Icons.Star, null)
         else -> Unit
     }
 }
 
+/** The frame of every row in a list: something in front, words, and something behind, over a thin line. */
 @Composable
-fun Head(text: String) = Label(text, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp).semantics { heading() }, 17, colors.strong, FontWeight.Bold)
+fun ListRow(open: (() -> Unit)?, modifier: Modifier = Modifier, label: String? = null, lead: (@Composable () -> Unit)? = null, trail: (@Composable () -> Unit)? = null, words: @Composable ColumnScope.() -> Unit) =
+    Row(modifier.fillMaxWidth().background(LocalGround.current ?: colors.card).ruled().then(if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = open)).heightIn(min = 56.dp)
+        .padding(start = 16.dp, end = if (trail == null) 16.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        lead?.let { Box(Modifier.padding(end = 12.dp)) { it() } }
+        Column(Modifier.weight(1f).padding(vertical = 11.dp), content = words)
+        trail?.let { Box(Modifier.padding(start = 8.dp)) { it() } }
+    }
 
 /** A plain line with a picture or a drawing in front. */
 @Composable
-fun Line(title: String, detail: String = "", icon: String = "", glyph: Glyph? = null, open: (() -> Unit)?) =
-    Row(Modifier.fillMaxWidth().background(colors.card).then(if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClick = open)).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon.isNotEmpty()) Avatar(icon, 32.dp, Modifier.padding(end = 12.dp)) else glyph?.let { Box(Modifier.padding(end = 12.dp).size(32.dp), Alignment.Center) { Icon(it, colors.quiet) } }
-        Column(Modifier.weight(1f)) {
-            Label(title, size = 16, weight = FontWeight.Medium)
-            if (detail.isNotEmpty()) Label(detail, size = 13, color = colors.quiet, lines = 3)
-        }
-        if (open != null) Icon(Icons.Right, colors.quiet, size = 18.dp)
-    }
+fun Line(title: String, detail: String = "", icon: String = "", glyph: Glyph? = null, open: (() -> Unit)?) = ListRow(open, lead = when {
+    icon.isNotEmpty() -> ({ Avatar(icon, 32.dp) })
+    glyph != null -> ({ Icon(glyph, colors.quiet, size = 21.dp) })
+    else -> null
+}, trail = if (open == null) null else ({ Icon(Icons.Right, colors.quiet, Modifier.padding(end = 8.dp), 17.dp) })) {
+    Label(title, size = 15, weight = FontWeight.Medium)
+    if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = 3)
+}
 
+/** A comment on its own: where it was said, what it says, and how it was received. */
 @Composable
 fun SaidCard(app: App, live: Live, row: Said) {
     val held = live.marks.of(row.id)
     if (held.gone) return
-    Column(Modifier.padding(bottom = 1.dp).fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.follow(row.path) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+    val place = row.sub.let { if (it.isEmpty() || it.startsWith("r/") || it.startsWith("u/")) it else "r/$it" }
+    Column(Modifier.fillMaxWidth().background(colors.card).ruled().clickable(role = Role.Button, onClickLabel = "Open comment") { app.follow(row.path) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(row.icon, 20.dp, Modifier.padding(end = 6.dp), row.sub)
-            Label(listOf(row.sub.let { if (it.isEmpty() || it.startsWith("r/") || it.startsWith("u/")) it else "r/$it" }, ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
+            Icon(Icons.Comment, colors.quiet, Modifier.padding(end = 7.dp), 15.dp)
+            Label(listOf(place, row.title).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f), 13, colors.quiet, lines = if (largeText) 3 else 1)
         }
-        Label(row.title, Modifier.padding(top = 6.dp), 15, colors.quiet, FontWeight.Medium, 2)
-        Row(Modifier.padding(top = 8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Label(row.author, size = 13, weight = FontWeight.SemiBold)
-                Label(held.edited ?: row.text, Modifier.padding(top = 2.dp), 15, lines = 6, height = 22f)
-                Label(counted(held.score, "point"), Modifier.padding(top = 6.dp), 13, colors.quiet)
+        Label(row.text, Modifier.padding(vertical = 4.dp), 15, lines = 3, height = 23f)
+        Label(listOf(counted(held.score, "vote"), ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = if (largeText) 3 else 1)
+    }
+}
+
+/** What search tells of a post, as a post. Its writer, its whole text and its video are only known once it is open. */
+private val Found.post get() = Post(id, "", title, path, "", "", "", true, sub, subName, "", icon, score, false, comments, 0, 0f, at, "", "", nsfw, spoiler, false, false, false, "",
+    0, false, false, false, false, "", "", null, true, null, null, null, "", false, false)
+
+@Composable
+fun FoundCard(app: App, live: Live, row: Found) {
+    val post = remember(row) { row.post }
+    val held = live.marks.of(row.id)
+    if (held.gone) return
+    val opened = live.data.wasOpened(row.id)
+    val open = { app.open(ThreadScreen(row.id, row.sub)) }
+    Column(Modifier.fillMaxWidth().background(colors.card).ruled().semantics { if (opened) stateDescription = "Opened before" }.clickable(role = Role.Button, onClickLabel = "Open post", onClick = open)) {
+        PostHead(app, live, post, "", { app.show { PostSheet(app, live, post) } })
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Label(row.title, Modifier.weight(1f), 16, if (opened) colors.quiet else colors.text, FontWeight.Bold, 3, height = 21f)
+            if (row.image.isNotEmpty()) Shot(app, live, row, held, Modifier.padding(start = 12.dp).size(84.dp, 64.dp).clip(Corner))
+        }
+        Flags(post, held, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+        // A search row says too little about the post to vote from it.
+        PostBar(app, live, post, reply = open, here = false) { live.marks.item(row.id, "vote", "Vote on Reddit") }
+    }
+}
+
+/** The picture of a found post, unless it should stay covered. */
+@Composable
+private fun Shot(app: App, live: Live, row: Found, held: Held, modifier: Modifier, wide: Int = 320) = Box(modifier.background(colors.field), Alignment.Center) {
+    Looks(live, held, true)
+    if (app.covers(held)) Icon(Icons.EyeOff, colors.quiet, label = "Hidden picture")
+    else Picture(row.image, wide, Modifier.fillMaxSize(), label = "Preview")
+}
+
+/** Rows that share one line of a grid. */
+class Tiles(val items: List<applet.Row>, val columns: Int) : applet.Row { override val id = "tiles:" + items.first().id }
+
+/** Puts what has a picture into lines of [columns]. */
+fun tiles(rows: List<applet.Row>, columns: Int): List<applet.Row> = rows.filter { it is Found && it.image.isNotEmpty() || it is Post && (it.media ?: it.cross?.media) != null }.chunked(columns) { Tiles(it.toList(), columns) }
+
+@Composable
+fun TileRow(app: App, live: Live, row: Tiles, height: Dp, modifier: Modifier = Modifier) =
+    Row(modifier.fillMaxWidth().padding(bottom = 3.dp), Arrangement.spacedBy(3.dp)) {
+        for (one in row.items) {
+            val place = Modifier.weight(1f).height(height)
+            when (one) {
+                is Found -> Shot(app, live, one, live.marks.of(one.id), place.clickable(role = Role.Button) { app.open(ThreadScreen(one.id, one.sub)) }.semantics { contentDescription = one.title }, 480)
+                is Post -> PostTile(app, live, one, place)
+                else -> Unit
             }
         }
+        repeat(row.columns - row.items.size) { Spacer(Modifier.weight(1f)) }
+    }
+
+@Composable
+fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false, seen: () -> Unit = {}) {
+    val tie = live.marks.community(row.name, row.id)
+    val large = largeText
+    ListRow({ seen(); app.open(CommunityScreen(row.name)) }, lead = { Avatar(row.icon, 40.dp, name = row.name, square = true) }, trail = {
+        if (star) Tap(if (tie.favorite == true) Icons.StarFill else Icons.Star, if (tie.favorite == true) "Remove from favorites on Reddit" else "Add to favorites on Reddit", Modifier.pops(tie.favorite == true), if (tie.favorite == true) colors.accent else colors.quiet, 22.dp) { live.marks.place(row.name, "choose favorites", "Favorites") }
+        else if (!large) JoinButton(tie.joined, Modifier.padding(end = 8.dp), 44.dp, main = true) { live.marks.join(row.name) }
+    }) {
+        Label(joined("r/${row.name}"), size = 15, weight = FontWeight.Medium, lines = 2)
+        if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), Modifier.padding(top = 1.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
+        if (row.text.isNotEmpty()) Label(row.text, Modifier.padding(top = 3.dp), 14, lines = 2)
+        if (large && !star) JoinButton(tie.joined, height = 44.dp, main = true) { live.marks.join(row.name) }
     }
 }
 
 @Composable
-fun FoundCard(app: App, row: Found) =
-    Row(Modifier.padding(bottom = 1.dp).fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.follow(row.path) }.padding(16.dp)) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(row.icon, 20.dp, Modifier.padding(end = 6.dp), row.subName)
-                Label("${row.subName} · ${ago(row.at)}", size = 13, color = colors.quiet, lines = 1)
-            }
-            Label(row.title, Modifier.padding(vertical = 6.dp), 16, if (app.seen.containsKey(row.id)) colors.quiet else colors.text, FontWeight.SemiBold, 3, height = 22f)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (row.nsfw) Label("NSFW · ", size = 13, color = colors.danger, weight = FontWeight.SemiBold)
-                if (row.spoiler) Label("Spoiler · ", size = 13, color = colors.quiet)
-                Label("${counted(row.score, "vote")} · ${counted(row.comments, "comment")}", size = 13, color = colors.quiet)
-            }
-        }
-        if (row.image.isNotEmpty()) {
-            val shape = RoundedCornerShape(8.dp)
-            if ((row.nsfw && app.appearance.blur || row.spoiler)) Box(Modifier.padding(start = 12.dp).size(80.dp).background(colors.field, shape), Alignment.Center) { Icon(Icons.EyeOff, colors.quiet) }
-            else Picture(row.image, 320, Modifier.padding(start = 12.dp).size(80.dp), shape, "Preview")
-        }
-    }
-
-@Composable
-fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false) {
-    val tie = live.marks.community(row.name)
-    Row(Modifier.fillMaxWidth().background(colors.card).clickable(role = Role.Button) { app.open(CommunityScreen(row.name)) }.heightIn(min = 60.dp).padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(row.icon, 36.dp, Modifier.padding(end = 12.dp), row.name)
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Label("r/${row.name}", size = 16, weight = FontWeight.SemiBold, lines = 1)
-            if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), size = 13, color = colors.quiet, lines = 1)
-            if (row.text.isNotEmpty()) Label(row.text, size = 13, color = colors.quiet, lines = 2)
-        }
-        if (star) Tap(if (tie.favorite) Icons.StarFill else Icons.Star, if (tie.favorite) "Remove from favorites" else "Add to favorites", tint = if (tie.favorite) colors.accent else colors.quiet) { live.marks.favorite(row.name, row.id) }
-        else Pill(if (tie.joined) "Joined" else "Join", quiet = tie.joined) { live.marks.join(row.name, row.id) }
-    }
-}
-
-@Composable
-private fun PersonRow(app: App, row: Person) = Line("u/${row.name}", if (row.karma > 0) "${short(row.karma)} karma" else "", row.icon, Icons.Person) { app.open(ProfileScreen(row.name)) }
-
-@Composable
-private fun NoticeRow(app: App, row: Notice) =
-    Row(Modifier.padding(bottom = 1.dp).fillMaxWidth().background(if (row.fresh) colors.unread else colors.card).clickable(role = Role.Button) { app.follow(row.path) }.padding(16.dp).semantics { if (row.fresh) stateDescription = "Unread" }) {
-        Avatar(row.icon, 36.dp, Modifier.padding(end = 12.dp), row.title)
-        Column(Modifier.weight(1f)) {
-            Label(row.title, size = 15, weight = if (row.fresh) FontWeight.Bold else FontWeight.Medium, lines = 3)
-            if (row.text.isNotEmpty()) Label(row.text, Modifier.padding(top = 2.dp), 14, colors.quiet, lines = 3)
-            Label(ago(row.at), Modifier.padding(top = 4.dp), 13, colors.quiet)
-        }
-    }
-
-@Composable
-private fun MessageRow(app: App, row: Message) {
-    var open by remember { mutableStateOf(false) }
-    val whom = if (row.author.isNotEmpty()) "u/${row.author}" else row.sub
-    Column(Modifier.padding(bottom = 1.dp).fillMaxWidth().background(if (row.fresh) colors.unread else colors.card).clickable(role = Role.Button) { if (row.path.isNotEmpty()) app.follow(row.path) else open = !open }.padding(16.dp).semantics { if (row.fresh) stateDescription = "Unread" }) {
-        Label(row.title, size = 16, weight = if (row.fresh) FontWeight.Bold else FontWeight.SemiBold, lines = 2)
-        Label(listOf(if (row.author.isEmpty()) "" else "u/${row.author}", row.sub, ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 2.dp, bottom = 6.dp), 13, colors.quiet)
-        if (open || row.path.isEmpty() && row.body.size < 3) Prose(row.body, size = 15, open = app::follow) else Label(glance(row.body), size = 15, lines = 3, height = 21f)
-        // Only a message can be answered with one. A reply to a comment belongs in its thread.
-        if (row.path.isEmpty() && whom.isNotEmpty() && row.author != app.live?.account?.self?.name) Pill("Reply", Modifier.padding(top = 8.dp), quiet = true) { app.open(MessageScreen(whom, if (row.title.startsWith("re:", true)) row.title else "re: ${row.title}")) }
-    }
-}
-
-@Composable
-private fun RuleRow(app: App, row: Rule) {
-    var open by remember { mutableStateOf(false) }
-    Column(Modifier.padding(bottom = 1.dp).fillMaxWidth().background(colors.card).clickable(enabled = row.body.isNotEmpty(), role = Role.Button) { open = !open }.semantics { if (row.body.isNotEmpty()) stateDescription = if (open) "Expanded" else "Collapsed" }) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label("${row.id.substringAfter(':').toIntOrNull()?.plus(1) ?: ""}. ${row.title}", Modifier.weight(1f), 15, weight = FontWeight.SemiBold)
-            if (row.body.isNotEmpty()) Icon(if (open) Icons.Up else Icons.Down, colors.quiet, size = 16.dp)
-        }
-        if (open) Prose(row.body, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), 15, open = app::follow)
-    }
+private fun PersonRow(app: App, row: Person, spot: Spot = rememberSpot()) = ListRow({ app.open(ProfileScreen(row.name, from = spot.rect)) }, lead = { Avatar(row.icon, 40.dp, Modifier.spot(spot), row.name) }, trail = { Icon(Icons.Right, colors.quiet, Modifier.padding(end = 8.dp), 17.dp) }) {
+    Label(joined("u/${row.name}"), size = 15, weight = FontWeight.Bold, lines = if (largeText) 2 else 1)
+    val words = row.role.ifEmpty { if (row.karma > 0) "${short(row.karma)} karma" else "" }
+    if (words.isNotEmpty()) Label(words, Modifier.padding(top = 2.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
 }

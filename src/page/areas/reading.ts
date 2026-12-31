@@ -1,9 +1,10 @@
-import type { Area, Ask, Ready, Result, Row, Stage } from "../area.ts";
-import { bring, choose, confirm, editor, need, undoes, Unready } from "../controls.ts";
-import { attr, deep, has, link, number, pause, time, until, unwrap, wait, words } from "../dom.ts";
-import { following, post, posts } from "../posts.ts";
-import { rich } from "../rich.ts";
-import { html } from "../transport.ts";
+import type { Area, Effect, Read, Result, Row } from "../area.ts";
+import { attr, has, link, number, pause, time, unwrap, words } from "../dom.ts";
+import { eligible } from "../eligible.ts";
+import { shell } from "../identity.ts";
+import { commentVote, complete, following, general, leads, place, post, posts, POST_VOTES, route, stray } from "../posts.ts";
+import { bytes, rich } from "../rich.ts";
+import { html, MORE, publicHtml, wholeHtml } from "../transport.ts";
 
 /** Some communities show a question or a notice where their posts would be. */
 export function gate(root: Document): string {
@@ -12,36 +13,40 @@ export function gate(root: Document): string {
   return "";
 }
 
-function comment(node: Element): Row | null {
+/** A comment of the thread [post], as far as its ID, its link and its thread say the same. */
+function comment(node: Element, post: string): Row | null {
   const id = attr(node, "thingid");
   if (!/^t1_[a-z0-9]+$/.test(id)) return null;
   // The children are inside this element too, so only its own parts are read.
   const own = <T extends Element>(selector: string) => [...node.querySelectorAll<T>(selector)].find(found => found.closest("shreddit-comment") === node) ?? null;
   const actions = node.querySelector(`shreddit-comment-action-row[comment-id="${id}"]`);
   const badges = own("shreddit-comment-badges");
-  const vote = attr(actions, "vote-state");
   const text = node.querySelector(`[id="${id}-post-rtjson-content"]`) ?? node.querySelector(`[id="${id}-comment-rtjson-content"]`);
   const { body, cut } = rich(text);
   const known = attr(badges, "distinguished-as");
   const menu = own("shreddit-overflow-menu");
+  const depth = number(attr(node, "depth"));
+  const thread = attr(node, "postid") || post;
+  const path = !post || thread === post ? place(attr(node, "permalink"), thread, id) : null;
+  if (!path) return stray("comment", id, [attr(node, "permalink")], attr(node, "parentid"), depth);
   return {
-    k: "comment", id, parent: attr(node, "parentid"), post: attr(node, "postid"), author: attr(node, "author"), avatar: link(attr(node, "avatar")),
+    k: "comment", id, parent: attr(node, "parentid"), post: thread, author: attr(node, "author"), avatar: link(attr(node, "avatar")),
     at: time(attr(node, "created")), edited: !!own('[data-testid*="edited"], time[edited]'), score: number(attr(actions, "score") || attr(node, "score")), hidden: has(actions, "is-score-hidden"),
-    depth: number(attr(node, "depth")), vote: vote === "UP" ? 1 : vote === "DOWN" ? -1 : 0, op: has(node, "is-op"),
+    depth, vote: commentVote(actions), op: has(node, "is-op"),
     mod: known === "MODERATOR" || has(node, "is-mod-distinguished"), admin: known === "ADMIN", pinned: has(badges, "stickied"), locked: has(node, "locked"),
-    flair: words(own("author-flair-event-handler")), path: attr(node, "permalink"), saved: has(menu, "is-saved"), followed: has(menu, "is-followed"), replies: has(menu, "is-send-replies"), folded: has(node, "collapsed"),
+    flair: words(own("author-flair-event-handler")), path, saved: has(menu, "is-saved"), followed: has(menu, "is-followed"), replies: has(menu, "is-send-replies"), folded: has(node, "collapsed"),
     gone: attr(node, "author") === "[deleted]" || attr(node, "author") === "", body, cut,
   };
 }
 
-/** Comments and the places where more of them wait, in the order the website draws them. */
-async function thread(root: ParentNode, signal: AbortSignal, early: (rows: Row[]) => void): Promise<Row[]> {
+/** Comments of the thread [post] and the places where more of them wait, in the order the website draws them. */
+async function thread(root: ParentNode, post: string, signal: AbortSignal, early: (rows: Row[]) => void): Promise<Row[]> {
   const rows: Row[] = [];
   const seen = new Set<string>();
   let count = 0;
   for (const node of root.querySelectorAll('shreddit-comment, faceplate-partial[src*="/more-comments/"], [slot="more-comments-permalink"] a, a[slot="more-comments-permalink"]')) {
     if (node.localName === "shreddit-comment") {
-      const row = comment(node);
+      const row = comment(node, post);
       if (row && !seen.has(row.id)) { seen.add(row.id); rows.push(row); }
       if (++count % 8 === 0) { if (count === 8) early([...rows]); await pause(); if (signal.aborted) return rows; }
       continue;
@@ -55,14 +60,22 @@ async function thread(root: ParentNode, signal: AbortSignal, early: (rows: Row[]
       rows.push({ k: "deeper", id: `deeper:${parent || rows.length}`, parent, depth, path: new URL(attr(node, "href"), location.origin).pathname });
       continue;
     }
-    const form = Object.fromEntries([...node.querySelectorAll<HTMLInputElement>('input[type="hidden"], input[name]')].filter(field => field.name && field.name !== "csrf_token").map(field => [field.name, attr(field, "value")]));
+    const cursors = node.querySelectorAll('input[name="cursor"]');
+    const cursor = cursors.length === 1 ? attr(cursors[0]!, "value") : "";
+    const method = attr(node, "method").toLowerCase();
+    // Only the one kind of row that is known, and only for this thread, can be loaded here. Another leads to the post on Reddit.
+    const known = !!cursor && (!method || method === "post") && waits(attr(node, "src"), post);
+    const form = known ? { cursor } : {};
     const id = `more:${parent || "top"}:${rows.length}`;
-    rows.push({ k: "more", id, parent, depth, at: attr(node, "src"), form, count: number(attr(node.querySelector("faceplate-number"), "number") || new URL(attr(node, "src"), location.origin).searchParams.get("comments-remaining")) });
+    rows.push({ k: "more", id, parent, depth, at: known ? attr(node, "src") : "", form, count: number(attr(node.querySelector("faceplate-number"), "number") || /[?&]comments-remaining=(\d+)/.exec(attr(node, "src"))?.[1] || "0") });
   }
   // The website also draws a plain link beside most of these, for a browser without scripts.
   const open = new Set(rows.filter(row => row.k === "more").map(row => row.parent));
   return rows.filter(row => row.k !== "deeper" || !open.has(row.parent));
 }
+
+/** Whether the address of a "more" row is for the replies of the thread [post]. */
+const waits = (address: string, post: string) => !!post && MORE.exec(address)?.[1]?.toLowerCase() === post;
 
 const body = (root: Document): ParentNode => {
   // Replies past the first screen arrive inside a template.
@@ -72,159 +85,146 @@ const body = (root: Document): ParentNode => {
 };
 
 const POST = /^t3_[a-z0-9]+$/;
-const COMMENT = /^t1_[a-z0-9]+$/;
+/** A kept post must fit into one record with room to spare. */
+const KEPT_MAX = 46_000;
+/** The thread in the address of its comments. It stands after the community, whose own name may look like an ID. */
+const THREAD = /^\/svc\/shreddit\/comments\/r\/[^/?]+\/(t3_[a-z0-9]+)(?=[/?]|$)/i;
 
-/** The card Reddit's own feeds show for one post. */
-async function card(ask: Ask, signal: AbortSignal): Promise<{ id: string; host: HTMLElement; node: HTMLElement }> {
-  const id = String(ask.id);
-  if (!POST.test(id)) throw new Unready("missing");
-  const host = await bring(`/svc/shreddit/partial-feed-post/${id}?pvc=SubredditFeed&fvt=cardView`, signal);
-  const node = host.querySelector<HTMLElement>("shreddit-post");
-  if (!node) throw new Unready("missing");
-  return { id, host, node };
+const WAYS = ["upvote", "downvote"] as const;
+/** Something that can't be used, or that is inside such a thing. */
+const SHUT = `[disabled], [inert], [hidden], [aria-disabled]:not([aria-disabled="false"])`;
+/** The one element that fits, or null when there is none, or more than one. */
+const only = (root: ParentNode | null | undefined, selector: string): HTMLElement | null => {
+  const all = root?.querySelectorAll<HTMLElement>(selector) ?? [];
+  return all.length === 1 ? all[0]! : null;
+};
+/** Whether the page draws this somewhere and it takes up room there. */
+const visible = (node: HTMLElement): boolean => {
+  const { width, height } = node.getBoundingClientRect();
+  return width > 0 && height > 0 && node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+};
+/** Whether an element names a post or comment other than [id], or has a place for one that says something else. */
+const strange = (node: Element, id: string): boolean => [...node.attributes].some(({ name, value }) =>
+  /^(data-)?(thing|post|target)-?id$/.test(name) ? value !== id : (value.match(/\bt[13]_[a-z0-9]+\b/gi) ?? []).some(other => other !== id));
+
+/** Where Reddit says whose page this is. Who wrote a post is another matter, and never counts as the one who votes. */
+const OWNER = /^(logged-in-user|current-user|viewer|voter|user)-?id$/;
+/** Whether an element speaks of somebody else than the person [id] called [name] as the one who is signed in, or of nobody. */
+const foreign = (node: Element, id: string, name: string): boolean => [...node.attributes].some(({ name: mark, value }) =>
+  mark === "user-logged-in" ? !/^(true)?$/.test(value) : mark === "logged-in-username" ? value !== name : OWNER.test(mark) ? value !== id :
+    !/^(author|subreddit|profile)-/.test(mark) && (value.match(/\bt2_[a-z0-9]+\b/gi) ?? []).some(other => other !== id));
+
+/** What is inside a post. A page that was only fetched still has it in the template it came in. */
+const inside = (node: Element): ParentNode | null =>
+  node.shadowRoot ?? [...node.children].find((part): part is HTMLTemplateElement => part.localName === "template" && part.hasAttribute("shadowrootmode"))?.content ?? null;
+
+/**
+ * Both arrows of a post, or null unless everything around them names this very post: its link, the bar of its buttons,
+ * the part that holds the arrows, and the arrows themselves. The part that holds them has the empty mark of somebody who
+ * is signed in, as it was observed, and nothing up to the one outer element of the page speaks of another person. Each
+ * arrow has to say one direction only, in both places where it says so. On the [loaded] page it is there to be used.
+ */
+function arrows(node: HTMLElement, loaded = true): { up: HTMLElement; down: HTMLElement } | null {
+  const id = attr(node, "id");
+  const home = shell(node.ownerDocument);
+  const root = inside(node);
+  if (!home || !root || node.closest("shreddit-app") !== home.node) return null;
+  for (let part: Element | null = node; part; part = part.parentElement) if (foreign(part, home.id, home.name)) return null;
+  const bar = only(root, "rpl-action-bar");
+  const holder = only(bar, "shreddit-vote-animations");
+  if (!POST.test(id) || !leads(attr(node, "permalink"), id) || attr(bar, "thing-id") !== id || attr(holder, "thing-id") !== id) return null;
+  if (only(root, "shreddit-vote-animations") !== holder || holder?.getAttribute("logged-in") !== "") return null;
+  if (strange(node, id) || node.closest(SHUT) || loaded && !visible(node)) return null;
+  const [up, down] = WAYS.map((way, index) => {
+    const button = only(holder, `button[${way}]`);
+    if (!button || button.hasAttribute(WAYS[1 - index]!) || attr(button, "data-action-bar-action") !== way || button.closest(SHUT) || loaded && !visible(button)) return null;
+    // Neither the arrow nor anything between it and the post may name something or somebody else.
+    for (let part: Element | null = button; part; part = part.parentElement) if (strange(part, id) || foreign(part, home.id, home.name)) return null;
+    // A second arrow anywhere else in the card makes it unclear which one belongs to it.
+    return only(root, `button[${way}]`) === button && !node.querySelectorAll(`button[${way}]`).length ? button : null;
+  });
+  return up && down ? { up, down } : null;
 }
 
-/** One comment without its replies. */
-async function said(ask: Ask, signal: AbortSignal): Promise<{ id: string; host: HTMLElement }> {
-  const id = String(ask.id);
-  if (!COMMENT.test(id)) throw new Unready("missing");
-  const query = new URLSearchParams({ depth: "0", subredditName: String(ask.sub ?? "") });
-  const host = await bring(`/svc/shreddit/comment/${id}?${query}`, signal);
-  if (!host.querySelector(`[thingid="${id}"], [comment-id="${id}"]`)) throw new Unready("missing");
-  return { id, host };
+/** The vote a post says it has, or null when it does not say so plainly. */
+const vote = (node: Element): number | null => {
+  const mark = node.getAttribute("vote-type");
+  // Without a vote the mark is absent. An empty one was never seen, so it says nothing.
+  return mark === null ? 0 : POST_VOTES[mark] ?? null;
+};
+
+/** How the post stands, or null while its own mark and its two arrows do not all say the same. */
+function voted(node: HTMLElement, loaded = true): number | null {
+  const said = vote(node);
+  const both = arrows(node, loaded);
+  return both && said !== null && attr(both.up, "aria-pressed") === String(said === 1) && attr(both.down, "aria-pressed") === String(said === -1) ? said : null;
 }
 
-/** The arrow to press for a wish of 1, -1 or 0. Pressing a lit arrow takes the vote back. */
-async function arrow(root: () => ParentNode | null | undefined, wish: unknown, signal: AbortSignal): Promise<HTMLElement | null> {
-  const up = await need(() => root()?.querySelector<HTMLElement>("button[upvote]"), signal);
-  const down = await need(() => root()?.querySelector<HTMLElement>("button[downvote]"), signal);
-  const lit = (button: Element) => attr(button, "aria-pressed") === "true";
-  if (wish === 1) return lit(up) ? null : up;
-  if (wish === -1) return lit(down) ? null : down;
-  return lit(up) ? up : lit(down) ? down : null;
+/** The one post [id] of a page, whose own link is the address the reader's post has. Two of them leave it open which one is meant. */
+function card(root: Document, id: string, path: string): HTMLElement | null {
+  const node = POST.test(id) && leads(path, id) ? only(root, `[id="${id}"]`) : null;
+  return node?.localName === "shreddit-post" && node.isConnected && route(attr(node, "permalink")) === path && !node.parentElement?.closest("shreddit-post, shreddit-ad-post") ? node : null;
 }
 
-/** A switch in the menu of a post or a comment. */
-const item = (part: (ask: Ask, signal: AbortSignal) => Promise<{ id: string; host: HTMLElement }>, trigger: string, label: RegExp, operation: string): Stage =>
-  async (ask, signal): Promise<Ready> => {
-    const { id, host } = await part(ask, signal);
-    const found = await choose(() => deep(host, trigger), label, signal);
-    return { target: undoes(found) === ask.value ? null : found, answers: [operation], names: id };
-  };
-const POST_MENU = "shreddit-post-overflow-menu button";
-const COMMENT_MENU = "#overflow-trigger";
+/**
+ * The upvote of a post that has no vote yet, on the page where that was observed: the loaded front page as Reddit
+ * drew it. How a post looks after a vote was not observed, so nothing is ever taken back here, and
+ * the downvote is never pressed.
+ */
+const votePost: Effect = {
+  find: (id, path) => location.pathname === "/" ? card(document, id, path) : null,
+  state: node => voted(node),
+  control: (node, from, to) => from === 0 && to === 1 ? arrows(node)?.up ?? null : null,
+  request: to => ({ operation: "UpdatePostVoteState", target: "postId", field: "voteState", state: to === 1 ? "UP" : "NONE", reply: "updatePostVoteState" }),
+};
 
-/** Reddit asks before it deletes. The applet has asked by then, so this opens the question at its Delete button. */
-async function deletion(ask: Ask, signal: AbortSignal, kind: "post" | "comment"): Promise<Ready> {
-  const id = String(ask.id);
-  if (!(kind === "post" ? POST : COMMENT).test(id)) throw new Unready("missing");
-  const part = `${kind}-deletion-modal`;
-  const target = await confirm(`/svc/shreddit/${part}`, `shreddit-${part}`, modal => modal[kind === "post" ? "openModalForPost" : "openModalForComment"](id), all => all.find(button => button.id === "deleteBtn"), signal);
-  return { target, answers: [kind === "post" ? "DeletePost" : "DeleteComment"], names: id };
-}
-
-/** The new comment in Reddit's reply, when it stands under what was answered. */
-function created(reply: string, under: string): string {
-  const above = POST.test(under) ? "postid" : "parentid";
-  for (const node of new DOMParser().parseFromString(reply, "text/html").querySelectorAll("shreddit-comment[thingid]")) {
-    if (COMMENT.test(attr(node, "thingid")) && attr(node, above) === under) return attr(node, "thingid");
-  }
-  return "";
-}
-
-export const reading: Area = {
-  stages: {
-    async votePost(ask, signal) {
-      const { id, node } = await card(ask, signal);
-      return { target: await arrow(() => node.shadowRoot, ask.value, signal), answers: ["UpdatePostVoteState"], names: id };
-    },
-    async voteComment(ask, signal) {
-      const { id, host } = await said(ask, signal);
-      return { target: await arrow(() => host.querySelector("shreddit-comment-action-row")?.shadowRoot, ask.value, signal), answers: ["UpdateCommentVoteState"], names: id };
-    },
-    /** A vote in a poll. Reddit takes one vote and shows the results from then on, so it cannot be changed. */
-    async votePoll(ask, signal) {
-      const { id, host } = await card(ask, signal);
-      const box = await need(() => host.querySelector<HTMLElement>("shreddit-post-poll"), signal);
-      // Without options the poll is over or was answered elsewhere, and which option was taken cannot be told from here.
-      if (!box.querySelector('faceplate-radio-input[name="poll"]')) throw new Unready("missing");
-      const option = [...box.querySelectorAll<HTMLElement>('faceplate-radio-input[name="poll"]')].find(one => attr(one, "value") === String(ask.value));
-      if (!option) throw new Unready("missing");
-      // The code for polls loads when a poll first appears, which can take a while.
-      await need(() => customElements.get("shreddit-post-poll") && customElements.get("faceplate-radio-input"), signal, 20_000);
-      await wait(300);
-      option.click();
-      const target = await need(() => [...box.querySelectorAll<HTMLButtonElement>("button")].filter(one => !one.disabled && /^vote$/i.test(words(one))).at(-1), signal);
-      return { target, answers: ["UpdatePostPollVoteState"], names: id };
-    },
-    savePost: item(card, POST_MENU, /save/i, "UpdatePostSaveState"),
-    hidePost: item(card, POST_MENU, /\bhid/i, "UpdatePostHideState"),
-    /** Offered only for a post that Reddit suggested. Its feed says so on the menu, and the card alone does not. */
-    async fewerPost(ask, signal) {
-      const { host } = await card(ask, signal);
-      const menu = await need(() => host.querySelector<HTMLElement>("shreddit-post-overflow-menu"), signal);
-      menu.setAttribute("is-recommended-post", "");
-      menu.setAttribute("recommendation-source", String(ask.source));
-      return { target: await choose(() => deep(host, POST_MENU), /fewer/i, signal), answers: ["UpdateRecommendationPreferences"], names: String(ask.sub) };
-    },
-    followPost: item(card, POST_MENU, /follow/i, "UpdatePostFollowState"),
-    repliesPost: item(card, POST_MENU, /reply notifications/i, "UpdatePostSendRepliesState"),
-    adultPost: item(card, POST_MENU, /nsfw/i, "UpdatePostNsfwState"),
-    spoilerPost: item(card, POST_MENU, /spoiler/i, "UpdatePostSpoilerState"),
-    saveComment: item(said, COMMENT_MENU, /save/i, "UpdateCommentSaveState"),
-    followComment: item(said, COMMENT_MENU, /follow/i, "UpdateCommentFollowState"),
-    repliesComment: item(said, COMMENT_MENU, /reply notifications/i, "UpdateCommentSendRepliesState"),
-    deletePost: (ask, signal) => deletion(ask, signal, "post"),
-    deleteComment: (ask, signal) => deletion(ask, signal, "comment"),
-
-    /**
-     * A new comment, on the page of its own thread. That page carries what Reddit's editor needs to send, which a
-     * part put into another page does not. With an `id` of a comment this answers that comment.
-     */
-    async comment(ask, signal) {
-      const id = String(ask.id);
-      let host: ParentNode | null = null;
-      if (COMMENT.test(id)) {
-        const own = () => document.querySelector(`shreddit-comment[thingid="${id}"]`);
-        const button = await need(() => {
-          const found = own()?.querySelector<HTMLElement>(`:scope > [slot="actionRow"] [slot="comment-reply"] button, shreddit-comment-action-row[comment-id="${id}"] [slot="comment-reply"] button`);
-          return found?.closest("shreddit-comment-action-row")?.shadowRoot ? found : null;
-        }, signal, 12_000);
-        const find = () => document.querySelector(`comment-composer-host[parent-id="${id}"]`);
-        for (let pass = 0; pass < 6 && !host; pass++) { button.click(); host = await until(find, signal, 1500); }
-      } else if (POST.test(id)) {
-        host = await need(() => [...document.querySelectorAll("comment-composer-host")].find(one => one.getAttribute("post-id") === id && !one.closest("shreddit-comment")), signal, 12_000);
-      }
-      if (!host) throw new Unready("missing");
-      return { ...await editor(host, signal), answers: ["/create-comment"], names: "", result: reply => created(reply, id), proves: true };
-    },
-    async editComment(ask, signal) {
-      const { id, host } = await said(ask, signal);
-      (await choose(() => deep(host, COMMENT_MENU), /^edit comment/i, signal)).click();
-      return { ...await editor(host, signal), answers: ["UpdateComment", "/edit-comment", "/svc/shreddit/comment"], names: id };
-    },
-  },
-
-  reads: {
+function pages(page: typeof publicHtml): Record<string, Read> {
+  return {
     /** Any page of posts: a feed, a community, a profile or a custom feed. */
     async posts({ at }, signal): Promise<Result> {
-      const root = await html(String(at), signal);
+      const root = await page(String(at), signal);
       if (signal.aborted) return { rows: [] };
       const closed = gate(root);
       const rows = posts(root);
       if (!rows.length && closed) return { rows, status: "gate", extra: { text: closed } };
-      return { rows, next: following(root) };
+      const next = following(root);
+      // A successful status can still be a notice instead of Popular's first page.
+      if (!rows.length && !next && at?.startsWith("/svc/shreddit/feeds/popular-feed?") &&
+          !new URLSearchParams(at.split("?")[1]).has("after")) return { rows, status: "unavailable" };
+      return { rows, next };
     },
 
     async post({ id }, signal): Promise<Result> {
-      const root = await html(`/svc/shreddit/partial-feed-post/${id}?pvc=CommentsPage`, signal);
-      const node = root.querySelector("shreddit-post");
+      if (!POST.test(String(id))) return { rows: [], status: "unavailable" };
+      const root = await page(`/svc/shreddit/partial-feed-post/${id}?pvc=CommentsPage`, signal);
+      const node = root.querySelector(`shreddit-post[id="${id}"]`);
       const row = node && post(node, true);
+      if (!row && root.querySelector("shreddit-post")) return { rows: [], status: "unavailable" };
       return { rows: row ? [row] : [] };
     },
 
+    /**
+     * One post as somebody without an account sees it, to keep on the phone. That Reddit answered says little, so the answer
+     * itself has to show that nothing limits who may see the post. Otherwise the status is "barred", or "unclear" when it
+     * can't be told, and `why` is the one word for the reason.
+     */
+    async kept({ id }, signal): Promise<Result> {
+      if (!POST.test(String(id))) return { rows: [], status: "unavailable" };
+      const root = await publicHtml(`/svc/shreddit/partial-feed-post/${id}?pvc=CommentsPage`, signal);
+      const out = (status: "barred" | "unclear", why: string): Result => ({ rows: [], status, extra: { why } });
+      const verdict = eligible(root, String(id), complete);
+      if (verdict.take !== "yes") return out(verdict.take === "left" ? "barred" : "unclear", verdict.why);
+      const node = root.querySelector(`shreddit-post[id="${id}"]`);
+      const whole = node && post(node, true), card = node && post(node);
+      if (!whole || !card) return out("unclear", "shape");
+      const row = general({ ...whole, nsfw: false, spoiler: verdict.spoiler, text: card.text });
+      const kept = { k: "kept", id: String(id), row };
+      const short = bytes(kept) <= KEPT_MAX ? kept : { ...kept, row: { ...row, body: [], cut: true } };
+      return bytes(short) <= KEPT_MAX ? { rows: [short] } : out("unclear", "long");
+    },
+
     async thread({ at }, signal, early): Promise<Result> {
-      const root = await html(String(at), signal);
+      const root = await page(String(at), signal);
       if (signal.aborted) return { rows: [] };
       const tree = root.querySelector("shreddit-comment-tree");
       const extra = {
@@ -232,13 +232,36 @@ export const reading: Area = {
         sort: attr(root.querySelector("shreddit-comment-tree-stats"), "sort"),
         closed: !root.querySelector("comment-composer-host, shreddit-composer, faceplate-textarea-input"),
       };
-      return { rows: await thread(body(root), signal, rows => early({ rows, extra })), extra };
+      return { rows: await thread(body(root), THREAD.exec(String(at))?.[1]?.toLowerCase() ?? "", signal, rows => early({ rows, extra })), extra };
+    },
+  };
+}
+
+export const publicPages = pages(publicHtml);
+
+export const reading: Area = {
+  effects: { votePost },
+
+  reads: {
+    ...pages(html),
+
+    /**
+     * How a post stands for the person whom its own page, asked for anew, names as signed in. It says nothing unless that
+     * page has exactly this post under its own address, with both arrows and its mark saying the same.
+     */
+    async standing({ id, path }, signal): Promise<Result> {
+      if (!leads(String(path), String(id))) return { rows: [], status: "unavailable" };
+      const root = await wholeHtml(String(path), signal);
+      const node = card(root, String(id), String(path));
+      const now = node && voted(node, false), owner = shell(root)?.id;
+      return owner && typeof now === "number" ? { rows: [], extra: { standing: { id, path, owner, vote: now } } } : { rows: [], status: "unavailable" };
     },
 
     /** The replies behind a "more" row. The website takes them with a form it gave with that row. */
-    async more({ at, form }, signal): Promise<Result> {
+    async more({ at, form, post }, signal): Promise<Result> {
+      if (!waits(String(at), String(post))) return { rows: [], status: "unavailable" };
       const root = await html(String(at), signal, form as Record<string, string>);
-      return { rows: await thread(body(root), signal, () => {}) };
+      return { rows: await thread(body(root), String(post), signal, () => {}) };
     },
   },
 };

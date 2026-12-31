@@ -6,6 +6,7 @@ import computer.nirvana.moksha.sdk.Session
 import java.security.MessageDigest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONException
 import org.json.JSONObject
 
 /** A name for what is stored for one account, which does not say whose it is. */
@@ -20,7 +21,7 @@ class Journal(private val session: Session) {
             .put("attempt", identity.attemptId).put("revision", identity.beforeRevision))
     }
 
-    suspend fun close(owner: String, identity: Submission) { change(owner) { it.remove(identity.submissionId) } }
+    suspend fun close(owner: String, identity: Submission): Boolean = change(owner) { it.remove(identity.submissionId) }
 
     /** Remembers that the reader heard about it. */
     suspend fun told(owner: String, identity: Submission) { change(owner) { it.optJSONObject(identity.submissionId)?.put("told", true) } }
@@ -28,16 +29,30 @@ class Journal(private val session: Session) {
     /** Remembers that Reddit's answer arrived, so that only the host still has to clear it. */
     suspend fun know(owner: String, identity: Submission) { change(owner) { it.optJSONObject(identity.submissionId)?.put("known", true) } }
 
-    /** [told]: the reader heard about it. [known]: Reddit answered it. */
-    data class Left(val identity: Submission, val told: Boolean, val known: Boolean)
+    /** The reader put it aside. It stays here, because Reddit never confirmed it. */
+    suspend fun aside(owner: String, identity: Submission): Boolean = change(owner) { it.optJSONObject(identity.submissionId)?.put("aside", true) }
 
-    /** What is still here. */
-    suspend fun left(owner: String): List<Left> = lock.withLock {
-        val stored = try { session.get(COLLECTION, ownerKey(owner), Json)?.value } catch (_: ClientFailure) { null } ?: return emptyList()
-        stored.keys().asSequence().map { id ->
-            val entry = stored.getJSONObject(id)
-            Left(Submission(entry.getString("context"), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision")), entry.optBoolean("told"), entry.optBoolean("known"))
-        }.toList()
+    /** Stores that the leave [name] was used. True only the first time, and only once that is stored. */
+    suspend fun spend(name: String): Boolean = lock.withLock {
+        try {
+            if (session.get(COLLECTION, ownerKey(name), Json) != null) return false
+            session.put(COLLECTION, ownerKey(name), JSONObject().put("used", true), null, Json)
+            true
+        } catch (_: ClientFailure) { false }
+    }
+
+    /** [told]: the reader heard about it. [known]: Reddit answered it. [aside]: the reader put it aside, still unconfirmed. */
+    data class Left(val identity: Submission, val told: Boolean, val known: Boolean, val aside: Boolean)
+
+    /** What is still here, or null when it can't be read. Then nobody knows what was sent before. */
+    suspend fun left(owner: String): List<Left>? = lock.withLock {
+        try {
+            val stored = session.get(COLLECTION, ownerKey(owner), Json)?.value ?: return emptyList()
+            stored.keys().asSequence().map { id ->
+                val entry = stored.getJSONObject(id)
+                Left(Submission(entry.getString("context"), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision")), entry.optBoolean("told"), entry.optBoolean("known"), entry.optBoolean("aside"))
+            }.toList()
+        } catch (_: ClientFailure) { null } catch (_: JSONException) { null }
     }
 
     private suspend fun change(owner: String, edit: (JSONObject) -> Unit): Boolean = lock.withLock {

@@ -135,5 +135,5 @@ export const excerpt = (root: Element | null | undefined, length = 420): string 
     if (parts.join("\n").length > length) break;
   }
   const text = parts.filter(Boolean).join("\n") || shown(root);
-  return text.length > length ? text.slice(0, length).trimEnd() + "…" : text;
+  return text.length > length ? text.slice(0, length).replace(/[\s.,;:…]+$/, "") + "…" : text;
 };

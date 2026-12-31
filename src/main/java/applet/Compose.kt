@@ -1,524 +1,431 @@
 package applet
 
-import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import computer.nirvana.moksha.client.ClientFailure
-import computer.nirvana.moksha.runtime.FileFailure
-import computer.nirvana.moksha.runtime.FileGrant
-import kotlinx.coroutines.*
+import computer.nirvana.moksha.client.*
+import computer.nirvana.moksha.runtime.*
+import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 
-/** The bar over a page the reader writes on. */
-@Composable
-private fun WriteBar(app: App, title: String, word: String, ready: Boolean, busy: Boolean, send: () -> Unit) = Column(Modifier.background(colors.card)) {
-    TopBar(app, title, close = true) {
-        if (busy) Box(Modifier.padding(end = 20.dp)) { Ring(size = 22.dp) } else Pill(word, Modifier.padding(end = 8.dp), enabled = ready, action = send)
-    }
-    Divider()
-}
-
-/** Asks before words are lost. They can be kept until the applet closes. */
-private fun App.leaving(draft: String, text: String, changed: Boolean): Boolean {
-    val live = live
-    if (live == null || !changed) return false
-    ask("Keep this draft?", "It stays here until you close the app.", "Keep", "Discard", { live.drafts.remove(draft); leave() }) { live.drafts[draft] = text; leave() }
-    return true
-}
-
-/** What Reddit said, or did not say, about something the reader wrote. */
-private fun word(ended: Ended) = if (ended.outcome == Outcome.UNSURE) ended.message.ifEmpty { "Reddit did not confirm this. Look for it before you send it again." } else ended.message.ifEmpty { "Reddit didn’t take this. Your words are still here." }
-
-/** What went wrong. When nobody knows whether it was sent, only the reader can say that it is fine to send it [again]. */
-@Composable
-private fun Trouble(text: String, unsure: Boolean, modifier: Modifier = Modifier, again: () -> Unit) {
-    if (text.isEmpty()) return
-    Column(modifier.padding(bottom = 8.dp)) {
-        Label(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.danger)
-        if (unsure) Pill("I looked. Send it", Modifier.padding(top = 4.dp), quiet = true, action = again)
-    }
-}
-
-/** An answer to a post or to a comment. */
-class ReplyScreen(private val id: String, private val post: String, private val path: String, private val sub: String, private val title: String, private val author: String? = null) : Screen {
-    override val key = "reply:$id"
-    override val bare = true
-    override val rises = true
-    private var text by mutableStateOf("")
-    private var busy by mutableStateOf(false)
-    private var trouble by mutableStateOf("")
-    private var unsure by mutableStateOf(false)
-
-    @Composable
-    override fun Draw(app: App, live: Live) {
-        val field = remember { FocusRequester() }
-        LaunchedEffect(Unit) {
-            if (text.isEmpty()) text = live.drafts[key].orEmpty()
-            // Reddit's own form is opened while the reader writes, so sending does not wait for it.
-            live.scope.launch { live.desk.open(path) }
-            delay(280)
-            runCatching { field.requestFocus() }
-        }
-        Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-            WriteBar(app, if (author == null) "Add a comment" else "Reply", "Send", text.isNotBlank(), busy) { send(app, live) }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
-                author?.let { Label("u/$it", Modifier.padding(bottom = 4.dp), 13, colors.quiet, FontWeight.SemiBold) }
-                Label(title, size = 15, color = colors.quiet, weight = if (author == null) FontWeight.SemiBold else FontWeight.Normal, lines = 8, height = 21f)
-                Divider(Modifier.padding(vertical = 12.dp))
-                Trouble(trouble, unsure) { send(app, live, true) }
-                Field(text, { text = it }, if (author == null) "What do you think?" else "Your reply", Modifier.heightIn(min = 160.dp).focusRequester(field), size = 17, plain = true, enabled = !busy)
-            }
-        }
-    }
-
-    private fun send(app: App, live: Live, sure: Boolean = false) {
-        if (busy) return
-        busy = true
-        trouble = ""
-        live.actions.go {
-            val words = text.trim()
-            try {
-                val ended = if (live.desk.open(path)) live.actions.press("post", JSONObject().put("kind", "comment").put("id", id), words, sure = sure) else Ended(Outcome.FAILED)
-                unsure = ended.outcome == Outcome.UNSURE
-                if (ended.outcome != Outcome.DONE) { trouble = word(ended); live.desk.left(); return@go }
-                live.drafts.remove(key)
-                val self = live.account.self
-                val new = ended.result
-                if (new.isNotEmpty()) live.marks.of(new).let { it.vote = 1; it.score = 1; it.replies = true; it.at = System.currentTimeMillis() }
-                if (new.isNotEmpty()) app.visits.stack.filterIsInstance<ThreadScreen>().filter { it.id == post }.forEach {
-                    it.added(Remark(new, id, post, self?.name.orEmpty(), "", System.currentTimeMillis(), false, 1, false, 0, 1, false, false, false, false, false, "", path, false, false, true, false, false, paragraphs(words), false))
-                }
-                if (app.visits.top === this@ReplyScreen) app.leave()
-                app.tell("Your comment is on Reddit")
-            } finally { busy = false }
-        }
-    }
-
-    override val steady get() = true
-
-    override fun back(app: App) = busy || app.leaving(key, text, text.isNotBlank())
-}
-
-private val COVERED = Regex(">!(.+?)!<")
-
-/** Words the reader wrote, as the rows of a body until Reddit's own copy is read. Only spoilers are worth marking here. */
-internal fun paragraphs(text: String) = text.split(Regex("\n\\s*\n")).filter { it.isNotBlank() }.map { part ->
-    val marks = mutableListOf<Mark>()
-    var cut = 0
-    val shown = COVERED.replace(part) { found ->
-        val start = found.range.first - cut
-        cut += 4
-        marks += Mark(start, start + found.groupValues[1].length, SPOILER, "")
-        found.groupValues[1]
-    }
-    Block("p", 0, 0, false, Words(shown, marks), "", "", 0f, emptyList())
-}
-
-/** New words for something the reader wrote before. [link] is its own address, and [cut] says that [body] is not all of it. */
-class EditScreen(private val id: String, private val sub: String, private val link: String, body: List<Block>?, cut: Boolean, private val edited: String? = null) : Screen {
-    override val key = "edit:$id"
-    /** A post is edited on its own page, and a comment is not. */
-    private val whole = id.startsWith("t3_")
-    private val path = "/r/$sub/comments/${id.removePrefix("t3_")}/"
-    override val bare = true
-    override val rises = true
-    private var body by mutableStateOf(body)
-    /** Saving here would throw away the end that never arrived. */
-    private var cut by mutableStateOf(cut)
-    private var before = edited ?: plain(body.orEmpty())
-    private var text by mutableStateOf(before)
-    /** A list shows only the start of a post, or nothing of a covered one. Its words are read before they can be changed. */
-    private var waiting by mutableStateOf(whole && body == null && edited == null)
-    private var busy by mutableStateOf(false)
-    private var trouble by mutableStateOf("")
-    /** Pictures, lists and bold words would be lost here, because this page only knows plain text. */
-    private val rich get() = edited == null && body.orEmpty().any { it.type != "p" || it.words.marks.isNotEmpty() || it.quoted }
-
-    private val short get() = cut && edited == null
-
-    @Composable
-    override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-        val field = remember { FocusRequester() }
-        LaunchedEffect(Unit) { if (waiting) fill(live); live.drafts[key]?.let { text = it }; if (whole) live.scope.launch { live.desk.open(path) }; delay(280); runCatching { field.requestFocus() } }
-        WriteBar(app, if (whole) "Edit post" else "Edit comment", "Save", !waiting && !short && text.isNotBlank() && text != before, busy) { send(app, live) }
-        if (waiting) Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (trouble.isEmpty()) Label("Loading your post", size = 15, color = colors.quiet)
-            else { Label(trouble, size = 15, color = colors.quiet); Pill("Try again") { live.scope.launch { fill(live) } } }
-        } else if (short) Blank("This is too long to edit here", "Reddit has all of it.", action = "Edit on Reddit") { app.leave(); app.reveal(link, "Edit") }
-        else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
-            if (rich) Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).background(colors.unread, RoundedCornerShape(12.dp)).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Label("Links, lists and bold words are lost when you save here.", Modifier.weight(1f), 14)
-                Pill("Edit on Reddit", quiet = true) { app.leave(); app.reveal(link, "Edit") }
-            }
-            if (trouble.isNotEmpty()) Label(trouble, Modifier.padding(bottom = 8.dp), 14, colors.danger)
-            Field(text, { text = it }, "Your words", Modifier.heightIn(min = 200.dp).focusRequester(field), size = 17, plain = true, enabled = !busy)
-        }
-    }
-
-    private suspend fun fill(live: Live) {
-        trouble = ""
-        val post = live.reader.read("post", "id" to id).rows.firstOrNull() as? Post
-        if (post == null) { trouble = "Your post didn’t load."; return }
-        body = post.body.orEmpty()
-        cut = post.cut
-        before = plain(body.orEmpty())
-        text = before
-        waiting = false
-    }
-
-    private fun send(app: App, live: Live) {
-        if (busy) return
-        busy = true
-        trouble = ""
-        live.actions.go {
-            try {
-                val words = text.trim()
-                val ended = if (!whole) live.actions.press("send", JSONObject().put("kind", "editComment").put("id", id).put("sub", sub), words)
-                    else if (live.desk.open(path)) live.actions.press("post", JSONObject().put("kind", "editPost").put("id", id), words) else Ended(Outcome.FAILED)
-                if (whole) live.desk.left()
-                if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@go }
-                live.drafts.remove(key)
-                live.marks.of(id).let { it.edited = words; it.at = System.currentTimeMillis() }
-                if (app.visits.top === this@EditScreen) app.leave()
-                app.tell("Saved")
-            } finally { busy = false }
-        }
-    }
-
-    override val steady get() = true
-
-    override fun back(app: App) = busy || app.leaving(key, text, text != before)
-}
-
-/** One line or a few, for a setting. [save] says whether Reddit took it. */
-class WriteScreen(private val title: String, private val detail: String, private val before: String, private val most: Int, private val save: suspend (String) -> Boolean) : Screen {
-    override val key = "write:$title"
-    override val bare = true
-    override val rises = true
-    private var text by mutableStateOf(before)
-    private var busy by mutableStateOf(false)
-
-    @Composable
-    override fun Draw(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-        val field = remember { FocusRequester() }
-        LaunchedEffect(Unit) { delay(280); runCatching { field.requestFocus() } }
-        WriteBar(app, title, "Save", text != before && text.length <= most, busy) {
-            busy = true
-            live.actions.go { try { if (save(text.trim()) && app.visits.top === this@WriteScreen) app.leave() } finally { busy = false } }
-        }
-        Column(Modifier.padding(16.dp)) {
-            Field(text, { text = it }, title, Modifier.focusRequester(field), one = most <= 40, enabled = !busy)
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Label(detail, Modifier.weight(1f), 13, colors.quiet)
-                Label("${text.length} of $most", size = 13, color = if (text.length > most) colors.danger else colors.quiet)
-            }
-        }
-    }
-
-    override val steady get() = true
-
-    override fun back(app: App): Boolean {
-        if (busy) return true
-        if (text == before) return false
-        app.ask("Discard this change?", "Nothing is saved yet.", "Discard") { app.leave() }
-        return true
-    }
-}
-
-/** A message to a person, as `u/name`, or to the moderators of a community, as `r/name`. */
-class MessageScreen(private val to: String = "", title: String = "") : Screen {
-    override val key = "message:${to.lowercase()}"
-    override val bare = true
-    override val rises = true
-    private var name by mutableStateOf(to)
-    private var title by mutableStateOf(title)
-    private val first = title
-    private var text by mutableStateOf("")
-    private var busy by mutableStateOf(false)
-    private var trouble by mutableStateOf("")
-    private var unsure by mutableStateOf(false)
-    private val known = Regex("[ur]/[\\w-]{2,}")
-
-    @Composable
-    override fun Draw(app: App, live: Live) {
-        LaunchedEffect(Unit) {
-            live.drafts[key]?.let { if (text.isEmpty()) JSONObject(it).let { old -> name = old.optString("to"); title = old.optString("title"); text = old.optString("text") } }
-            if (to.isNotEmpty()) live.scope.launch { live.desk.open(address(to)) }
-        }
-        Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-            WriteBar(app, if (to.startsWith("r/")) "Message mods" else "New message", "Send", known.matches(whom()) && title.isNotBlank() && text.isNotBlank() && text.length <= 10_000, busy) { send(app, live) }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
-                Trouble(trouble, unsure) { send(app, live, true) }
-                if (to.isEmpty()) Field(name, { name = it.trim() }, "To: u/name or r/community", Modifier.padding(bottom = 12.dp), one = true, enabled = !busy, capitals = false)
-                else Label("To $to", Modifier.padding(bottom = 12.dp), 15, colors.quiet, FontWeight.SemiBold)
-                Field(title, { title = it.replace('\n', ' ').take(100) }, "Subject", size = 19, weight = FontWeight.SemiBold, plain = true, enabled = !busy)
-                Divider(Modifier.padding(vertical = 8.dp))
-                Field(text, { text = it }, "Message", Modifier.heightIn(min = 160.dp), size = 16, plain = true, enabled = !busy)
-            }
-        }
-    }
-
-    /** A name without its first letters is a person's. */
-    private fun whom() = name.trim('/', ' ').let { if (it.startsWith("u/") || it.startsWith("r/")) it else "u/$it" }
-    private fun address(whom: String) = "/message/compose/?to=$whom"
-
-    private fun send(app: App, live: Live, sure: Boolean = false) {
-        if (busy) return
-        busy = true
-        trouble = ""
-        live.actions.go {
-            try {
-                val whom = whom()
-                val ended = if (live.desk.open(address(whom))) live.actions.press("post", JSONObject().put("kind", "message").put("id", whom).put("title", title.trim()), text.trim(), sure = sure) else Ended(Outcome.FAILED)
-                live.desk.left()
-                unsure = ended.outcome == Outcome.UNSURE
-                if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@go }
-                live.drafts.remove(key)
-                if (app.visits.top === this@MessageScreen) app.leave()
-                app.tell("Your message is sent")
-            } finally { busy = false }
-        }
-    }
-
-    override val steady get() = true
-
-    override fun back(app: App) = busy || app.leaving(key, JSONObject().put("to", name).put("title", title).put("text", text).toString(), text.isNotBlank() || title != first || name != to)
-}
-
 /** A new post. The form on Reddit is filled and pressed from here. With [cross] it shares that post in another community. */
-class ComposeScreen(sub: String, private val cross: Post? = null) : Screen {
-    override val key = if (cross == null) "compose" else "crosspost:${cross.id}"
+
+class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: String? = null) : Screen {
+    override val key = if (cross == null) savedKey ?: "compose:${java.util.UUID.randomUUID()}" else "crosspost:${cross.id}"
     override val bare = true
     override val rises = true
-    private enum class Kind(val label: String, val glyph: Glyph, val word: String) { TEXT("Text", Icons.Text, "TEXT"), PHOTO("Pictures", Icons.Photo, "IMAGE"), VIDEO("Video", Icons.Film, "VIDEO"), LINK("Link", Icons.Link, "LINK") }
-    /** The most files one post takes. Reddit allows 20 pictures, and the page can be given 16 at a time. */
+    /** One transfer to the page can carry up to 16 files. */
     private val most get() = if (kind == Kind.VIDEO) 1 else 16
     private val files get() = kind == Kind.PHOTO || kind == Kind.VIDEO
-    private class Shot(val file: FileGrant) { var picture by mutableStateOf<Bitmap?>(null) }
 
     /** The community, or `u_name` for the reader's own profile. */
     private var sub by mutableStateOf(sub)
     private val person get() = sub.startsWith("u_")
     private val place get() = if (person) "u/${sub.drop(2)}" else "r/$sub"
     private val form get() = if (person) "/user/${sub.drop(2)}/submit/" else "/r/$sub/submit/"
+    private val target get() = Actions.target("post", form)
     private var kind by mutableStateOf(Kind.TEXT)
     private var title by mutableStateOf(cross?.title.orEmpty())
-    private var body by mutableStateOf("")
+    private val body = Script()
     private var link by mutableStateOf("")
     private val shots = mutableStateListOf<Shot>()
+    /** What was said about pictures that are gone, because the phone does not lend them again after a restart. */
+    private var unassigned by mutableStateOf("")
+    private val options = mutableStateListOf("", "")
+    private var days by mutableIntStateOf(3)
     private var flair by mutableStateOf<Flair?>(null)
+    private var savedFlair: String? = null
     private var adult by mutableStateOf(false)
     private var spoiler by mutableStateOf(false)
-    private var choosing by mutableStateOf(sub.isEmpty())
-    private var filter by mutableStateOf("")
-    private var others by mutableStateOf<List<Community>>(emptyList())
-    private var busy by mutableStateOf("")
-    private var trouble by mutableStateOf("")
-    private var unsure by mutableStateOf(false)
+    private var affiliate by mutableStateOf(false)
+    private var replies by mutableStateOf(true)
+    private var paper by mutableStateOf<LocalData.Paper?>(null)
+    /** The draft is in place. What is written or chosen before that would be lost to it, so nothing can be. */
+    private var ready by mutableStateOf(false)
+    /** What the stored draft looks like in here. It stays as it was stored until the reader changes something. */
+    private var untouched: String? = null
+    /** How many pictures the draft had. The reader has to pick them again. */
+    private var missing by mutableIntStateOf(0)
+
     /** What this community lets people post, and its flairs. */
     private var rules by mutableStateOf<Answer?>(null)
-    /** Reddit's form already has the pictures, so they are not given to it twice. */
-    private var given = false
+    private var rulesAttempt by mutableIntStateOf(0)
+    private var rulesFailed by mutableStateOf(false)
+    /** The community takes no posts from this account. */
+    private var barred by mutableStateOf(false)
+
+    private var busy by mutableStateOf("")
+    private var trouble by mutableStateOf("")
+    private var refusal by mutableStateOf("")
+    private var selectionKind: Kind? = null
+
+    private val titleLimit get() = rules?.head?.optInt("titleLimit")?.takeIf { it > 0 } ?: 300
+    private val needsFlair get() = rules?.head?.optBoolean("required") == true
+    private val needsBody get() = kind == Kind.TEXT && cross == null && rules?.head?.optBoolean("body") == true
+    private val changed get() = title != cross?.title.orEmpty() || body.text.isNotBlank() || link.isNotBlank() || shots.isNotEmpty() || unassigned.isNotEmpty() || missing > 0 ||
+        options.size != 2 || options.any { it.isNotBlank() } || days != 3 || flair != null || adult || spoiler || affiliate || !replies
 
     private val types get() = rules?.head?.optJSONArray("types")?.words().orEmpty()
-    private fun allowed(one: Kind) = cross != null || types.isEmpty() || one.word in types || one == Kind.PHOTO && "GALLERY" in types
-    private val ready get() = sub.isNotEmpty() && title.isNotBlank() && title.length <= 300 && when (kind) {
-        Kind.TEXT -> cross != null || rules?.head?.optBoolean("body") != true || body.isNotBlank()
-        Kind.PHOTO, Kind.VIDEO -> shots.isNotEmpty()
-        Kind.LINK -> Regex("https?://\\S+\\.\\S+").matches(link.trim())
-    } && (flair != null || rules?.head?.optBoolean("required") != true)
+    private fun allowed(one: Kind) = one == Kind.POLL || cross != null || types.isEmpty() || one.word in types || one == Kind.PHOTO && "GALLERY" in types
+
+    /** What has to change before Reddit can be asked to take this. */
+    private fun lacks() = buildList {
+        if (title.length > titleLimit) add("Titles can have up to $titleLimit characters.")
+        if (needsFlair && flair == null) add("Choose a flair.")
+        if (!allowed(kind)) add("$place doesn’t take this kind of post.")
+        when (kind) {
+            Kind.TEXT -> if (needsBody && body.text.isBlank()) add("Write some body text.")
+            Kind.PHOTO -> if (shots.isEmpty()) add("Add a picture.") else if (!shots.all { it.good }) add("One picture’s link isn’t a complete web address.")
+            Kind.VIDEO -> if (shots.isEmpty()) add("Add a video.")
+            Kind.LINK -> if (!Regex("https?://\\S+\\.\\S+").matches(link.trim())) add("Enter a complete web address.")
+            Kind.POLL -> Unit
+        }
+    }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         LaunchedEffect(Unit) {
             live.mine.start()
-            live.drafts[key]?.let { restore(it) }
+            live.drafts.ready()
+            if (paper == null) paper = live.drafts.paper(key, reads = ::formDraft)?.also { it.text?.let { saved -> restore(saved); untouched = kept() } }
+            ready = true
+            snapshotFlow { if (busy.isEmpty() && !live.account.covered) kept() else null }.collect { value ->
+                if (value == null || value == untouched) return@collect
+                untouched = null
+                if (app.visits.top === this@ComposeScreen && !live.account.covered && busy.isEmpty()) live.store(paper) { if (changed) kept() else "" }
+            }
         }
-        LaunchedEffect(sub) {
+        LaunchedEffect(sub, rulesAttempt, ready) {
+            if (!ready) return@LaunchedEffect
             rules = null
+            rulesFailed = false
+            barred = false
             if (sub.isEmpty()) return@LaunchedEffect
             val found = live.reader.read("flairs", "name" to sub)
-            if (found.good) { rules = found; if (!allowed(kind)) kind = Kind.entries.firstOrNull(::allowed) ?: kind }
-            else if (found.status == "gate") trouble = "Reddit doesn’t let you post in $place"
+            if (found.good) {
+                val same = untouched == kept()
+                rules = found
+                if (!allowed(kind)) kind = Kind.entries.firstOrNull(::allowed) ?: kind
+                if (!found.head.optBoolean("affiliate")) affiliate = false
+                savedFlair?.let { id -> flair = found.rows.filterIsInstance<Flair>().find { it.id == id } }
+                savedFlair = null
+                // What the community's rules change here is not the reader's edit.
+                if (same) untouched = kept()
+            } else if (found.status == "gate") barred = true else rulesFailed = true
         }
-        if (choosing) Picker(app, live) else Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-            WriteBar(app, if (cross == null) "New post" else "Crosspost", "Post", ready, busy.isNotEmpty()) { send(app, live) }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
-                val idle = busy.isEmpty()
-                Row(Modifier.clip(CircleShape).background(colors.field).clickable(idle, role = Role.Button) { choosing = true }.heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(live.mine.communities.find { it.name.equals(sub, true) }?.icon.orEmpty(), 24.dp, Modifier.padding(end = 8.dp), sub)
-                    Label(place, size = 15, weight = FontWeight.Bold)
-                    Icon(Icons.Down, colors.quiet, Modifier.padding(start = 6.dp), 16.dp)
+        val idle = ready && busy.isEmpty()
+        // They follow the title, and the page around it is only drawn again when they turn.
+        val filled by remember { derivedStateOf { sub.isNotEmpty() && title.isNotBlank() } }
+        val worth by remember { derivedStateOf { changed } }
+        Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
+            if (kind == Kind.POLL) WriteBar(app, "New post", "Keep draft", ready && worth, { DraftsLink(app, idle) }) { app.keepDraft(paper, ::kept) }
+            else WriteBar(app, if (cross == null) "New post" else "Crosspost", "Open Reddit", idle && filled, { if (cross == null) DraftsLink(app, idle) }) { check(app, live) }
+            Unsaved(app, live, paper, ::kept)
+            Row(Modifier.fillMaxWidth().background(colors.page).ruled().heightIn(min = 52.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clickable(idle, role = Role.Button, onClickLabel = "Choose where to post") { app.show(long = true) { Picking(app, live, if (cross == null) "Post to" else "Crosspost to") { go(it) } } }.heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (sub.isEmpty()) Icon(Icons.Communities, colors.accent, Modifier.padding(end = 10.dp), 22.dp)
+                    else Avatar(if (person) live.mine.picture else live.mine.communities.find { it.name.equals(sub, true) }?.icon.orEmpty(), 30.dp, Modifier.padding(end = 10.dp), if (person) sub.drop(2) else sub, square = !person)
+                    Label(if (sub.isEmpty()) "Choose a community" else place, Modifier.weight(1f, false), 15, weight = FontWeight.Bold, lines = 1)
+                    Icon(Icons.Down, colors.quiet, Modifier.padding(start = 8.dp), 18.dp)
                 }
-                if (cross == null) Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
-                    for (one in Kind.entries) if (allowed(one)) Chip(one.label, glyph = one.glyph, on = one == kind) { if (idle && one != kind) turn(live, one) }
-                }
-                if (busy.isNotEmpty()) Label(busy, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, colors.quiet)
-                Trouble(trouble, unsure, Modifier.padding(top = 8.dp)) { send(app, live, true) }
-                Field(title, { title = it.replace('\n', ' ') }, "Title", Modifier.padding(top = 12.dp), size = 21, weight = FontWeight.SemiBold, plain = true, enabled = idle)
-                if (title.length > 250) Label("${title.length} of 300", size = 13, color = if (title.length > 300) colors.danger else colors.quiet)
-                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                    val flairs = rules?.rows.orEmpty().filterIsInstance<Flair>()
-                    if (flairs.isNotEmpty()) Chip(flair?.text ?: if (rules?.head?.optBoolean("required") == true) "Add a flair (needed)" else "Add a flair", glyph = Icons.Tag, on = flair != null, more = true) {
-                        app.show {
-                            SheetTitle("Flair")
-                            SheetChoice("None", flair == null) { flair = null; app.hide() }
-                            for (one in flairs) SheetChoice(one.text, flair?.id == one.id) { flair = one; app.hide() }
-                        }
-                    }
-                    Chip("NSFW", on = adult) { if (idle) adult = !adult }
-                    if (rules?.head?.optBoolean("spoilers", true) != false) Chip("Spoiler", on = spoiler) { if (idle) spoiler = !spoiler }
-                }
-                Divider(Modifier.padding(vertical = 8.dp))
-                cross?.let { CrossBox(app, it.shared, Modifier.padding(bottom = 12.dp), opens = false) }
-                when (kind) {
-                    Kind.LINK -> Field(link, { link = it.trim() }, "https://", Modifier.padding(bottom = 12.dp), one = true, glyph = Icons.Link, type = KeyboardType.Uri, enabled = idle)
-                    Kind.PHOTO, Kind.VIDEO -> Shots(app, live, idle)
-                    Kind.TEXT -> Unit
-                }
-                Field(body, { body = it }, if (rules?.head?.optBoolean("body") == true && kind == Kind.TEXT && cross == null) "Body" else "Body (optional)", Modifier.heightIn(min = 160.dp), size = 16, plain = true, enabled = idle)
+                if (sub.isNotEmpty() && !person) TextButton("Rules", size = 14) { openRules(app, live) }
             }
+            AnimatedVisibility(busy.isNotEmpty(), enter = Motion.unfold(), exit = Motion.fold()) {
+                var last by remember { mutableStateOf("") }
+                if (busy.isNotEmpty()) last = busy
+                Row(Modifier.fillMaxWidth().background(colors.unread).ruled().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Label(last, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, 14, weight = FontWeight.Medium)
+                }
+            }
+            if (barred) Banner("$place doesn’t take posts from this account.", glyph = Icons.Block, action = "Why?") { app.barred(sub) }
+            if (rulesFailed) Banner("Couldn’t check what $place takes.", glyph = Icons.Warn, action = "Try again") { rulesAttempt++ }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                if (cross == null) Kinds(kind, ::allowed) { one ->
+                    if (!allowed(one)) app.tell("$place doesn’t take this kind of post") else if (idle && one != kind) turn(app, live, one)
+                }
+                Heading(app, live, idle)
+                Divider()
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Trouble(app, trouble, target, heading = refusal)
+                    Attached(app, live, idle)
+                    if (cross == null || body.text.isNotEmpty()) ScriptField(body, if (needsBody) "Body text" else "Body text (optional)", Modifier.heightIn(min = 160.dp), 16, idle)
+                    if (kind != Kind.POLL) HandNote(Modifier.padding(top = 10.dp), again())
+                }
+            }
+            if (cross == null || body.text.isNotEmpty()) Tools(app, body, idle, post = true) else Spacer(Modifier.navigationBarsPadding())
         }
     }
 
     @Composable
-    private fun Shots(app: App, live: Live, idle: Boolean) = Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
-        for (shot in shots) Box(Modifier.size(112.dp).clip(RoundedCornerShape(12.dp)).background(colors.field)) {
-            shot.picture?.let { Image(it.asImageBitmap(), if (kind == Kind.VIDEO) "Video to post" else "Picture to post", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: Icon(Icons.Film, colors.quiet, Modifier.align(Alignment.Center))
-            if (idle) Box(Modifier.align(Alignment.TopEnd)) { Box(Modifier.align(Alignment.Center).size(28.dp).background(Color(0x99000000), CircleShape)); Tap(Icons.Close, if (kind == Kind.VIDEO) "Remove this video" else "Remove this picture", tint = Color.White, size = 18.dp) { shots -= shot; live.scope.launch { free(live, shot) }; if (given) { given = false; live.desk.left(); clear(live); if (kind == Kind.PHOTO) trouble = "Pick the pictures again" } } }
+    private fun DraftsLink(app: App, enabled: Boolean) = TextButton("Drafts", enabled = enabled, size = 14) { app.open(DraftsScreen(key)) }
+
+    /** The title with its length, and the flair and tags under it. */
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun Heading(app: App, live: Live, idle: Boolean) = Column(Modifier.fillMaxWidth().padding(top = if (cross == null) 4.dp else 14.dp)) {
+        val over = title.length > titleLimit
+        Field(title, { title = it.replace('\n', ' ') }, "Title", Modifier.padding(horizontal = 16.dp), size = 21, weight = FontWeight.Bold, plain = true, enabled = idle)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Label(if (over) "Titles here can have up to $titleLimit characters" else "", Modifier.weight(1f), 13, colors.danger, FontWeight.Medium)
+            Label("${title.length}/$titleLimit", size = 12, color = if (over) colors.danger else colors.quiet, mono = true)
         }
-        if (shots.size < most) Column(Modifier.size(112.dp).clip(RoundedCornerShape(12.dp)).background(colors.field).clickable(idle && !given, role = Role.Button) { pick(app, live) }, Arrangement.Center, Alignment.CenterHorizontally) {
-            Icon(Icons.Plus, colors.strong)
-            Label("Add", Modifier.padding(top = 4.dp), 14, colors.strong, FontWeight.Bold)
+        val tags = listOfNotNull(flair?.text, "Adult (18+)".takeIf { adult }, "Spoiler".takeIf { spoiler }, "Brand affiliate".takeIf { affiliate }, "Replies off".takeIf { !replies })
+        if (tags.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 16.dp).padding(top = 6.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+            for (tag in tags) Label(tag, Modifier.background(colors.field, colors.box).padding(horizontal = 7.dp, vertical = 3.dp), 12, weight = FontWeight.Bold)
+        }
+        Row(Modifier.clickable(idle, role = Role.Button) { tag(app) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Tag, colors.accent, Modifier.padding(end = 8.dp), 17.dp)
+            Label("Flair and tags", size = 14, color = colors.accent, weight = FontWeight.Bold)
         }
     }
 
-    private suspend fun free(live: Live, shot: Shot) { try { live.session.release(shot.file) } catch (_: ClientFailure) { } catch (_: FileFailure) { } }
-    private fun clear(live: Live) { val old = shots.toList(); shots.clear(); live.scope.launch { old.forEach { free(live, it) } } }
+    private fun tag(app: App) { if (sub.isEmpty()) app.tell("Choose a community first") else app.show { Tagging(app) } }
 
-    /** Pictures and a video go into different fields of Reddit's form, so changing between them starts over. */
-    private fun turn(live: Live, next: Kind) {
-        if (shots.isNotEmpty() && next != Kind.TEXT && next != Kind.LINK) { clear(live); given = false; live.desk.left() }
-        kind = next
+    @Composable
+    private fun ColumnScope.Tagging(app: App) {
+        SheetTitle("Flair and tags")
+        val flairs = rules?.rows.orEmpty().filterIsInstance<Flair>()
+        when {
+            rules == null && !rulesFailed && !barred -> Label("Loading the flairs of $place…", Modifier.padding(16.dp), 14, colors.quiet)
+            flairs.isNotEmpty() -> Flairs(flairs, { it.id == flair?.id }, needsFlair) { flair = it }
+        }
+        Toggle("Adult (18+)", on = adult) { adult = it }
+        if (rules?.head?.optBoolean("spoilers", true) != false) Toggle("Spoiler", on = spoiler) { spoiler = it }
+        if (rules?.head?.optBoolean("affiliate") == true) Toggle("Brand affiliate", "You’re paid or gain from this", affiliate) { affiliate = it }
+        Toggle("Reply notifications", on = replies) { replies = it }
+        Pill("Done", Modifier.padding(horizontal = 16.dp, vertical = 12.dp), wide = true) { app.hide() }
+    }
+
+    /** What the post carries besides its words. */
+    @Composable
+    private fun Attached(app: App, live: Live, idle: Boolean) {
+        cross?.let { Origin(it, Modifier.padding(bottom = 14.dp)) }
+        when (kind) {
+            Kind.LINK -> Entry("Link", modifier = Modifier.padding(bottom = 16.dp)) { Field(link, { link = it.trim() }, "https://", one = true, type = KeyboardType.Uri, capitals = false, enabled = idle) }
+            Kind.PHOTO -> {
+                if (unassigned.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(bottom = 14.dp).background(colors.unread, colors.box).padding(14.dp)) {
+                    Label("Your captions were kept, but the pictures have to be picked again.", size = 14)
+                    Label(unassigned, Modifier.padding(top = 6.dp), 14, colors.quiet)
+                    Row { TextButton("Copy captions", Modifier.offset(x = (-12).dp), size = 14) { app.copy(unassigned, "Captions") }; TextButton("Remove", enabled = idle, size = 14) { unassigned = "" } }
+                }
+                ShotGrid(shots, idle, idle, if (shots.size < most) ({ pick(app, live) }) else null, { drop(live, it) }) { app.open(CaptionScreen(it, shots.indexOf(it) + 1, shots.size)) }
+                Label("${shots.size} of $most." + if (shots.isEmpty()) "" else " Hold to reorder, tap to add a caption.", Modifier.padding(top = 10.dp, bottom = 14.dp), 14, colors.quiet)
+            }
+            Kind.VIDEO -> Column(Modifier.padding(bottom = 14.dp)) {
+                val video = shots.firstOrNull()
+                if (video != null) VideoShot(video, idle) { drop(live, video) }
+                else Pill("Choose a video", quiet = true, enabled = idle, glyph = Icons.Film, wide = true) { pick(app, live) }
+            }
+            Kind.POLL -> Choices(app, idle)
+            Kind.TEXT -> Unit
+        }
+    }
+
+    @Composable
+    private fun Choices(app: App, idle: Boolean) = Column(Modifier.padding(bottom = 14.dp)) {
+        options.forEachIndexed { index, option ->
+            Entry("Option ${index + 1}", modifier = Modifier.padding(bottom = 12.dp)) {
+                Field(option, { options[index] = it }, "Add an option", one = true, enabled = idle) { if (options.size > 2) Tap(Icons.Close, "Remove option ${index + 1}", tint = colors.quiet, size = 18.dp) { if (idle) options.removeAt(index) } }
+            }
+        }
+        if (options.size < 6) Pill("Add an option", quiet = true, enabled = idle, glyph = Icons.Plus, height = 44.dp) { options.add("") }
+        Box(Modifier.padding(vertical = 8.dp)) {
+            Way("Ends after", counted(days.toLong(), "day"), glyph = Icons.Clock) {
+                if (idle) app.show {
+                    SheetTitle("Poll ends after")
+                    for (value in 1..7) SheetChoice(counted(value.toLong(), "day"), days == value) { days = value; app.hide() }
+                }
+            }
+        }
+        Label("Reddit’s phone site can’t publish polls. Keep this as a draft, or copy it to post from a computer.", size = 14, color = colors.quiet, height = 21f)
+        TextButton("Copy poll", Modifier.offset(x = (-12).dp), enabled = title.isNotBlank() && options.all { it.isNotBlank() }, size = 14) { app.copy(draftCopy(title, body.text, "", "", options, days), "Poll") }
+    }
+
+    private fun openRules(app: App, live: Live) {
+        val name = sub
+        live.scope.launch {
+            val found = live.reader.read("about", "name" to name)
+            val list = found.rows.filterIsInstance<Rule>()
+            if (app.visits.top !== this@ComposeScreen) return@launch
+            if (list.isNotEmpty()) app.open(RulesScreen(name, list))
+            else if (read(found)) app.tell("r/$name lists no rules")
+            else app.tell("The rules couldn’t be read here", "Open Reddit") { app.reveal(rulesOf(name), "r/$name rules") }
+        }
+    }
+
+    /** Whether this answer really has the rules, and not only the rest about the community. */
+    private fun read(found: Answer) = found.good && found.head.opt("rules") != false
+
+    /** Says what is missing, and shows the rules before the first post in a community. */
+    private fun check(app: App, live: Live) {
+        if (!ready || busy.isNotEmpty()) return
+        if (barred) return app.barred(sub)
+        if (rules == null) {
+            if (rulesFailed) rulesAttempt++
+            return app.tell("Still checking what $place takes. Try again in a moment")
+        }
+        val lacks = lacks()
+        if (lacks.isNotEmpty()) { refusal = "This isn’t ready to post yet"; trouble = lacks.joinToString(" "); return }
         trouble = ""
+        val name = sub
+        if (person || live.data.list("rulesread").any { it.equals(name, true) }) return send(app, live)
+        busy = "Checking the rules…"
+        live.scope.launch {
+            val found = live.reader.read("about", "name" to name)
+            busy = ""
+            if (app.visits.top !== this@ComposeScreen || sub != name) return@launch
+            val list = found.rows.filterIsInstance<Rule>()
+            if (list.isEmpty() && read(found)) return@launch send(app, live)
+            if (list.isEmpty()) return@launch app.show {
+                SheetTitle("Before you post in r/$name")
+                Label("The rules of this community couldn’t be read here.", Modifier.padding(horizontal = 16.dp, vertical = 11.dp), 15, height = 22f)
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
+                    Pill("Read them on Reddit", wide = true) { app.hide(); app.reveal(rulesOf(name), "r/$name rules") }
+                    Pill("Go on without them", quiet = true, wide = true) { app.hide(); send(app, live) }
+                }
+            }
+            app.show {
+                SheetTitle("Before you post in r/$name")
+                for (rule in list) Column(Modifier.fillMaxWidth().ruled().padding(horizontal = 16.dp, vertical = 11.dp)) {
+                    Label(rule.title, size = 15, weight = FontWeight.Bold)
+                    if (rule.body.isNotEmpty()) Label(plain(rule.body), Modifier.padding(top = 2.dp), 14, colors.quiet, lines = 3)
+                }
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
+                    Pill("Open Reddit", wide = true) { app.hide(); live.data.remember("rulesread", name, 200); send(app, live) }
+                    Pill("Go back", wide = true, quiet = true) { app.hide() }
+                }
+            }
+        }
+    }
+
+    /** What was chosen here that Reddit's form does not get from its address or from the copied words. */
+    private fun again() = listOfNotNull("the video".takeIf { kind == Kind.VIDEO && shots.isNotEmpty() }, "the pictures".takeIf { kind == Kind.PHOTO && shots.isNotEmpty() },
+        "your flair and tags".takeIf { flair != null || adult || spoiler || affiliate || !replies }).joinToString(" and ")
+
+    private fun notes() = shots.mapIndexedNotNull { i, shot -> shot.note().takeIf { it.isNotEmpty() }?.let { "Picture ${i + 1} · $it" } }.joinToString("\n\n")
+    private fun keepNotes() { unassigned = listOf(unassigned, notes()).filter { it.isNotBlank() }.joinToString("\n\n") }
+
+    private suspend fun free(live: Live, shot: Shot) { try { live.session.release(shot.file) } catch (_: ClientFailure) { } catch (_: FileFailure) { } }
+    private fun clear(live: Live) { selectionKind = null; val old = shots.toList(); shots.clear(); live.scope.launch { old.forEach { free(live, it) } } }
+
+    private fun drop(live: Live, shot: Shot) {
+        shots -= shot
+        live.scope.launch { free(live, shot) }
+    }
+
+    private fun say(text: String, title: String = "") { refusal = title; trouble = text }
+
+    /** A post has pictures or a video, never both, so changing between them asks before the picked ones go. */
+    private fun turn(app: App, live: Live, next: Kind) {
+        if (shots.isNotEmpty() && next != selectionKind && (next == Kind.PHOTO || next == Kind.VIDEO)) {
+            val what = if (selectionKind == Kind.VIDEO) "the video" else "the pictures"
+            return app.ask("Remove $what you picked?", "A post can have pictures or a video. Captions are kept.", "Remove", danger = true) { keepNotes(); clear(live); kind = next; say("") }
+        }
+        kind = next
+        say("")
+    }
+
+    private fun go(to: String) {
+        if (!to.equals(sub, true)) {
+            rules = null; savedFlair = null; flair = null
+            say("")
+        }
+        sub = to
     }
 
     /** Files are lent only to the page that is open then, so Reddit's form is opened before the picker. */
     private fun pick(app: App, live: Live) {
-        busy = "Opening Reddit’s form…"
-        trouble = ""
+        if (sub.isEmpty()) return app.tell("Choose a community first")
+        busy = "Opening your files…"
+        say("")
         live.scope.launch {
             try {
-                if (!live.desk.open("$form?type=IMAGE")) { trouble = "Couldn’t open Reddit’s form. Try again."; return@launch }
-                busy = ""
+                if (!live.desk.open("$form?type=IMAGE")) return@launch say("Couldn’t open Reddit’s form. Try again.")
                 val picked = live.session.pickFiles(listOf(if (kind == Kind.VIDEO) "video/*" else "image/*"), most > 1)
-                for (file in picked.take(most - shots.size)) {
+                val room = if (app.visits.top === this@ComposeScreen) (most - shots.size).coerceAtLeast(0) else 0
+                picked.drop(room).forEach { free(live, Shot(it)) }
+                if (picked.size > room) say("You can add up to $most files here.")
+                for (file in picked.take(room)) {
                     val shot = Shot(file)
+                    selectionKind = kind
                     shots += shot
-                    live.scope.launch { shot.picture = try { live.session.preview(file, 320, 320) } catch (_: ClientFailure) { null } catch (_: FileFailure) { null } }
+                    missing = 0
+                    live.scope.launch { shot.picture = try { live.session.preview(file, 480, 480) } catch (_: ClientFailure) { null } catch (_: FileFailure) { null } }
                 }
-            } catch (_: ClientFailure) { trouble = "Couldn’t open your files" } catch (_: FileFailure) { trouble = "Couldn’t open your files" } finally { busy = "" }
+            } catch (_: ClientFailure) { say("Couldn’t open your files.") } catch (_: FileFailure) { say("Couldn’t open your files.") } finally { busy = "" }
         }
     }
 
-    private fun send(app: App, live: Live, sure: Boolean = false) {
-        if (busy.isNotEmpty()) return
-        busy = "Opening Reddit’s form…"
-        trouble = ""
-        live.actions.go {
-            try {
-                val name = title.trim()
-                val words = body.trim()
-                val open = if (cross != null) "$form?source_id=${cross.id}&composer_entry=crosspost_post_action_bar" else if (files) "$form?type=IMAGE" else "$form?type=${kind.word}" + if (kind == Kind.LINK) "&url=${encoded(link.trim())}" else ""
-                if (!live.desk.open(open, again = !files)) { trouble = "Couldn’t open Reddit’s form. Nothing was posted."; unsure = false; return@go }
-                val ask = JSONObject().put("kind", "post").put("title", name).put("body", words.isNotEmpty())
-                if (files) {
-                    busy = "Uploading…"
-                    if (!given) {
-                        val done = live.actions.attach(shots.map { it.file.handle }, kind == Kind.VIDEO)
-                        if (done != Outcome.DONE) { clear(live); live.desk.left(); trouble = if (kind == Kind.VIDEO) "Reddit didn’t take the video. Pick it again." else "Reddit didn’t take the pictures. Pick them again."; unsure = false; return@go }
-                        given = true
-                    }
-                    ask.put("files", shots.size)
-                }
-                flair?.let { ask.put("flair", it.id) }
-                if (adult) ask.put("adult", true)
-                if (spoiler) ask.put("spoiler", true)
-                if (!files) busy = "Posting…"
-                val ended = live.actions.press("post", ask, words.ifEmpty { null }, if (files) 200_000 else 30_000, sure)
-                unsure = ended.outcome == Outcome.UNSURE
-                if (ended.outcome != Outcome.DONE) { trouble = word(ended); return@go }
-                live.desk.left()
-                live.drafts.remove(key)
-                clear(live)
-                app.tell("Your post is on Reddit")
-                if (app.visits.top === this@ComposeScreen) { if (ended.result.startsWith("t3_")) app.replace(ThreadScreen(ended.result, sub)) else app.replace(if (person) ProfileScreen(sub.drop(2)) else CommunityScreen(sub)) }
-            } finally { busy = "" }
-        }
+    /** Reddit's form opens for this community and kind of post. The words are copied, and everything stays here too. */
+    private fun send(app: App, live: Live) {
+        if (busy.isNotEmpty() || rules == null || lacks().isNotEmpty()) return
+        if (live.actions.doubt(target) != null) return app.tell("Look for your last post to $place first")
+        val words = draftCopy(title.trim(), body.text.trim(), if (kind == Kind.LINK) link.trim() else "", if (kind == Kind.PHOTO) notes() else "", emptyList(), days)
+        val open = if (cross != null) "$form?source_id=${cross.id}&composer_entry=crosspost_post_action_bar" else "$form?type=${if (files) "IMAGE" else kind.word}"
+        app.handOver(paper, ::kept, words, open, if (cross == null) "Post on Reddit" else "Crosspost on Reddit")
     }
 
-    @Composable
-    private fun Picker(app: App, live: Live) = Column(Modifier.fillMaxSize().background(colors.card).imePadding()) {
-        val focus = LocalFocusManager.current
-        LaunchedEffect(filter) {
-            if (filter.trim().length < 2) { others = emptyList(); return@LaunchedEffect }
-            delay(250)
-            live.reader.read("search", "at" to Site.search(filter.trim(), "communities", "", "", "")).let { if (it.good) others = it.rows.filterIsInstance<Community>() }
-        }
-        TopBar(app, if (cross == null) "Post to" else "Crosspost to", close = true)
-        Field(filter, { filter = it }, "Find a community", Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), one = true, glyph = Icons.Search, capitals = false)
-        Divider()
-        val mine = live.mine.communities.filter { it.name.contains(filter.trim(), true) }
-        val rest = others.filter { found -> mine.none { it.id == found.id } }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
-            if (filter.isBlank()) live.account.self?.let { self -> item("self") { Line("u/${self.name}", "Your own profile", glyph = Icons.Person) { focus.clearFocus(); go(live, "u_${self.name}") } } }
-            items(mine + rest, { it.id }) { one ->
-                Line("r/${one.name}", if (one in rest) one.text else "", one.icon, Icons.Communities) { focus.clearFocus(); go(live, one.name) }
-            }
-            if (!live.mine.loaded && !live.mine.failed) item { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Ring() } }
-        }
-    }
+    internal fun kept() = JSONObject().put("sub", sub).put("kind", kind.name).put("title", title).put("body", body.text).put("link", link).put("adult", adult).put("spoiler", spoiler).put("flair", flair?.id ?: savedFlair)
+        .put("affiliate", affiliate).put("silent", !replies).put("options", JSONArray(options)).put("days", days).put("files", if (shots.isEmpty()) missing else shots.size)
+        .put("notes", listOf(unassigned, notes()).filter { it.isNotBlank() }.joinToString("\n\n")).toString()
 
-    private fun go(live: Live, to: String) {
-        if (!to.equals(sub, true)) { flair = null; trouble = ""; given = false; if (shots.isNotEmpty()) { clear(live); trouble = "Pick the pictures again for ${if (to.startsWith("u_")) "your profile" else "r/$to"}" } }
-        sub = to
-        choosing = false
-    }
-
-    private fun kept() = JSONObject().put("sub", sub).put("kind", kind.name).put("title", title).put("body", body).put("link", link).toString()
     private fun restore(draft: String) {
-        if (cross == null && title.isNotEmpty() || body.isNotEmpty() || link.isNotEmpty()) return
+        if (cross == null && title.isNotEmpty() || body.text.isNotEmpty() || link.isNotEmpty()) return
         val old = JSONObject(draft)
-        if (sub.isEmpty()) { sub = old.optString("sub"); choosing = sub.isEmpty() }
-        kind = Kind.valueOf(old.optString("kind"))
-        title = old.optString("title"); body = old.optString("body"); link = old.optString("link")
+        affiliate = old.optBoolean("affiliate")
+        replies = !old.optBoolean("silent")
+        unassigned = old.optString("notes")
+        days = old.optInt("days", 3).coerceIn(1, 7)
+        old.optJSONArray("options")?.words()?.takeIf { it.size >= 2 }?.let { options.clear(); options.addAll(it) }
+        if (sub.isEmpty()) sub = old.optString("sub")
+        kind = Kind.entries.find { it.name == old.optString("kind") } ?: Kind.TEXT
+        savedFlair = old.optString("flair").takeIf { it.isNotEmpty() }
+        adult = old.optBoolean("adult")
+        spoiler = old.optBoolean("spoiler")
+        title = old.optString("title"); body.text = old.optString("body"); link = old.optString("link")
+        missing = if (files) old.optInt("files", 1) else 0
+        if (missing > 0) say(if (kind == Kind.VIDEO) "Pick the video again before posting." else "Pick the pictures again before posting.")
+    }
+
+    /** Its draft was deleted when this page held [before]. What was written since then was not part of that, so it stays and is stored anew. */
+    fun lost(live: Live, before: String?) {
+        if (kept() == before) return empty(live)
+        paper = live.drafts.paper(key, reads = ::formDraft)
+        live.store(paper) { if (changed) kept() else "" }
+    }
+
+    /** Forgets everything written here. */
+    private fun empty(live: Live) {
+        title = cross?.title.orEmpty(); body.text = ""; link = ""; unassigned = ""; missing = 0; untouched = null; flair = null; savedFlair = null
+        options.clear(); options.addAll(listOf("", ""))
+        kind = Kind.TEXT; adult = false; spoiler = false; affiliate = false; replies = true; days = 3
+        paper = live.drafts.paper(key, reads = ::formDraft)
+        clear(live)
+        say("")
     }
 
     override val steady get() = true
 
-    override fun back(app: App): Boolean = when {
-        busy.isNotEmpty() -> true
-        choosing && sub.isNotEmpty() -> { choosing = false; true }
-        else -> app.leaving(key, kept(), title != cross?.title.orEmpty() || body.isNotBlank() || link.isNotBlank() || shots.isNotEmpty())
+    override fun back(app: App): Boolean {
+        val live = app.live
+        if (busy.isNotEmpty()) return true
+        if (live == null || !changed) return false
+        app.show {
+            SheetTitle("Save this post?")
+            SheetRow("Save draft", Icons.Text) { app.hide(); app.keepDraft(paper, ::kept) { app.tell("Draft saved", "Open drafts") { app.open(DraftsScreen()) } } }
+            SheetRow("Discard", Icons.Trash, colors.danger) { app.hide(); app.discard(paper) }
+            SheetRow("Keep writing", Icons.Edit) { app.hide() }
+        }
+        return true
     }
 
-    override fun close(app: App) { app.live?.let { live -> clear(live); if (given) live.desk.left() } }
+    override fun close(app: App) { app.live?.let (::clear) }
 }

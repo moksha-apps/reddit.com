@@ -17,27 +17,26 @@ export interface Ask { kind: string; at?: string; id?: string; name?: string; [f
 
 export type Read = (ask: Ask, signal: AbortSignal, early: (result: Result) => void) => Promise<Result>;
 
-/** A control of Reddit's own, ready to be pressed. */
-export interface Ready {
-  /** The element a person would press, or null when the wanted state already holds. */
-  target: HTMLElement | null;
-  /** An editor or field to fill first, for a write that carries text. */
-  field?: HTMLElement;
-  /** Operations or addresses whose reply answers this press. */
-  answers: string[];
-  /** What the request must mention, such as the id of the post. */
-  names: string;
-  /** Whether everything else on the form still stands as wanted. It is asked right before the press. */
-  holds?: () => boolean;
-  /** The form's own words when it says no and sends nothing, or "". */
-  refuses?: () => string;
-  /** Reads what the applet wants back from the reply, such as the id of a new comment. */
-  result?: (reply: string) => string;
-  /** Whether an accepted reply without a `result` proves nothing. The press then stays without an answer. */
-  proves?: boolean;
+/**
+ * One change this applet can press for on Reddit's own page. It is written only from markup that was observed there,
+ * where the element around the control carries the ID of the thing. Every other change is made on Reddit itself.
+ */
+export interface Effect {
+  /**
+   * The one place where the loaded page itself shows the thing with this exact ID and address to the person who is signed
+   * in there, or null. Nothing is ever fetched or put there for it, because only what Reddit drew on its own page was observed.
+   */
+  find: (id: string, path: string) => HTMLElement | null;
+  /** How it stands now, or null when the page does not say so plainly. */
+  state: (node: HTMLElement) => number | null;
+  /** The control that takes it from one state to the other, or null when none is known to. */
+  control: (node: HTMLElement, from: number, to: number) => HTMLElement | null;
+  /**
+   * What Reddit's own request for this change says: its operation, the field with the thing's ID, and the field with the
+   * new state, which the reply must repeat under the name in [reply].
+   */
+  request: (to: number) => { operation: string; target: string; field: string; state: string; reply: string };
 }
 
-export type Stage = (ask: Ask, signal: AbortSignal) => Promise<Ready>;
-
 /** What one part of the applet adds to the page. Each part has its own file, so two parts never edit the same lines. */
-export interface Area { reads?: Record<string, Read>; stages?: Record<string, Stage> }
+export interface Area { reads?: Record<string, Read>; effects?: Record<string, Effect> }

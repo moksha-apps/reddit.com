@@ -13,8 +13,6 @@ import androidx.compose.ui.unit.dp
 import computer.nirvana.moksha.client.ClientFailure
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** The communities and custom feeds of the person who is signed in. The menus and the composer read them from here. */
 @Stable
@@ -23,41 +21,49 @@ class Mine(private val live: Live) {
         private set
     var custom by mutableStateOf<List<Custom>>(emptyList())
         private set
+    /** Reddit named the communities at least once, so an empty list means that there are none. */
     var loaded by mutableStateOf(false)
         private set
+    /** The same for the custom feeds. */
+    var customLoaded by mutableStateOf(false)
+        private set
+    /** The last answer did not come, or left one of the two lists out. */
     var failed by mutableStateOf(false)
         private set
     /** The reader's own picture. */
     var picture by mutableStateOf("")
         private set
+    var karma by mutableLongStateOf(-1)
+        private set
     private var job: Job? = null
-    /** Reddit lists custom feeds from an old copy for a while after a change, so changes made here win over it. */
-    private var made = emptyList<Custom>()
-    private val gone = mutableSetOf<String>()
 
-    fun start() { if (!loaded) stale() }
-    fun add(feed: Custom) { gone -= feed.path; made = made.filter { it.path != feed.path } + feed; custom = settled(custom) }
-    fun remove(path: String) { gone += path; made = made.filter { it.path != path }; custom = settled(custom) }
-    private fun settled(found: List<Custom>) = (found + made.filter { one -> found.none { it.path == one.path } }).filter { it.path !in gone }
+    fun start() { if (!loaded || !customLoaded) stale() }
     /** Something changed, so the list is read again. */
     fun stale() { job?.cancel(); job = live.scope.launch { refresh() } }
 
     suspend fun refresh(): Boolean {
-        live.scope.launch { (live.reader.read("me").rows.firstOrNull() as? Me)?.let { if (it.id == live.account.self?.id) picture = it.icon } }
+        live.scope.launch { (live.reader.read("me").rows.firstOrNull() as? Me)?.let { if (it.id == live.account.self?.id) { picture = it.icon; karma = it.karma } } }
         val answer = live.reader.read("mine")
         failed = !answer.good
         if (failed) return false
         live.marks.take(answer.rows)
-        communities = answer.rows.filterIsInstance<Community>().sortedBy { it.name.lowercase() }
-        custom = settled(answer.rows.filterIsInstance<Custom>())
-        loaded = true
-        return true
+        // An answer without one of the two lists says nothing about it, so the last known one stays.
+        val named = answer.head.optBoolean("communities")
+        val grouped = answer.head.optBoolean("custom")
+        if (named) {
+            communities = answer.rows.filterIsInstance<Community>().sortedBy { it.name.lowercase() }
+            live.marks.members(communities)
+            loaded = true
+        }
+        if (grouped) { custom = answer.rows.filterIsInstance<Custom>(); customLoaded = true }
+        failed = !named || !grouped
+        return named || grouped
     }
 
-    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); made = emptyList(); gone.clear(); loaded = false; failed = false; picture = "" }
+    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); loaded = false; customLoaded = false; failed = false; picture = ""; karma = -1 }
 }
 
-/** How much came in since the inbox was last open. Reddit is asked at most once a minute, and only when the reader comes by. */
+/** How much came in since the inbox was last open. Reddit is asked at most once a minute, and only when the reader wants to be told. */
 @Stable
 class Unread(private val live: Live) {
     var count by mutableIntStateOf(0)
@@ -68,73 +74,49 @@ class Unread(private val live: Live) {
 
     fun look() {
         val now = System.currentTimeMillis()
-        if (live.account.phase != Phase.READY || now - at < 60_000) return
+        if (!live.alerts.on || now - at < 60_000) return
         at = now
         live.scope.launch {
-            val answer = live.reader.read("bell")
+            val owner = live.account.owner
+            if (owner == null || !live.alerts.on) { at = 0; return@launch }
+            val answer = live.reader.read("bell", wanted = { live.alerts.on })
+            if (owner != live.account.ownerScope || live.account.covered || at != now) return@launch
             val bell = answer.rows.firstOrNull() as? Bell
             if (!answer.good || bell == null) { at = 0; return@launch }
             total = bell.count
             // Reddit counts on until its own page is opened, so what was seen here is taken off.
             seen = minOf(seen, total)
             count = total - seen
+            live.alerts.update(count)
         }
     }
 
     /** The reader has the inbox open. */
-    fun opened() { seen = total; count = 0 }
+    fun opened() { seen = total; count = 0; live.alerts.dismiss() }
 
-    fun clear() { at = 0; count = 0; total = 0; seen = 0 }
+    fun clear() { at = 0; count = 0; total = 0; seen = 0; live.alerts.dismiss() }
 }
 
-/** The last searches of one account, kept on this phone. */
+/** Brings the last searches that an older version kept with the session to this phone's own store. */
 @Stable
-class Recents(private val live: Live) {
-    var words by mutableStateOf<List<String>>(emptyList())
-        private set
-    private var owner = ""
-    private var known = false
-
+class Recents(private val live: Live, private val main: Boolean) {
     fun start() {
+        // Import the original profile once. Never import into a new browser profile.
         val owner = live.account.self?.id ?: return
-        if (owner == this.owner) return
-        // What somebody searched for before they signed in is not part of this account.
-        clear()
-        this.owner = owner
+        val scope = live.account.ownerScope ?: return
+        if (!main || live.data.read("recents") != null) return
         live.scope.launch {
-            val kept = try { live.session.get(COLLECTION, ownerKey(owner), Json)?.value } catch (_: ClientFailure) {
-                if (this@Recents.owner == owner) this@Recents.owner = ""
-                return@launch
-            }
-            if (this@Recents.owner != owner) return@launch
-            val early = words
-            words = (early + kept?.optJSONArray("words").words().filter { old -> early.none { it.equals(old, true) } }).take(20)
-            known = true
-            if (early.isNotEmpty()) keep(words)
+            val old = try { live.session.get("recents", ownerKey(owner), Json)?.value } catch (_: ClientFailure) { return@launch }
+            if (live.account.ownerScope == scope && live.data.read("recents") == null)
+                live.data.save("recents", old?.optJSONArray("words").words().take(20))
         }
     }
-
-    fun add(text: String) = keep((listOf(text) + words.filter { !it.equals(text, true) }).take(20))
-    fun drop(text: String) = keep(words - text)
-    fun wipe() = keep(emptyList())
-    fun clear() { words = emptyList(); owner = ""; known = false }
-
-    private fun keep(next: List<String>) {
-        words = next
-        // Before the stored words arrived, writing would throw them away.
-        if (!known) return
-        val owner = owner
-        live.scope.launch {
-            try { live.session.put(COLLECTION, ownerKey(owner), JSONObject().put("words", JSONArray(next)), live.session.get(COLLECTION, ownerKey(owner), Json)?.revision, Json) } catch (_: ClientFailure) { }
-        }
-    }
-
-    private companion object { const val COLLECTION = "recents" }
 }
 
-/** All communities the reader has joined, with the starred ones first. */
+/** All communities the reader has joined. */
 class MineScreen : Screen {
     override val key = "mine"
+    override val bare = true
     override val address = "/best/communities/1/"
     private var filter by mutableStateOf("")
     private val state = LazyListState()
@@ -143,32 +125,22 @@ class MineScreen : Screen {
     override fun Draw(app: App, live: Live) {
         val mine = live.mine
         LaunchedEffect(Unit) { mine.start() }
-        val scope = rememberCoroutineScope()
-        val pull = remember { Pull(scope) { if (!mine.refresh()) app.tell("Couldn’t refresh. Check the connection.") } }
+        val pull = rememberPull(app) { if (!mine.refresh()) app.tell("Couldn’t refresh. Check the connection.") }
         val found = mine.communities.filter { it.name.contains(filter.trim(), true) }
-        val (starred, others) = found.partition { live.marks.community(it.name).favorite }
         Column(Modifier.fillMaxSize().imePadding()) {
             TopBar(app, "Your communities")
-            Box(Modifier.background(colors.card).padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) { Field(filter, { filter = it }, "Find a community", one = true, glyph = Icons.Search, capitals = false) }
+            Box(Modifier.background(colors.card).padding(horizontal = 16.dp, vertical = 8.dp)) { Field(filter, { filter = it }, "Filter", one = true, glyph = Icons.Search, capitals = false) }
             Divider()
             Box(Modifier.weight(1f).nestedScroll(pull)) {
                 LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(bottom = BarHeight + 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), horizontalAlignment = Alignment.CenterHorizontally) {
                     @Composable fun wide(content: @Composable () -> Unit) = Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { content() }
-                    if (starred.isNotEmpty()) item("head:star") { wide { Head("Favorites") } }
-                    items(starred, { it.id }) { wide { CommunityRow(app, live, it, star = true) } }
-                    if (mine.loaded && filter.isBlank()) {
-                        item("head:custom") { wide { Head("Custom feeds") } }
-                        items(mine.custom, { it.id }) { wide { RowView(app, live, it) } }
-                        item("make") { wide { Box(Modifier.background(colors.card)) { SheetRow("New custom feed", Icons.Plus) { app.open(FolderScreen()) } } } }
-                    }
-                    if (others.isNotEmpty()) item("head:all") { wide { Head("Communities") } }
-                    items(others, { it.id }) { wide { CommunityRow(app, live, it, star = true) } }
+                    items(found, { it.id }) { wide { CommunityRow(app, live, it) } }
                     item("foot") {
                         when {
-                            mine.failed && !mine.loaded -> Blank("Couldn’t load your communities", "Check the connection, then try again.", action = "Try again") { mine.stale() }
+                            mine.failed && !mine.loaded -> Failure("Your communities didn’t load", "Check the connection, then try again.") { mine.stale() }
                             !mine.loaded -> Bones(posts = false)
-                            mine.communities.isEmpty() -> Blank("No communities yet", "Join one and it shows up here.", action = "Discover communities") { app.choose(Tab.DISCOVER) }
-                            found.isEmpty() -> Blank("No community matches", "")
+                            mine.communities.isEmpty() -> Blank("No communities yet", "Join one and it shows up here.", art = Art.BLOOM, action = "Discover communities") { app.choose(Tab.DISCOVER) }
+                            found.isEmpty() -> Blank("No community matches", "Check the spelling.", art = Art.DUNES)
                         }
                     }
                 }

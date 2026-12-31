@@ -5,7 +5,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -102,13 +101,19 @@ fun glance(body: List<Block>): String = plain(body.map { block -> block.copy(wor
 
 private fun Words.covered() = if (!hides) this else Words(marks.filter { it.marks and SPOILER != 0 }.sortedByDescending { it.start }.fold(text) { whole, one -> whole.replaceRange(one.start, one.end, "▇▇▇") }, emptyList())
 
+/** The same text with every place that holds [term] in bold. */
+private fun AnnotatedString.marked(term: String, ink: Color) = AnnotatedString.Builder(this).apply {
+    var at = text.indexOf(term, ignoreCase = true)
+    while (at >= 0) { addStyle(SpanStyle(ink, fontWeight = FontWeight.Bold), at, at + term.length); at = text.indexOf(term, at + term.length, true) }
+}.toAnnotatedString()
+
 /** Text whose links react. A touch anywhere else belongs to whatever holds the text. A tap uncovers a spoiler. */
 @Composable
-fun Linked(words: Words, style: TextStyle, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, open: (String) -> Unit) {
+fun Linked(words: Words, style: TextStyle, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, find: String = "", open: (String) -> Unit) {
     var bare by remember(words) { mutableStateOf(false) }
     val laid = remember { arrayOfNulls<TextLayoutResult>(1) }
     val palette = colors
-    val text = remember(words, palette, bare) { words.styled(palette.link, palette.text, palette.field, bare) }
+    val text = remember(words, palette, bare, find) { words.styled(palette.link, palette.text, palette.field, bare).let { if (find.isEmpty()) it else it.marked(find, palette.strong) } }
     val live = words.links || words.hides
     val named = if (words.hides && !bare) Modifier.semantics {
         contentDescription = words.marks.filter { it.marks and SPOILER != 0 }.sortedByDescending { it.start }.fold(words.text) { whole, one -> whole.replaceRange(one.start, one.end, "hidden spoiler") }
@@ -133,8 +138,8 @@ fun Linked(words: Words, style: TextStyle, modifier: Modifier = Modifier, lines:
 
 /** A whole body: paragraphs, lists, quotes, code, tables and pictures. */
 @Composable
-fun Prose(body: List<Block>, modifier: Modifier = Modifier, size: Int = 16, color: Color = colors.text, open: (String) -> Unit, show: (Block) -> Unit = {}) {
-    val base = style(size, color, height = size * 1.44f)
+fun Prose(body: List<Block>, modifier: Modifier = Modifier, size: Int = 16, color: Color = colors.text, find: String = "", open: (String) -> Unit, show: Modifier.(Block) -> Modifier = { this }) {
+    val base = style(size, color, height = size * if (size < 16) 1.55f else 1.5f)
     val edge = colors.line
     Column(modifier, Arrangement.spacedBy(8.dp)) {
         for (block in body) {
@@ -146,23 +151,23 @@ fun Prose(body: List<Block>, modifier: Modifier = Modifier, size: Int = 16, colo
                 "h" -> Linked(block.words, style(when (block.depth) { 1 -> size + 6; 2 -> size + 4; 3 -> size + 2; else -> size }, colors.text, FontWeight.Bold), Modifier.padding(top = 4.dp).semantics { heading() }, open = open)
                 "li" -> Row(held.padding(start = ((block.depth - 1).coerceIn(0, 5) * 16).dp)) {
                     BasicText(if (block.number > 0) "${block.number}." else "•", Modifier.widthIn(min = 20.dp).padding(end = 6.dp), style = base)
-                    Linked(block.words, base, Modifier.weight(1f), open = open)
+                    Linked(block.words, base, Modifier.weight(1f), find = find, open = open)
                 }
-                "code" -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.field).horizontalScroll(rememberScrollState()).padding(12.dp)) {
+                "code" -> Box(Modifier.fillMaxWidth().clip(colors.box).background(colors.field).horizontalScroll(rememberScrollState()).padding(12.dp)) {
                     BasicText(block.words.text, style = base.copy(fontFamily = FontFamily.Monospace, fontSize = (size - 2).sp), softWrap = false)
                 }
                 "table" -> Table(block, size, open)
                 "hr" -> Divider(Modifier.padding(vertical = 4.dp))
                 "img", "film" -> {
-                    val shape = RoundedCornerShape(12.dp)
+                    val shape = colors.box
                     val ratio = if (block.ratio > 0) block.ratio.coerceIn(.6f, 2.4f) else 1.5f
-                    Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(shape).clickable(role = Role.Button) { show(block) }, androidx.compose.ui.Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(shape).show(block), androidx.compose.ui.Alignment.Center) {
                         Picture(if (block.type == "film") block.poster else block.url, 960, Modifier.fillMaxSize(), shape, block.words.text.ifEmpty { if (block.type == "film") "Video" else "Picture" })
                         if (block.type == "film") PlayMark()
                     }
                     if (block.words.text.isNotEmpty()) Label(block.words.text, size = 13, color = colors.quiet)
                 }
-                else -> if (block.words.text.isNotEmpty()) Linked(block.words, if (quote > 0) base.copy(color = colors.quiet) else base, held, open = open)
+                else -> if (block.words.text.isNotEmpty()) Linked(block.words, if (quote > 0) base.copy(color = colors.quiet) else base, held, find = find, open = open)
             }
         }
     }
@@ -173,12 +178,14 @@ private fun Table(block: Block, size: Int, open: (String) -> Unit) {
     val edge = colors.line
     val columns = block.cells.maxOfOrNull { it.size } ?: return
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-        Column(Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, edge, RoundedCornerShape(8.dp))) {
+        Column(Modifier.clip(colors.box).border(1.dp, edge, colors.box)) {
             block.cells.forEachIndexed { index, row ->
                 val head = index == 0 && block.number == 1
+                // People leave the first row empty when a table needs no heading.
+                if (head && row.all { it.text.isBlank() }) return@forEachIndexed
                 Row(Modifier.height(IntrinsicSize.Min).then(if (head) Modifier.background(colors.field) else Modifier)) {
                     repeat(columns) { at ->
-                        Linked(row.getOrNull(at) ?: Words("", emptyList()), style(size - 1, colors.text, if (head) FontWeight.SemiBold else FontWeight.Normal),
+                        Linked(row.getOrNull(at) ?: Words("", emptyList()), style(size - 1, colors.text, if (head) FontWeight.Bold else FontWeight.Normal),
                             Modifier.width(if (columns < 3) 168.dp else 132.dp).fillMaxHeight().drawBehind { drawRect(edge, size = this.size.copy(height = 1f)) }.padding(8.dp), open = open)
                     }
                 }

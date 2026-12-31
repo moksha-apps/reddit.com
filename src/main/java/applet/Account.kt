@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
@@ -18,6 +19,8 @@ import org.json.JSONObject
 @Immutable
 data class Self(val id: String, val name: String)
 
+enum class ReaderState { WAITING, CONNECTED, UNAVAILABLE, TIMEOUT }
+
 enum class Phase { STARTING, SIGN_IN, GUEST, READY, STUCK }
 
 /**
@@ -26,13 +29,28 @@ enum class Phase { STARTING, SIGN_IN, GUEST, READY, STUCK }
  * Every move of the page that stays on Reddit's front ends the proof. [proof] is 0 without one and a new number with
  * each fresh one, so whatever reads private data waits for a number above 0.
  */
-class Account(private val session: Session, private val scope: CoroutineScope, private val signedIn: suspend () -> Unit, private val changed: () -> Unit) {
+class Account(private val session: Session, private val scope: CoroutineScope, private val signedIn: suspend () -> Unit, private val covering: () -> Unit, private val changed: () -> Unit) {
     var phase by mutableStateOf(Phase.STARTING)
+        private set
+    private val reader = MutableStateFlow(ReaderState.WAITING)
+    val connection = reader.asStateFlow()
+    var onPopular = false
+        private set
+    var popularNotice by mutableStateOf("")
+        private set
+    private var openingPopular = false
+    private var document = ""
+    private var replacing = ""
+    private var visitedPopular: String? = null
+    var ownerScope by mutableStateOf<String?>(null)
         private set
     var self by mutableStateOf<Self?>(null)
         private set
     /** Private rows are hidden: the reader was away, and may have changed the account there. */
     var covered by mutableStateOf(false)
+        private set
+    /** How often the page was covered. What was started before the last time does not count any more. */
+    var losses by mutableIntStateOf(0)
         private set
     private val current = MutableStateFlow(0L)
     val proof: StateFlow<Long> = current.asStateFlow()
@@ -41,10 +59,22 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
 
     /** Reddit itself is in front, where nothing can be proven until the reader comes back. */
     var visiting = false
+        set(value) { field = value; if (value) signedOut = false }
+    /**
+     * The page that is open now shows Reddit's own sign-in control. A page that only says nothing about a person is no
+     * evidence, and neither is anything read before the last visit or in another document.
+     */
+    var signedOut by mutableStateOf(false)
+        private set
+    /** Reddit's page is there and names nobody. It is still being drawn, so whether somebody is signed in is not known yet. */
+    var open by mutableStateOf(false)
+        private set
     /** Reddit's page says that someone is signed in. */
     private var here = false
     private var slow: Job? = null
-    private var late: Job? = null
+    @Volatile private var generation = 0L
+    val guestReadable get() = phase == Phase.GUEST && !here && !visiting && !covered && self == null
+    val guestGeneration get() = generation
     /** The reader was on Reddit itself, and may have changed the account there. The page would still show the last one. */
     private var doubt = false
     private var asks = 0L
@@ -59,9 +89,48 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                     session.observeObjects(Query(MAIN, "session", emptyMap(), "memory", emptyList(), "memory"), Bounds(0, 1)).use { watch ->
                         watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collectLatest { state ->
                             if (state !is FeedState.Rows) return@collectLatest
-                            when (state.items.singleOrNull()?.value?.optJSONObject("value")?.optString("phase")) {
-                                "ready" -> { if (phase == Phase.SIGN_IN || phase == Phase.GUEST) signedIn(); here = true; hold() }
-                                "signin" -> { here = false; forget(); if (phase != Phase.GUEST) phase = Phase.SIGN_IN }
+                            val page = state.items.singleOrNull()?.value?.optJSONObject("value") ?: return@collectLatest
+                            val status = page.optString("phase")
+                            val mark = page.optString("mark")
+                            // A late homepage snapshot cannot release a read waiting for the new Popular document.
+                            if (openingPopular && status != "ready" && (mark == replacing ||
+                                !page.optBoolean("popular") && status in setOf("signin", "public"))) return@collectLatest
+                            if (document != mark && phase == Phase.GUEST) generation++
+                            document = mark
+                            signedOut = status == "signin" && !visiting
+                            open = status == "public"
+                            onPopular = page.optBoolean("popular")
+                            popularNotice = page.optString("notice")
+                            if (status == "pending") return@collectLatest
+                            openingPopular = false
+                            when (status) {
+                                "unavailable" -> unavailable()
+                                "public" -> {
+                                    // The page is still being drawn after a move. What was open stays covered, and it gets its time to say who is here.
+                                    if (self != null) again()
+                                    else if (covered) unavailable()
+                                    else {
+                                        here = false
+                                        reader.value = ReaderState.CONNECTED
+                                    }
+                                }
+                                "ready" -> {
+                                    reader.value = ReaderState.CONNECTED
+                                    here = true
+                                    // Somebody is here. Until it is known who, nobody is offered to sign in.
+                                    if (phase == Phase.SIGN_IN) { phase = Phase.STARTING; limit() }
+                                    if (visiting && self == null) signedIn()
+                                    hold()
+                                }
+                                "signin" -> {
+                                    reader.value = ReaderState.CONNECTED
+                                    here = false
+                                    // Adding a login button to the same public shell keeps the guest read valid.
+                                    if (phase != Phase.GUEST) {
+                                        forget()
+                                        phase = Phase.SIGN_IN
+                                    }
+                                }
                             }
                         }
                     }
@@ -75,14 +144,92 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     /** The reader hears about it when Reddit stays silent. */
     private fun limit() {
         slow?.cancel()
-        slow = scope.launch { delay(30_000); if (phase == Phase.STARTING) phase = Phase.STUCK }
+        slow = scope.launch {
+            delay(8_000)
+            if (reader.value == ReaderState.WAITING) reader.value = ReaderState.TIMEOUT
+            if (phase == Phase.STARTING) phase = Phase.STUCK
+        }
+    }
+
+    /** The person known here has to be proven from the start, on a page that names nobody yet. */
+    private fun again() {
+        here = false
+        reader.value = ReaderState.CONNECTED
+        if (phase != Phase.READY) return
+        cover()
+        phase = Phase.STARTING
+        limit()
+    }
+
+    /** A failed main document cannot answer feed requests or prove a private owner. */
+    fun unavailable() {
+        here = false
+        signedOut = false
+        if (self != null) cover() else generation++
+        reader.value = ReaderState.UNAVAILABLE
+        if (phase != Phase.GUEST) phase = Phase.STUCK
+    }
+
+    /** Only the explicit guest listing moves the main reader away from the homepage. */
+    fun openPopular(refresh: Boolean = false) {
+        if (phase != Phase.GUEST || visiting || here || covered || self != null) return
+        if (refresh || !onPopular && !openingPopular) reload(true)
+    }
+
+    // A community retry or an account check must not send the reader back to Popular.
+    fun reconnect() = reload(false)
+
+    private fun reload(popular: Boolean) {
+        popularNotice = ""
+        openingPopular = popular
+        replacing = document
+        onPopular = false
+        if (self != null) cover() else generation++
+        if (phase != Phase.GUEST) phase = Phase.STARTING
+        reader.value = ReaderState.WAITING
+        here = false
+        signedOut = false
+        open = false
+        limit()
+        val attempt = generation
+        scope.launch {
+            if (attempt != generation || visiting) return@launch
+            val opened = try { session.loadPath(MAIN, if (popular) Site.POPULAR else "/") }
+                catch (_: ClientFailure) { false }
+            if (!opened && attempt == generation) unavailable()
+        }
     }
 
     /** Reads without an account. */
-    fun browse() { if (phase == Phase.SIGN_IN) phase = Phase.GUEST }
-    fun leaveGuest() { if (phase == Phase.GUEST) phase = Phase.SIGN_IN }
+    fun browse() {
+        if (self == null && !covered && !visiting) phase = Phase.GUEST
+    }
+
+    /** A website visit can change the account even on the other page. */
+    fun visitingGuest(main: Boolean) {
+        if (phase != Phase.GUEST) return
+        visitedPopular = document.takeIf { main && onPopular }
+        generation++
+        openingPopular = false
+    }
+
+    fun guestReturned(main: Boolean): Boolean {
+        val visited = visitedPopular
+        visitedPopular = null
+        if (here && main) {
+            scope.launch { hold() }
+            return false
+        }
+        // Only a return to the same visible Popular page can reuse its rendered cards.
+        if (main && onPopular && reader.value == ReaderState.CONNECTED) return visited == document
+        reconnect()
+        return false
+    }
 
     fun cover() {
+        losses++
+        covering()
+        generation++
         covered = true
         current.value = 0
     }
@@ -99,37 +246,59 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
     }
 
     fun lost() {
-        current.value = 0
-        if (visiting || phase != Phase.READY) return
-        scope.launch { hold() }
-        // A page that moves is proven again at once. When that takes longer, private rows do not stay in sight.
-        late?.cancel()
-        late = scope.launch { delay(4_000); if (current.value == 0L && phase == Phase.READY && !visiting) covered = true }
+        if (phase != Phase.READY) { generation++; current.value = 0; return }
+        cover()
+        if (!visiting) scope.launch { hold() }
     }
 
     /** Proves the account, and tries again for as long as a slow connection gets in the way. */
     private suspend fun hold() {
-        while (here && !visiting && current.value == 0L) { prove(); if (current.value == 0L) delay(1_500) }
+        while (here && !visiting && current.value == 0L) {
+            val guest = phase == Phase.GUEST
+            val attempt = generation
+            prove()
+            if (guest) return
+            // The page moved during the check. That says nothing against the person, so it is asked again at once.
+            if (current.value == 0L) delay(if (attempt != generation) 40 else 1_500)
+        }
     }
+
+    /** Whose account this is, while that is proven. */
+    val owner get() = ownerScope.takeIf { phase == Phase.READY && !covered && current.value != 0L }
+
+    /** Who is reading and under which proof. It equals an earlier one only while neither changed. Null while nobody may see the page. */
+    val stand: Any? get() = if (guestReadable) phase to generation else owner?.let { it to current.value }
+
+    /** Asks the page once more whether it is still [person]. */
+    suspend fun still(person: String): Boolean = try {
+        owner == person && session.verifyAccount(MAIN) && session.accountScope(MAIN) == person && owner == person
+    } catch (_: ClientFailure) { false }
 
     /** Proves the account again and returns whether it is still the same person. */
     suspend fun prove(): Boolean = proving.withLock {
         if (current.value != 0L) return true
+        val attempt = generation
         val found = withTimeoutOrNull(12_000) {
-            while (!visiting) {
+            // Most checks come out right on the first or second try, so the first waits are short.
+            var wait = 30L
+            while (!visiting && attempt == generation) {
                 val proven = try { session.verifyAccount(MAIN) } catch (_: ClientFailure) { false }
                 val person = if (proven) read() else null
                 if (person != null) return@withTimeoutOrNull person
-                delay(120)
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(120)
             }
             null
         }
+        if (attempt != generation || visiting) return false
         if (found == null) {
-            if (phase == Phase.READY && !visiting) phase = Phase.STUCK
+            if (phase == Phase.GUEST) unavailable()
+            else if (phase == Phase.READY && !visiting) phase = Phase.STUCK
             return false
         }
         if (doubt) {
             val now = said?.await() ?: asked()
+            if (attempt != generation || visiting) return false
             said = null
             if (now == null) {
                 if (phase == Phase.READY && !visiting) phase = Phase.STUCK
@@ -139,16 +308,18 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
                 // The page is loaded again and then tells who it is. Until then nobody is.
                 forget()
                 here = false
-                phase = Phase.STARTING
-                covered = false
-                limit()
-                try { session.loadPath(MAIN, "/") } catch (_: ClientFailure) { phase = Phase.STUCK }
+                reconnect()
                 return false
             }
             doubt = false
         }
+        val verified = try { session.accountScope(MAIN) } catch (_: ClientFailure) { null }
+        if (attempt != generation || visiting) return false
+        if (verified == null) { phase = Phase.STUCK; return false }
         val before = self
         if (before != null && before.id != found.id) forget()
+        if (before == null && phase == Phase.GUEST) changed()
+        ownerScope = verified
         self = found
         phase = Phase.READY
         covered = false
@@ -190,20 +361,16 @@ class Account(private val session: Session, private val scope: CoroutineScope, p
         } catch (_: ClientFailure) { null }
     }
 
-    fun retry() {
-        phase = if (self == null) Phase.STARTING else Phase.READY
-        scope.launch {
-            limit()
-            if (here) { hold(); return@launch }
-            // Without a connection the page never arrived, so there is nothing to prove until it is loaded again.
-            try { session.loadPath(MAIN, "/") } catch (_: ClientFailure) { phase = Phase.STUCK }
-        }
-    }
-
     /** Someone else is signed in, or nobody. Nothing of the last person may stay. */
     private fun forget() {
         current.value = 0
+        generation++
+        doubt = false
+        said?.cancel()
+        said = null
+        covered = false
         if (self != null) changed()
+        ownerScope = null
         self = null
     }
 }
