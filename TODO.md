@@ -186,7 +186,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 03.07 | Deleted and removed comments | Partial | No verified marker distinguishes comments by blocked authors. |
 | 03.08 | Post deleted | Done | The notice leaves the cause open. Removal, deletion and restricted access can look alike. |
 | 03.09 | Locked post | Done | The applet hides Reply because the post is locked. |
-| 03.10 | Jump between comments | Done | Tap for the next root. Hold for the previous one. |
+| 03.10 | Jump between comments | Done | Tap beside the comment field for the next root. Hold for the previous one. At the end, tap to return to the sort bar. |
 | 03.11 | Sort comments | Done | The order picker includes Live. See 03.12 for refresh limits. |
 | 03.12 | Live comments | Partial | Checks every 30 seconds near the top of a visible full thread. No audience count. |
 | 03.13 | Search comments | Done | Search loaded authors and text. |
@@ -217,7 +217,7 @@ Each area lists its screens first, then its flows. The file names identify where
 
 | Flow | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
-| 3.1 | Read a thread | Done |  |
+| 3.1 | Read a thread | Done | The comment count opens the discussion. The card opens the post. |
 | 3.2 | Sort or follow comments live | Partial | Following opens Reddit. Live checks near the top every 30 seconds. |
 | 3.3 | Search inside the comments | Partial | Voting on or answering a found comment opens Reddit. |
 | 3.4 | Narrow or tidy a thread | Done |  |

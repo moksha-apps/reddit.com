@@ -259,7 +259,7 @@ fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, rep
     val votes: @Composable () -> Unit = { Votes(held, post.hidden, vote, shut = post.archived, here = here) }
     val say: @Composable () -> Unit = {
         val source = remember { MutableInteractionSource() }
-        Box(Modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Open comments") { reply?.invoke() ?: app.open(ThreadScreen(post.id, post.sub, start = post)) }
+        Box(Modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClickLabel = "Open comments") { reply?.invoke() ?: app.open(ThreadScreen(post.id, post.sub, start = post, commentsFirst = true)) }
             .semantics(true) { contentDescription = remarks(post.comments) }, Alignment.Center) {
             Row(Modifier.height(tall(42.dp)).clip(colors.button).indication(source, LocalIndication.current).background(colors.well).border(1.dp, colors.edge, colors.button).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Comment, colors.text, size = 19.dp)
