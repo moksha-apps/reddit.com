@@ -36,7 +36,7 @@ Tap a feed name or swipe horizontally between feeds. Turning on row swipes disab
 | --- | --- |
 | For you | Reddit's recommended order. No sort picker. |
 | Following | Reddit's order for subscriptions. An empty feed points to Explore. |
-| Popular | Signed-in readers can sort. Region opens Reddit. Guests see up to 40 public rows from the page, with sorting and further browsing on Reddit. |
+| Popular | Signed-in readers can sort. Region opens Reddit. Guests see up to 40 public posts whose title links and permalinks agree with their IDs. Sorting and further browsing open Reddit. |
 | News | Discussions of the same article group together. Open the group to choose a discussion. There are no topic tabs. |
 | Latest | Newest first. A divider marks where older posts begin when the previous visit falls within the list. Only Latest shows this divider. |
 

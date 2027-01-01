@@ -83,7 +83,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 01.02 | Reddit sign-in | Done | The reader signs in on the website. |
 | 01.03 | Security check | Blocked | Reddit draws its own human check. The applet only shows that page. |
 | 01.04 | First load | Done | The account picture stays grey until the account is proven. |
-| 01.05 | Reading signed out | Done | Popular and News are available subject to site access. |
+| 01.05 | Reading signed out | Done | Popular skips ambiguous links and signed-in cards. Both Popular and News depend on site access. |
 | 01.06 | Sign in to vote | Done | The sign-in prompt does not retry a vote. |
 | 01.07 | Pick interests | Partial | Chosen topics become a community search. They do not change For you. |
 | 01.08 | Suggested communities | Partial | Join opens Reddit. The count is weekly visitors, as Reddit sends it. |

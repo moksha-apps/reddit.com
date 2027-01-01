@@ -1,7 +1,7 @@
 import type { Result, Row } from "./area.ts";
 import { attr, words } from "./dom.ts";
 import { viewer, publicShell } from "./identity.ts";
-import { leads, once, route, post, stray } from "./posts.ts";
+import { general, leads, route, post } from "./posts.ts";
 
 export const POPULAR = "/r/popular/";
 
@@ -30,10 +30,7 @@ export function popularRows(doc: Document): Row[] {
     // The card, its link and its title must all be the same post. A later copy of the card may still have that right.
     const titles = [...node.querySelectorAll('a[slot="title"], [slot="title"] a, a[slot="full-post-link"]')].map(one => attr(one, "href"));
     const links = [permalink, ...titles].filter(Boolean);
-    if (!links.every(one => leads(one, id))) {
-      rows.push(stray("post", id, links));
-      continue;
-    }
+    if (!links.every(one => leads(one, id))) continue;
     const path = route(permalink);
     const match = /^\/r\/([a-z0-9_]+)\/comments\//i.exec(path);
     if (!match) continue;
@@ -42,11 +39,11 @@ export function popularRows(doc: Document): Row[] {
     const row = post(node);
     if (!row) continue;
     seen.add(id);
-    rows.push({ ...row, path, title, sub: row.sub || match[1], vote: 0, joined: false,
+    rows.push({ ...general(row), path, title, sub: row.sub || match[1], vote: 0, joined: false,
       saved: false, followed: false, replies: false, suggested: "" });
     if (seen.size === 40) break;
   }
-  return once(rows).slice(0, 40);
+  return rows;
 }
 
 // Only return a category. Never copy arbitrary page or post text into a notice.
@@ -97,18 +94,15 @@ function nextBatch(doc: Document, signal: AbortSignal, remaining: number) {
 /** Popular loads after the shell. Wait for real cards without opening a partial or following a cursor. */
 export async function popular(doc: Document, signal: AbortSignal): Promise<Result> {
   const end = Date.now() + 6_500;
-  let unclear: Row[] = [];
   while (!signal.aborted && document === doc && isPopular(location) && Date.now() < end) {
     if (viewer(doc) !== null && !publicShell(doc)) break;
     if (doc.readyState !== "loading") {
       const rows = popularRows(doc);
-      if (rows.some(row => row.k !== "stray")) return { rows };
-      unclear = rows;
+      if (rows.length) return { rows };
       const notice = popularNotice(doc);
       if (notice) return { rows: [], status: "unavailable", extra: { notice } };
     }
     await nextBatch(doc, signal, end - Date.now());
   }
-  if (unclear.length && !signal.aborted && document === doc && isPopular(location) && (viewer(doc) === null || publicShell(doc))) return { rows: unclear };
   return { rows: [], status: "unavailable" };
 }
