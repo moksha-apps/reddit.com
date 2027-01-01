@@ -55,7 +55,10 @@ class Held(val id: String) {
     /** A refusal or status result stays next to its control until the reader dismisses it. */
     var notice by mutableStateOf<String?>(null)
     var checkSaved by mutableStateOf(false)
-    internal var originalPost by mutableStateOf<String?>(null)
+    /** A refused bookmark remains actionable only for this owner, post and desired state. */
+    internal class Refusal(val owner: String, val path: String, val wanted: Int)
+    internal var refused by mutableStateOf<Refusal?>(null)
+    internal val originalPost get() = refused?.path
     internal var at = 0L
     /** Its address on Reddit, for what only Reddit's own page can do. */
     internal var path = ""
@@ -200,39 +203,52 @@ class Marks(private val app: App, private val live: Live) {
         if (one.step != null) return
         if (!validPath(id, path)) { one.notice = "This item has no verified link."; return }
         val pass = live.actions.pass() ?: return app.tell(UNPROVEN)
+        readSaved(pass, one, returning = false)
+    }
+
+    /** Keep a refused post reachable while a read cannot confirm the requested state. */
+    private fun readSaved(pass: Pass, one: Held, returning: Boolean) {
+        val path = one.path
+        val owner = live.account.owner ?: return app.tell(UNPROVEN)
+        val refused = one.refused?.takeIf { it.owner == pass.owner && it.path == path && one.notice != null }
         run(one, ChangeType.SAVE) {
-            val status = live.actions.inspectSaved(pass, id, path, one.saved)
-            if (!live.actions.visible(pass) || path != one.path) return@run
+            val status = if (returning) {
+                val value = standing(pass, one, ChangeType.SAVE, path)
+                if (value == null) Ended(Outcome.FAILED, "Couldn’t verify this bookmark. Check its saved status.")
+                else Ended(Outcome.SAME, ChangeType.SAVE.description(value), value)
+            } else live.actions.inspectSaved(pass, one.id, path, one.saved)
+            if (app.live !== live || live.account.owner != owner || !live.actions.holds(pass) ||
+                held[one.id] !== one || one.path != path || refused != null && uncertain(one.id) != null) return@run
+            val visible = live.actions.visible(pass)
+            if (refused != null && (!visible || status.now != refused.wanted)) {
+                one.refused = refused
+                one.checkSaved = true
+                // A navigation interruption cannot publish a result. Leave only a neutral prompt.
+                if (!visible) one.notice = CHECK_BOOKMARK
+            }
+            if (!visible) return@run
             status.now?.let { apply(one, ChangeType.SAVE, it) }
             one.notice = status.message
-            app.tell(status.message)
+            if (!returning) app.tell(status.message)
         }
     }
 
     /** Only the reader can open a refused post. Returning checks the bookmark without pressing a control. */
     fun openSavedPost(id: String) {
         val one = held[id] ?: return
-        val path = one.originalPost ?: return
+        val refused = one.refused ?: return
+        val path = refused.path
         val owner = live.account.owner ?: return app.tell(UNPROVEN)
         val source = app.visits.top
-        fun current() = app.live === live && live.account.owner == owner && app.visits.top === source &&
-            held[id] === one && one.path == path && uncertain(id) == null
-        fun offered() = current() && one.originalPost == path && one.step == null && one.notice != null
+        fun offered() = app.live === live && live.account.owner == owner && live.account.self?.id == refused.owner &&
+            app.visits.top === source && held[id] === one && one.path == path && uncertain(id) == null &&
+            one.refused === refused && one.step == null && one.notice != null
         if (!POST.matches(id) || !validPath(id, path) || !offered()) return
+        one.notice = CHECK_BOOKMARK
         there("check this bookmark", path, "Post on Reddit") {
             if (!offered()) return@there
             val pass = live.actions.pass()?.takeIf(live.actions::allowed) ?: return@there
-            run(one, ChangeType.SAVE) {
-                val value = standing(pass, one, ChangeType.SAVE, path)
-                if (!live.actions.visible(pass) || !current()) return@run
-                if (value == null) {
-                    one.notice = "Couldn’t verify this bookmark. Check its saved status."
-                    one.checkSaved = true
-                } else {
-                    apply(one, ChangeType.SAVE, value)
-                    one.notice = ChangeType.SAVE.description(value)
-                }
-            }
+            readSaved(pass, one, returning = true)
         }
     }
 
@@ -295,7 +311,8 @@ class Marks(private val app: App, private val live: Live) {
                     }
                     Outcome.CHANGED, Outcome.HELD -> Unit
                     Outcome.ABSENT, Outcome.FAILED -> if (type == ChangeType.SAVE) {
-                        if (ended.noChoice && POST.matches(id) && uncertain(id) == null) one.originalPost = path
+                        if (ended.noChoice && POST.matches(id) && uncertain(id) == null)
+                            one.refused = Held.Refusal(pass.owner, path, to)
                         app.tell("Couldn’t change this bookmark.", "Check status") {
                             if (live.actions.visible(pass) && one.path == path) inspectSaved(id)
                         }
@@ -332,7 +349,7 @@ class Marks(private val app: App, private val live: Live) {
     private fun run(one: Held, type: ChangeType, act: suspend () -> Unit) {
         one.notice = null
         one.checkSaved = false
-        one.originalPost = null
+        one.refused = null
         one.pending = type
         one.step = Step.READING
         live.actions.go {
@@ -427,6 +444,7 @@ class Marks(private val app: App, private val live: Live) {
             if (parts.size !in 4..6 || parts[0] !in listOf("r", "user") || parts[2] != "comments") return false
             return if (parts.size == 6) id == "t1_${parts.last()}" else id == "t3_${parts[3]}"
         }
+        const val CHECK_BOOKMARK = "Check this post’s saved status."
         const val UNPROVEN = "Reddit is still checking who is signed in, so nothing was sent. Try again in a moment."
     }
 }
