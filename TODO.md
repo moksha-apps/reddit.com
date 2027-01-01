@@ -442,7 +442,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 08.01 | Overview | Done | The owner’s header reserves space for details and Achievements while loading. Tap the name for the full bio. |
 | 08.02 | Posts | Done |  |
 | 08.03 | Comments | Done |  |
-| 08.04 | Saved | Done | Filter all items, posts or comments. Recheck an early tap before profile details arrive. |
+| 08.04 | Saved | Done | Filter Reddit items by posts or comments. This phone shows links saved explicitly for the verified account. |
 | 08.05 | History | Done | The up arrow opens the post and never votes. |
 | 08.06 | Clear history | Done | Clears the local list only. |
 | 08.07 | Hidden | Partial | Unhide opens Reddit. |
@@ -467,7 +467,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | Flow | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
 | 8.1 | Edit your profile | Website |  |
-| 8.2 | Return to something saved or voted on | Partial | Saved and vote lists work. Verify that reversals carry across every view. |
+| 8.2 | Return to something saved or voted on | Partial | Verify Reddit list recovery and reversals. In This phone, check add, open, Back, confirmed removal, profile isolation and a damaged list. |
 | 8.3 | Clear your history | Done |  |
 | 8.4 | Unhide a post | Website |  |
 | 8.5 | See your achievements | Done |  |

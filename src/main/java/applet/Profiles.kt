@@ -394,6 +394,6 @@ class Profiles(private val context: Context) {
         /** What is left outside of them once a page was open, and the copies of files that could not be read. */
         val OPENED = listOf("launch-", "renderer-receipts", "moksha-documents", "profiles.", "local.", "appearance.")
         /** The keys that [LocalData.save] stores lists under, besides the searches inside one community. */
-        val LISTS = setOf("opened", "recents", "hiddenWords", "interests", "rulesread", HIDDEN)
+        val LISTS = setOf("opened", PHONE_POSTS, "recents", "hiddenWords", "interests", "rulesread", HIDDEN)
     }
 }

@@ -84,10 +84,92 @@ fun LazyListScope.phoneHistory(app: App, live: Live, order: Past = Past.RECENT) 
                 Tap(Icons.Dots, "Post options", tint = colors.quiet, size = 20.dp) { app.show { EntrySheet(app, live, entry) } }
             }
         }) {
-            Label(listOfNotNull("r/" + entry.community, entry.at?.takeIf { it > 0 }?.let(::ago)).joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
-            Label(live.marks.of(entry.id).named(entry.title), Modifier.padding(top = 2.dp), 15, weight = FontWeight.Bold, lines = 2, height = 20f)
-            val counts = listOfNotNull(entry.score?.let { counted(it, "vote") }, entry.comments?.let { counted(it, "comment") })
-            if (counts.isNotEmpty()) Label(counts.joinToString(" · ") + " when opened", Modifier.padding(top = 2.dp), 13, colors.quiet)
+            PostSummary(live, entry, "when opened")
+        }
+    }
+}
+
+@Composable
+private fun PostSummary(live: Live, entry: Opened, whenCounted: String) {
+    Label(listOfNotNull("r/" + entry.community, entry.at?.takeIf { it > 0 }?.let(::ago)).joinToString(" · "), size = 13, color = colors.quiet, lines = 1)
+    Label(live.marks.of(entry.id).named(entry.title), Modifier.padding(top = 2.dp), 15, weight = FontWeight.Bold, lines = 2, height = 20f)
+    val counts = listOfNotNull(entry.score?.let { counted(it, "vote") }, entry.comments?.let { counted(it, "comment") })
+    if (counts.isNotEmpty()) Label(counts.joinToString(" · ") + " $whenCounted", Modifier.padding(top = 2.dp), 13, colors.quiet)
+}
+
+private fun App.ownsPhoneList(live: Live, proof: Any) = this.live === live && !profiles.switching &&
+    live.account.owner != null && live.account.stand == proof
+
+private fun App.changePhonePost(live: Live, proof: Any, entry: Opened, add: Boolean) {
+    val source = visits.top
+    fun current() = ownsPhoneList(live, proof) && visits.top === source && front && !away
+    fun change() {
+        live.scope.launch {
+            if (!current()) return@launch
+            val done = live.data.changeSavedPost(proof, entry, add)
+            if (!current()) return@launch
+            tell(when {
+                !done -> "Couldn’t update this phone’s list. Check Saved."
+                add -> "Saved on this phone"
+                else -> "Removed from this phone"
+            })
+        }
+    }
+    if (!current()) return
+    hide()
+    if (add) change()
+    else ask("Remove from this phone?", "Only this local copy of the link will be removed. Reddit stays unchanged.", "Remove") { change() }
+}
+
+@Composable
+internal fun PhonePostAction(app: App, live: Live, post: Post) {
+    val proof = live.account.stand ?: return
+    if (!app.ownsPhoneList(live, proof) || !postId.matches(post.id)) return
+    val entries = live.data.savedOnPhone()
+    val saved = entries?.find { it.id == post.id }
+    if (saved == null && (post.gone || post.removed.isNotEmpty())) return
+    if (saved != null) {
+        SheetRow("Remove from this phone", Icons.Trash, detail = "Keeps Reddit unchanged") {
+            app.changePhonePost(live, proof, saved, false)
+        }
+    } else {
+        SheetRow("Save on this phone", Icons.Bookmark, detail = "Keep the link in You › Saved › This phone") {
+            if (!app.ownsPhoneList(live, proof)) return@SheetRow
+            when {
+                entries == null -> { app.hide(); app.tell("Couldn’t read this phone’s list. Nothing changed.") }
+                entries.size >= PHONE_LIMIT -> { app.hide(); app.tell("This phone holds $PHONE_LIMIT posts. Remove one to save another.") }
+                else -> app.changePhonePost(live, proof, opened(post, live.marks.of(post.id)), true)
+            }
+        }
+    }
+}
+
+/** Local links stay available independently of a slow or failed Saved request. Opening a link never edits the list. */
+internal fun LazyListScope.phonePosts(app: App, live: Live, proof: Any, entries: List<Opened>?) {
+    if (entries.isNullOrEmpty()) {
+        item("phone-empty") {
+            if (app.ownsPhoneList(live, proof)) {
+                if (entries == null) Blank("Couldn’t read this list", "What’s stored on this phone stays untouched.", art = Art.STRATA)
+                else Blank("Nothing saved on this phone", "Choose Save on this phone in a post’s menu. These links are separate from Reddit’s Saved list.", art = Art.STILL)
+            }
+        }
+        return
+    }
+    item("phone-info") {
+        if (app.ownsPhoneList(live, proof))
+            Label("Links for this account only. Open posts online.", Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), 13, colors.quiet)
+    }
+    items(entries, key = { it.id }) { entry ->
+        if (app.ownsPhoneList(live, proof)) {
+            ListRow({
+                if (app.ownsPhoneList(live, proof)) app.open(ThreadScreen(entry.id, entry.community))
+            }, Modifier.widthIn(max = 720.dp), label = "Open post", trail = {
+                Tap(Icons.Trash, "Remove from this phone", tint = colors.quiet, size = 20.dp) {
+                    app.changePhonePost(live, proof, entry, false)
+                }
+            }) {
+                PostSummary(live, entry, "when saved")
+            }
         }
     }
 }

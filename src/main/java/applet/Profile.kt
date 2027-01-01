@@ -25,7 +25,7 @@ enum class Part(val label: String, val path: String) {
 
 private val THEIRS = listOf(Part.ALL, Part.POSTS, Part.COMMENTS, Part.ABOUT)
 private val MINE = Part.entries - Part.ABOUT
-private enum class Kept(val label: String) { ALL("All"), POSTS("Posts"), COMMENTS("Comments") }
+private enum class Kept(val label: String) { ALL("All on Reddit"), POSTS("Posts"), COMMENTS("Comments"), PHONE("This phone") }
 
 /** A person on Reddit, and what they posted and wrote. As the [home] of the You tab it has no way back. */
 class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: Boolean = false, private val from: Rect = Rect.Zero) : Screen {
@@ -49,7 +49,9 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     private val lists = HashMap<String, Listing>()
     private val states = HashMap<Part, LazyListState>()
 
-    private fun state(of: Part) = states.getOrPut(of) { LazyListState() }
+    private val phoneState = LazyListState()
+    private fun state(of: Part) = if (of == Part.SAVED && kept == Kept.PHONE) phoneState
+        else states.getOrPut(of) { LazyListState() }
     private fun list(live: Live, of: Part): Listing {
         val order = if (of != Part.POSTS) "" else "?sort=${sort.name.lowercase()}" + if (sort == Sort.TOP) "&t=${span.name.lowercase()}" else ""
         return lists.getOrPut("$of$order") { Listing(live, "posts", Site.user(name, of.path) + order) }
@@ -96,7 +98,8 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
         val own = name.equals(live.account.self?.name, true)
         val parts = if (own) MINE else THEIRS
         val shown = part.takeIf { it in parts } ?: Part.ALL
-        if (own && shown == Part.SAVED) {
+        val phone = own && shown == Part.SAVED && kept == Kept.PHONE
+        if (own && shown == Part.SAVED && !phone) {
             val listing = list(live, shown)
             val front = LocalFront.current.value
             val revision = live.marks.savedRevision
@@ -149,6 +152,11 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                         item("facts") { Wide { PersonFacts(app, live, name, person, trophies, moderates, active(live), ::earned) } }
                     }
                 }
+                phone -> {
+                    val proof = live.account.stand?.takeIf { live.account.owner != null }
+                    val entries = live.data.savedOnPhone()
+                    Plain(state) { top(); if (proof != null) phonePosts(app, live, proof, entries) }
+                }
                 shown == Part.HISTORY && !onReddit -> Plain(state) { top(); phoneHistory(app, live, past) }
                 else -> Rows(app, live, list(live, shown), state, topInset(), refresh = { live.scope.launch { read(live) } }, empty = empty(app, shown, own), header = top,
                     viewKey = "profile".takeIf { shown == Part.POSTS || shown == Part.ALL },
@@ -180,7 +188,13 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                 SortChip(app, sort, span, listOf(Sort.HOT, Sort.NEW, Sort.TOP)) { to, time -> sort = to; span = time }
                 ViewChip(app, live, "profile")
             })
-            Part.SAVED -> ({ for (one in Kept.entries) Chip(one.label, on = kept == one) { kept = one } })
+            Part.SAVED -> ({
+                for (one in Kept.entries) Chip(one.label, on = kept == one) {
+                    val before = state(shown)
+                    kept = one
+                    state(shown).follow(before, 1)
+                }
+            })
             Part.HISTORY -> ({
                 Chip(if (onReddit) "On Reddit" else "This phone", glyph = Icons.Clock, more = true) {
                     app.show {

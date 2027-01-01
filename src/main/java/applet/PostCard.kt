@@ -570,8 +570,11 @@ fun PostSheet(app: App, live: Live, post: Post, feed: Listing? = null) {
         SheetRow("Open your post on Reddit", Icons.Stats, detail = "Look for its insights there") { app.reveal(post.path, "Your post") }
         if (post.crosspostable) crosspost()
     } else SheetRow(if (held.followed) "Stop following this post" else "Follow this post", if (held.followed) Icons.BellOff else Icons.Bell) { live.marks.follow(post.id) }
-    SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { app.save(live, post.id) }
-    if (live.account.owner != null) SheetRow("Check saved status", Icons.Reload, detail = "Read only") { live.marks.inspectSaved(post.id) }
+    SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark, detail = "On Reddit") { app.save(live, post.id) }
+    if (live.account.owner != null) {
+        SheetRow("Check saved status", Icons.Reload, detail = "Read only") { live.marks.inspectSaved(post.id) }
+        PhonePostAction(app, live, post)
+    }
     if (!own && post.crosspostable) crosspost()
     if (post.text.isNotEmpty() || post.body != null) SheetRow("Copy text", Icons.Copy) { act { app.copy(post.title + "\n\n" + (post.body?.let(::plain) ?: post.text), "Text") } }
     SheetRow("Copy link", Icons.Link) { act { app.copy(Site.ORIGIN + post.path, "Link") } }
