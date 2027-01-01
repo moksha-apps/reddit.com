@@ -186,24 +186,15 @@ const triggerLabel = (button: HTMLElement) => (attr(button, "aria-label") || att
   .trim().toLowerCase().replace(/\s+/g, " ");
 const menuWords = /^(?:(?:open|show|expand|toggle) )?(?:more )?(?:(?:post|comment) )?(?:action menu|actions(?: menu)?|options(?: menu)?|menu(?: options)?|overflow(?: menu)?|more(?: options)?)(?: for (?:this )?(?:post|comment))?$/;
 
-/** Some accessible names include the post title. Never treat an unverified suffix as a menu label. */
-function forPost(menu: HTMLElement, button: HTMLElement) {
-  if (!menu.matches("shreddit-post-overflow-menu[post-id]") || !button.matches("button")) return false;
+/** On the phone the post ellipsis is called "Open user actions". That name alone is ambiguous. */
+function mobilePostButton(menu: HTMLElement, button: HTMLElement) {
+  if (!menu.matches("shreddit-post-overflow-menu[post-id]") || !button.matches("button") ||
+      menu.ownerDocument.readyState === "loading" || !menu.isConnected || !button.isConnected ||
+      attr(button, "aria-expanded") === "true" || parts(menu, ENTRY).some(clickable)) return false;
   const id = attr(menu, "post-id");
-  if (!POST.test(id)) return false;
+  if (!POST.test(id) || strange(button, id)) return false;
   const post = menu.ownerDocument.getElementById(id);
-  if (!post?.matches("shreddit-post") || postActions(post) !== menu) return false;
-  const label = triggerLabel(button);
-  const title = attr(post, "post-title").trim().toLowerCase().replace(/\s+/g, " ");
-  if (title && [" for ", " for post ", " for post: ", ": "].some(join =>
-    [title, '"' + title + '"', "“" + title + "”"].some(text => {
-      const end = join + text;
-      return label.endsWith(end) && menuWords.test(label.slice(0, -end.length));
-    }))) return true;
-  // Require a named overflow glyph as well as menu semantics. A lone button might be an action.
-  const glyph = unique(parts(button, "[icon-name]"));
-  return !!glyph && /^(?:overflow|ellipsis|more)(?:-horizontal|-vertical)?(?:-outline|-fill)?$/.test(attr(glyph, "icon-name")) &&
-    /^(?:…|\.{3}|open|more|(?:show|view|see) more|(?:open |show |view )?(?:post )?(?:more |other )?(?:options|actions|menu|overflow|controls)(?: menu| button| dropdown)?)$/.test(label);
+  return !!post?.matches("shreddit-post") && postActions(post) === menu;
 }
 
 function bound(button: HTMLElement, menu: HTMLElement) {
@@ -222,6 +213,10 @@ function bound(button: HTMLElement, menu: HTMLElement) {
 const innerOnly = (items: HTMLElement[]) => items.filter(outer => !items.some(inner => inner !== outer && contains(inner, outer)));
 function handles(menu: HTMLElement) {
   const buttons = parts(menu, 'button, [role="button"]').filter(button => bound(button, menu));
+  if (buttons.some(button => triggerLabel(button) === "open user actions")) {
+    const single = unique(buttons);
+    return single && mobilePostButton(menu, single) ? [single] : [];
+  }
   const marked = buttons.filter(button => {
     if (attr(button, "aria-expanded") === "true") return false;
     if (button.matches('[aria-haspopup="menu"], [aria-haspopup="true"], [aria-expanded="false"]')) return true;
@@ -236,8 +231,7 @@ function handles(menu: HTMLElement) {
   if (!single || !menu.matches("shreddit-post-overflow-menu[post-id]") || !single.matches("button") ||
       single.hasAttribute("aria-expanded") || single.hasAttribute("aria-haspopup") ||
       single.hasAttribute("data-action-bar-action") || parts(menu, ENTRY).some(clickable)) return [];
-  if (triggerLabel(single)) return forPost(menu, single) ? [single] : [];
-  return !single.hasAttribute("aria-labelledby") && (single.parentElement === menu || single.parentNode === menu.shadowRoot) ? [single] : [];
+  return !triggerLabel(single) && !single.hasAttribute("aria-labelledby") && (single.parentElement === menu || single.parentNode === menu.shadowRoot) ? [single] : [];
 }
 
 /** Describe the reason without returning page labels, HTML or account data. */
