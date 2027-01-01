@@ -34,7 +34,7 @@ Kotlin file names below are relative to [the Android source](src/main/java/apple
 
 ### 2. Fix visible defects and finish comparisons
 
-- [ ] **Keep the Post to field still.** In `ComposeParts.kt`, `Compose.kt` and `Sheets.kt`, the field can jump about 64 dp when results arrive. Keep its position and keyboard focus stable with empty, short and long results, including with one, two and three pages retained behind the composer.
+- [ ] **Check Post to with the keyboard open.** The list in `ComposeParts.kt` now reserves the available space before results arrive. Verify the field stays still through empty, short and long results with one, two and three pages behind the composer. Type two queries and then the first again. Only the last reply should supply a destination.
 - [ ] **Finish the third visual comparison wave.** Render and compare the thread, message, photo viewer and every remaining unpaired screen and state below. Include loading, failure, empty, covered, keyboard and sheet states. Recheck the revised drawer, navigation bar, sheets, Explore, suggestions, profile figures, Reply, Storage and buttons in context. Record each difference by screen number and fix it or document why it stays. Start in `Thread.kt`, `Mail.kt`, `Message.kt`, `Viewer.kt`, `Chrome.kt` and `Kit.kt`.
 - [ ] **Check layout and gestures.** At 360 dp, on short and wide displays, at 200% text and with animations off, check all three themes including manual Dark. Verify Welcome artwork and footer, keyboard access, long names, vote and badge contrast, sheet dismissal, rapid Back, interrupted swipes, gallery paging and a theme change under a sheet. With TalkBack, check actions, focus on return and that covered pages are silent. See `Shell.kt`, `Motion.kt`, `Swipes.kt` and `Appearance.kt`.
 - [ ] **Measure the same journeys on a phone.** Separate cold display, account proof and first live posts. Record frame times for Home, drawer, tabs, typing, opening a long thread, its first and later scrolls, viewer and Back. Compare like builds and the [scroll targets](docs/verification.md#speed). Confirm a scroll does not open a post. See `App.kt`, `Lists.kt` and `Thread.kt`.
@@ -340,7 +340,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | Screen | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
 | 06.01 | New post | Website | Choose a destination and prepare the draft locally. |
-| 06.02 | Choose community | Partial | Post to opens above the draft. Restrictions appear after selection. The field can jump. |
+| 06.02 | Choose community | Partial | Post to opens above the draft. Restrictions appear after selection. The sheet reserves room for results. Keyboard checks are pending. |
 | 06.03 | Text post | Website | Copy the words and finish on Reddit. |
 | 06.04 | Pictures | Website | Pictures are picked and captioned here and chosen again on Reddit. |
 | 06.05 | Pick pictures | Partial | Uses Android's own picker. |

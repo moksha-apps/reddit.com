@@ -62,15 +62,16 @@ class Reader(private val session: Session, private val account: Account) {
     }
 
     private suspend fun collect(ask: JSONObject, guest: Boolean, wanted: () -> Boolean, early: ((Answer) -> Unit)?): Answer {
-        val person = account.self?.id
-        val generation = account.guestGeneration
-        fun active() = wanted() && if (guest) account.guestReadable && generation == account.guestGeneration
-            else account.phase == Phase.READY && account.self?.id == person && !account.covered
+        // A browser move can restore the same account under a different proof. Keep every chunk and
+        // continuation in the authorization lifetime that started this read, including partial results.
+        val owner = account.self?.id
+        val proof = account.stand ?: return if (guest) UNAVAILABLE else FAILED
+        if (!guest && (owner == null || account.phase != Phase.READY)) return FAILED
+        fun active() = wanted() && proof == account.stand && owner == account.self?.id && guest == account.guestReadable
         var first: Answer? = null
         val rows = ArrayList<Row>()
         var failures = 0
         while (failures < 3) {
-            if (!guest && withTimeoutOrNull(20_000) { account.proof.first { it > 0 } } == null) return FAILED
             if (!active()) return FAILED
             val preview = early?.takeIf { first == null }?.let { emit -> { part: Answer -> if (active()) emit(part) } }
             val answer = once(if (guest) "guest" else "list", ask.put("nonce", count.incrementAndGet()).toString(), preview)
