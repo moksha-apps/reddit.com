@@ -97,8 +97,8 @@ export async function publicHtml(address: string, signal: AbortSignal): Promise<
   return new DOMParser().parseFromString(body, "text/html");
 }
 
-export const json = async (address: string, signal: AbortSignal): Promise<any> =>
-  JSON.parse(await request(address, signal, "application/json"));
+export const json = async (address: string, signal: AbortSignal, fresh = false): Promise<any> =>
+  JSON.parse(await request(address, signal, "application/json", undefined, fresh));
 
 /** The page's own form token. It stays inside the page. */
 export const token = (): string => /(?:^|; )csrf_token=([^;]*)/.exec(document.cookie)?.[1] ?? "";

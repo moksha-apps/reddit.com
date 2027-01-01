@@ -277,7 +277,7 @@ Reporting is a dialog with several steps that follow local law and community rul
 | Wiki | `/r/<name>/wiki/index/`. Some communities turn it off |
 | Small card | `/svc/shreddit/community-hover-card/<name>`, 3 KB |
 
-The community page also has Create Post, Join, sort, card or compact view, highlights, rules, user flair, Message Mods and the moderator list. The current applet reads community details, prepares drafts locally and opens Reddit for changes.
+The community page also has Create Post, Join, sort, card or compact view, highlights, rules, user flair, Message Mods and the moderator list. The applet reads community details and prepares drafts locally. For membership it requires a single header button with a matching community name, ID and unambiguous direction. A change requires the current signed-in owner. A fresh about response must identify the exact community and supply a boolean membership flag, and an independent account check must match. Old drawer data cannot replace that result for one minute. Other community changes open Reddit. The current phone layout still needs a controlled membership check.
 
 Joined communities are in `left-nav-communities-controller[initialstatejson]` from `/svc/shreddit/left-nav-communities-section`. Each has `id`, `prefixedName`, `isFavorite`, `styles.icon64` and `styles.primaryColor`. The first page load after joining returned an empty list. A later one had all three. Custom feeds are in `left-nav-multireddits-controller[initialstatejson]` from `/svc/shreddit/left-nav-multireddits-section`, with `path`, `displayName`, `isFavorited` and `icon`.
 

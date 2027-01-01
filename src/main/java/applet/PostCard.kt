@@ -146,18 +146,29 @@ fun PostHead(app: App, live: Live, post: Post, inside: String, menu: () -> Unit,
                 } else Label(more.joinToString(" · "), size = 13, color = colors.quiet, lines = if (large) 3 else 1)
             }
         }
-        if (asked && !large) JoinButton(tie.joined) { live.marks.join(post.sub) }
+        if (asked && !large) JoinButton(live, tie)
         Tap(Icons.Dots, "More options", tint = colors.quiet, size = 20.dp, action = menu)
     }
-    if (asked && large) JoinButton(tie.joined, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) { live.marks.join(post.sub) }
+    if (asked && large) JoinButton(live, tie, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp))
 }
 
-/** Whether the reader is in a community, or that only Reddit can tell. It opens the community on Reddit, where that is changed. */
+/** The direction comes from the label at the time of the tap, never from a later refresh. */
 @Composable
-fun JoinButton(joined: Boolean?, modifier: Modifier = Modifier, height: Dp = 44.dp, main: Boolean = false, action: () -> Unit) =
-    AnimatedContent(joined, modifier, transitionSpec = { Motion.swap() }, label = "join") { on ->
-        Pill(when (on) { true -> "Joined"; false -> "Join on Reddit"; null -> "View on Reddit" }, Modifier.semantics { onClick("Open on Reddit", null) }, quiet = on != false || !main, height = height, glyph = if (on == true) Icons.Link else null, action = action)
+fun JoinButton(live: Live, tie: Tie, modifier: Modifier = Modifier, main: Boolean = false) {
+    val pending = tie.pending
+    val review = live.marks.memberships.unresolved(tie)
+    val joined = tie.joined == true
+    val label = when {
+        pending -> "Checking…"
+        review -> "Check"
+        joined -> "Joined"
+        else -> "Join"
     }
+    Pill(label, modifier.semantics { contentDescription = "$label r/${tie.name}" },
+        quiet = joined || !main, height = 44.dp, enabled = !pending) {
+        live.marks.memberships.change(tie, !joined, checkOnly = review)
+    }
+}
 
 /** Who took a post down, in Reddit's own words. */
 @Composable

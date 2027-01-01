@@ -61,7 +61,9 @@ class Held(val id: String) {
 
 /** What the reader has with the community or person [id]. A name can pass to somebody else, and then this starts anew. */
 @Stable
-class Tie(val name: String, internal var id: String, private val scope: CoroutineScope) {
+class Tie(val name: String, id: String, private val scope: CoroutineScope) {
+    internal var id by mutableStateOf(id)
+    internal var pending by mutableStateOf(false)
     private data class Facts(val joined: Boolean? = null, val favorite: Boolean? = null, val muted: Boolean? = null, val blocked: Boolean? = null, val level: String = "", val at: Long = 0)
     private var facts by mutableStateOf(Facts())
     private var expiry: Job? = null
@@ -106,9 +108,10 @@ class Marks(private val app: App, private val live: Live) {
     /** Reads again what the reader went to Reddit to change. */
     private var review: (suspend () -> Unit)? = null
     val asks = Asks(live)
+    internal val memberships = Memberships(app, live)
 
     fun of(id: String) = held.getOrPut(id) { Held(id) }
-    fun community(name: String, id: String = "") = tie("r/${name.lowercase()}", name, id) { one ->
+    fun community(name: String, id: String = "") = tie("r/${name.lowercase()}", name, id.takeIf(COMMUNITY_ID::matches).orEmpty()) { one ->
         member?.takeIf { System.currentTimeMillis() - it.second < 60_000 }?.let { one.take(joined = name.lowercase() in it.first) }
     }
     fun person(name: String, id: String = "") = tie("u/${name.lowercase()}", name, id) {}
@@ -140,8 +143,11 @@ class Marks(private val app: App, private val live: Live) {
                 it.warned(row.nsfw, row.spoiler, fresh(it))
                 if (fresh(it)) it.score = row.score
             }
-            is About -> community(row.name, row.id).take(row.joined, row.favorite, row.muted, level = row.level)
-            is Community -> community(row.name, row.id).add(row.joined, row.favorite, row.muted)
+            is About -> {
+                val joined = live.mine.confirmed(row.id) ?: row.joined
+                community(row.name, row.id).take(joined, if (joined == false) false else row.favorite, row.muted, level = if (joined == false) "" else row.level)
+            }
+            is Community -> community(row.name, row.id).add(live.mine.confirmed(row.id) ?: row.joined, row.favorite, row.muted)
             is Profile -> person(row.name, row.id).take(joined = row.followed, blocked = row.blocked)
             else -> Unit
         }
@@ -151,8 +157,8 @@ class Marks(private val app: App, private val live: Live) {
     fun members(all: List<Community>) {
         val names = all.mapTo(HashSet()) { it.name.lowercase() }
         member = names to System.currentTimeMillis()
-        for ((key, tie) in ties) if (key.startsWith("r/") && key.drop(2) !in names) tie.take(joined = false, favorite = false)
-        for (one in all) community(one.name, one.id).take(true, one.favorite)
+        for ((key, tie) in ties) if (key.startsWith("r/") && key.drop(2) !in names) tie.add(false, false, null)
+        for (one in all) community(one.name, one.id).add(true, one.favorite, one.muted)
     }
 
     /** Asks for the warnings of a post on screen that came without them. It stays covered until Reddit tells, or the reader shows it. Nothing is asked while it can't be [seen]. */
@@ -316,11 +322,12 @@ class Marks(private val app: App, private val live: Live) {
     /** Opens the post or comment [id] on Reddit, where the reader makes a change themselves. [word] says which, for a guest. */
     fun item(id: String, word: String, title: String) = there(word, of(id).path.ifEmpty { "/comments/${id.removePrefix("t3_")}/" }, title) { reread(id) }
     fun place(name: String, word: String, title: String) = there(word, "/r/$name/", title) {
-        community(name).forget()
-        take(live.reader.read("community", "name" to name).rows)
+        val tie = community(name)
+        live.mine.recheck(tie.id)
+        tie.forget()
+        take(live.reader.read("community", "name" to name, "fresh" to true).rows)
         live.mine.stale()
     }
-    fun join(name: String) = place(name, "join r/$name", when (community(name).joined) { true -> "Leave r/$name"; false -> "Join r/$name"; null -> "r/$name" })
     fun newFeed() = there("make a custom feed", "/best/communities/1/", "New custom feed") { live.mine.stale() }
     fun human(name: String, word: String, title: String) = there(word, "/user/$name/", title) {
         person(name).forget()

@@ -36,22 +36,53 @@ class Mine(private val live: Live) {
     var karma by mutableLongStateOf(-1)
         private set
     private var job: Job? = null
+    private var request = 0L
+    // The drawer can lag a confirmed membership change. A stale list cannot undo a fresh check.
+    private data class Recent(val row: Community, val expires: Long)
+    private val recent = mutableMapOf<String, Recent>()
+
+    internal fun membership(about: About, joined: Boolean) {
+        val row = Community(about.id, about.name, about.icon, about.text, 0, joined, about.favorite, about.muted, about.members)
+        recent[row.id] = Recent(row, android.os.SystemClock.elapsedRealtime() + 60_000)
+        communities = merged(communities)
+        if (loaded) live.marks.members(communities)
+    }
+
+    internal fun confirmed(id: String) = recent[id]?.takeIf { it.expires >= android.os.SystemClock.elapsedRealtime() }?.row?.joined
+    internal fun recheck(id: String) { recent.remove(id) }
+
+    private fun merged(rows: List<Community>): List<Community> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        recent.values.removeAll { it.expires < now }
+        if (recent.isEmpty()) return rows.sortedBy { it.name.lowercase() }
+        val byId = rows.associateByTo(linkedMapOf()) { it.id }
+        for ((id, change) in recent) {
+            if (change.row.joined == true) byId[id] = change.row else byId.remove(id)
+        }
+        return byId.values.sortedBy { it.name.lowercase() }
+    }
 
     fun start() { if (!loaded || !customLoaded) stale() }
     /** Something changed, so the list is read again. */
     fun stale() { job?.cancel(); job = live.scope.launch { refresh() } }
 
     suspend fun refresh(): Boolean {
-        live.scope.launch { (live.reader.read("me").rows.firstOrNull() as? Me)?.let { if (it.id == live.account.self?.id) { picture = it.icon; karma = it.karma } } }
-        val answer = live.reader.read("mine")
+        val proof = live.account.stand ?: return false
+        val latest = ++request
+        fun current() = request == latest && proof == live.account.stand
+        live.scope.launch {
+            val me = live.reader.read("me", wanted = ::current).rows.firstOrNull() as? Me
+            if (current() && me != null && me.id == live.account.self?.id) { picture = me.icon; karma = me.karma }
+        }
+        val answer = live.reader.read("mine", wanted = ::current)
+        if (!current()) return false
         failed = !answer.good
         if (failed) return false
-        live.marks.take(answer.rows)
         // An answer without one of the two lists says nothing about it, so the last known one stays.
         val named = answer.head.optBoolean("communities")
         val grouped = answer.head.optBoolean("custom")
         if (named) {
-            communities = answer.rows.filterIsInstance<Community>().sortedBy { it.name.lowercase() }
+            communities = merged(answer.rows.filterIsInstance<Community>())
             live.marks.members(communities)
             loaded = true
         }
@@ -60,7 +91,7 @@ class Mine(private val live: Live) {
         return named || grouped
     }
 
-    fun clear() { job?.cancel(); communities = emptyList(); custom = emptyList(); loaded = false; customLoaded = false; failed = false; picture = ""; karma = -1 }
+    fun clear() { request++; job?.cancel(); recent.clear(); communities = emptyList(); custom = emptyList(); loaded = false; customLoaded = false; failed = false; picture = ""; karma = -1 }
 }
 
 /** How much came in since the inbox was last open. Reddit is asked at most once a minute, and only when the reader wants to be told. */

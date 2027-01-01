@@ -55,8 +55,13 @@ class CommunityScreen(val name: String) : Screen {
         }
     }
 
+    private var headerRequest = 0L
     private suspend fun read(live: Live) {
-        val answer = live.reader.read("community", "name" to name)
+        val request = ++headerRequest
+        val proof = live.account.stand ?: return
+        fun current() = headerRequest == request && live.account.stand == proof
+        val answer = live.reader.read("community", "name" to name, wanted = ::current)
+        if (!current()) return
         (answer.rows.firstOrNull() as? About)?.let { live.marks.take(listOf(it)); about = it; gate = "" }
         if (answer.status == "gate") gate = answer.head.optString("reason").ifEmpty {
             // For somebody who is signed in, Reddit gives a reason with every community that exists.
@@ -80,8 +85,8 @@ class CommunityScreen(val name: String) : Screen {
     override fun Draw(app: App, live: Live) {
         val guest = live.account.phase == Phase.GUEST
         val front = LocalFront.current.value
-        LaunchedEffect(app.returns, app.away, front) {
-            if (front && !app.away && about == null && !(guest && checkedGuest)) {
+        LaunchedEffect(app.returns, app.away, front, live.account.stand) {
+            if (front && !app.away && live.account.stand != null && about == null && !(guest && checkedGuest)) {
                 if (guest) checkedGuest = true
                 read(live)
             }
@@ -175,7 +180,19 @@ class CommunityScreen(val name: String) : Screen {
                 Label("r/${about?.name ?: name}", Modifier.weight(1f).graphicsLayer { alpha = solid.value }.clearAndSetSemantics { }, 18, colors.text, FontWeight.Bold, 1)
                 Lens(Icons.Search, "Search in r/$name", solid::value) { app.open(SearchScreen("", name, flairs = flairs)) }
                 Lens(Icons.Share, "Share", solid::value) { app.share(address) }
-                Lens(Icons.Dots, "Community options", solid::value) { about.let { found -> if (found != null) app.show { Menu(app, live, found) } else app.reveal(address, "r/$name") } }
+                Lens(Icons.Dots, "Community options", solid::value) {
+                    app.show {
+                        val known = about
+                        if (known != null) Menu(app, live, known)
+                        else {
+                            SheetTitle("r/$name")
+                            SheetRow("Copy link", Icons.Link) { app.hide(); app.copy(Site.ORIGIN + address, "Link") }
+                            SheetRow("Search in r/$name", Icons.Search) { app.open(SearchScreen("", name)) }
+                            SheetRow("Refresh community", Icons.Reload) { app.hide(); check(app, live) }
+                            SheetRow("Open original page", Icons.Globe) { app.reveal(address, "r/$name") }
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(colors.bar))
@@ -190,7 +207,7 @@ class CommunityScreen(val name: String) : Screen {
         val buttons: @Composable () -> Unit = {
             if (about != null) {
                 if (tie.joined == true) Tap(if (tie.level == "OFF" || tie.level.isEmpty()) Icons.Bell else Icons.BellFill, "Notifications", tint = colors.accent) { app.show { Levels(app, live, name) } }
-                JoinButton(tie.joined, height = 44.dp, main = true) { live.marks.join(name) }
+                JoinButton(live, tie, main = true)
             }
         }
         Column(Modifier.fillMaxWidth().background(colors.card).ruled()) {
@@ -257,7 +274,7 @@ class CommunityScreen(val name: String) : Screen {
         SheetRow("Open original page", Icons.Globe) { app.reveal(address, "r/$name") }
         if (about.moderator) SheetRow("Moderate", Icons.Mod, detail = "Opens on Reddit") { app.reveal("/mod/$name/queue/", "Moderate r/$name") }
         SheetRow(if (tie.muted == true) "Unmute community" else "Mute community", Icons.SoundOff, detail = THERE) { live.marks.place(name, "mute communities", "Mute r/$name") }
-        if (tie.joined == true) SheetRow("Leave", Icons.Leave, colors.danger, THERE) { live.marks.join(name) }
+        if (tie.joined == true) SheetRow("Leave", Icons.Leave, colors.danger) { live.marks.memberships.change(tie, false) }
     }
 
     override suspend fun top(app: App) = state(section).toTop()

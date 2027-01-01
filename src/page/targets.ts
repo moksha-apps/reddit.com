@@ -2,7 +2,7 @@ import type { Effect } from "./area.ts";
 import { all, attr, inside as contains, unwrap } from "./dom.ts";
 import { shell } from "./identity.ts";
 import { commentVote, leads, named, postActions, POST_VOTES, route } from "./posts.ts";
-import { wholeHtml } from "./transport.ts";
+import { json, wholeHtml } from "./transport.ts";
 
 const POST = /^t3_[a-z0-9]+$/;
 const WAYS = ["upvote", "downvote"] as const;
@@ -212,6 +212,45 @@ function menuEffect(find: Effect["find"], mark: string, add: RegExp, remove: Reg
   };
 }
 
+const communityPath = /^\/r\/([a-z0-9_]{2,21})\/$/i;
+
+/** A community may also appear in cards or recommendations. Only its own header can offer membership. */
+function membershipControl(node: HTMLElement, joined: boolean) {
+  const name = attr(node, "name") || attr(node, "prefixed-name").replace(/^r\//i, "");
+  const choices = parts(node, 'button, [role="button"]').filter(button => {
+    if (!clickable(button) || button.hasAttribute("aria-haspopup") || button.hasAttribute("aria-expanded")) return false;
+    const pressed = button.getAttribute("aria-pressed");
+    if (pressed !== null && pressed !== String(joined)) return false;
+    const label = (attr(button, "aria-label") || button.innerText || "").trim().toLowerCase().replace(/\s+/g, " ");
+    const verbs = joined ? ["leave", "joined"] : ["join"];
+    return verbs.some(word => label === word || label === word + " community" || label === word + " r/" + name.toLowerCase());
+  });
+  return unique(choices.filter(outer => !choices.some(inner => inner !== outer && contains(inner, outer))));
+}
+
+const membership: Effect = {
+  find(doc, id, path) {
+    const name = communityPath.exec(path)?.[1]?.toLowerCase();
+    if (!name || !/^t5_[a-z0-9]+$/.test(id)) return null;
+    const matches = [...doc.querySelectorAll<HTMLElement>('shreddit-join-button[subreddit-id="' + id + '"]')].filter(node => {
+      if (node.closest("shreddit-post, shreddit-ad-post, shreddit-comment, community-recommendation")) return false;
+      const own = attr(node, "name").toLowerCase();
+      const prefix = attr(node, "prefixed-name").toLowerCase();
+      return !!(own || prefix) && (!own || own === name) && (!prefix || prefix === "r/" + name);
+    });
+    return signed(doc, unique(matches));
+  },
+  state(node) {
+    const flag = node.getAttribute("subscribed");
+    if (flag !== null && !["", "true", "false"].includes(flag)) return null;
+    const joined = flag !== null && flag !== "false";
+    return membershipControl(node, joined) ? Number(joined) : null;
+  },
+  control(node, from, to) {
+    return from === 1 - to && (to === 0 || to === 1) ? membershipControl(node, from === 1) : null;
+  },
+};
+
 export const marks: Record<string, Effect> = {
   votePost, voteComment,
   savePost: menuEffect(postMenu, "is-post-saved", /^save(?: post)?$/i, /^(?:unsave(?: post)?|remove from saved)$/i),
@@ -221,6 +260,7 @@ export const marks: Record<string, Effect> = {
 };
 
 export function mark(kind: string, id: string, path: string): Effect | null {
+  if (kind === "membership") return /^t5_[a-z0-9]+$/.test(id) && communityPath.test(path) ? membership : null;
   if (!Object.hasOwn(marks, kind) || !/^\/(?:r|user)\/[a-z0-9_-]+\/comments\//i.test(path) ||
       route(path) !== path || !leads(path, id)) return null;
   if (kind.endsWith("Post") && (!POST.test(id) || named(path).comment)) return null;
@@ -232,6 +272,17 @@ export function mark(kind: string, id: string, path: string): Effect | null {
 export async function standing(kind: string, id: string, path: string, signal: AbortSignal) {
   const effect = mark(kind, id, path);
   if (!effect) return null;
+  if (kind === "membership") {
+    const owner = shell(document)?.id;
+    if (!owner) return null;
+    // The navigation list can lag a change for a minute. Read the account-specific flag instead.
+    const about = (await json(path + "about.json", signal, true))?.data;
+    if (signal.aborted || about?.name !== id || typeof about.user_is_subscriber !== "boolean" ||
+        about.display_name?.toLowerCase() !== communityPath.exec(path)?.[1]?.toLowerCase()) return null;
+    const viewer = (await json("/api/me.json", signal, true))?.data;
+    if (signal.aborted || !viewer?.id || "t2_" + viewer.id !== owner || shell(document)?.id !== owner) return null;
+    return { owner, id, path, kind, value: Number(about.user_is_subscriber) };
+  }
   const root = await wholeHtml(path, signal);
   if (signal.aborted) return null;
   for (const part of root.querySelectorAll<HTMLTemplateElement>("template#deferred-comments")) part.replaceWith(part.content);

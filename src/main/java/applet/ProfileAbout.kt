@@ -44,7 +44,7 @@ fun Figure(name: String, value: String) = Row(Modifier.fillMaxWidth().ruled().he
 @Composable
 private fun Haunt(app: App, live: Live, name: String, icon: String, id: String?, detail: String) {
     val large = largeText
-    val join: @Composable (Modifier) -> Unit = { JoinButton(live.marks.community(name, id.orEmpty()).joined, it, 44.dp, main = true) { live.marks.join(name) } }
+    val join: @Composable (Modifier) -> Unit = { JoinButton(live, live.marks.community(name, id.orEmpty()), it, main = true) }
     ListRow({ app.open(CommunityScreen(name)) }, lead = { Avatar(icon, 40.dp, name = name, square = true) }, trail = if (id == null || large) null else ({ join(Modifier.padding(end = 8.dp)) })) {
         Label(joined("r/$name"), size = 15, weight = FontWeight.Medium, lines = 2)
         if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13, colors.quiet, lines = if (large) 2 else 1)

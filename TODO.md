@@ -4,8 +4,8 @@ The [product guide](SPEC.md) describes what a reader can do. The tables below co
 
 | Scope | Done | Partial | Website | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Screens | 78 | 86 | 56 | 38 | 258 |
-| Flows | 26 | 23 | 32 | 13 | 94 |
+| Screens | 78 | 90 | 52 | 38 | 258 |
+| Flows | 26 | 25 | 30 | 13 | 94 |
 
 - **Done** means the code covers the interaction, including any deliberate differences noted below. It does not certify a phone run or a pixel match.
 - **Partial** identifies the missing behavior or evidence. Check it against the completion criteria below before changing the status.
@@ -86,7 +86,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 01.05 | Reading signed out | Done | Popular skips ambiguous links and signed-in cards. Both Popular and News depend on site access. |
 | 01.06 | Sign in to vote | Done | The sign-in prompt does not retry a vote. |
 | 01.07 | Pick interests | Partial | Chosen topics become a community search. They do not change For you. |
-| 01.08 | Suggested communities | Partial | Join opens Reddit. The count is weekly visitors, as Reddit sends it. |
+| 01.08 | Suggested communities | Partial | Verify the membership control and resulting state on a phone. The count is weekly visitors, as Reddit sends it. |
 | 01.09 | Switch account | Partial | New-activity mark only for the open account. |
 | 01.10 | Switching | Done | Home shows placeholder rows. Undo appears after verification. |
 | 01.11 | Add an account | Partial | The site panel has a header and Close. Cancel is outside the panel. |
@@ -104,7 +104,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | --- | --- | --- | --- |
 | 1.1 | Sign in for the first time | Done |  |
 | 1.2 | Look around without an account | Done |  |
-| 1.3 | Pick interests and first communities | Partial | Picks do not shape feeds, and Join opens Reddit. |
+| 1.3 | Pick interests and first communities | Partial | Picks do not shape feeds. Verify the membership control and resulting state on a phone. |
 | 1.4 | Switch account | Done |  |
 | 1.5 | Add another account | Done |  |
 | 1.6 | Manage or remove an account | Partial | Reorder and removal recovery exist. Actual browser removal needs a phone check. |
@@ -236,9 +236,9 @@ Each area lists its screens first, then its flows. The file names identify where
 
 | Screen | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
-| 04.01 | Explore communities | Partial | Join and Answers open Reddit. Reddit supplies the group headings. No separate recommendation reasons. |
-| 04.02 | One topic | Partial | Join opens Reddit. |
-| 04.03 | Joined | Website |  |
+| 04.01 | Explore communities | Partial | Answers opens Reddit. Verify Join against an authorized community. Reddit supplies the group headings. No separate recommendation reasons. |
+| 04.02 | One topic | Partial | Verify the membership control and resulting state on a phone. |
+| 04.03 | Joined | Partial | A fresh membership response updates the header and drawer. Verify the signed-in control. |
 | 04.04 | Couldn't load | Done | Offline and failed reads have separate messages. |
 | 04.05 | Ask | Blocked | Reddit Answers has no reader. Explore opens its page. |
 | 04.06 | Working on it | Blocked | Reddit Answers has no reader. Explore opens its page. |
@@ -249,7 +249,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 04.11 | Clear recents | Done | Remove a term or confirm clearing the list. |
 | 04.12 | No recents | Done |  |
 | 04.13 | Posts | Done |  |
-| 04.14 | Communities | Partial | Join opens Reddit. |
+| 04.14 | Communities | Partial | Verify the membership control and resulting state on a phone. |
 | 04.15 | Comments | Done | A verified comment link opens the conversation. |
 | 04.16 | Media | Partial | Search rows lack duration. Post cards use it when available. |
 | 04.17 | People | Partial | No follow button or account age. |
@@ -260,7 +260,7 @@ Each area lists its screens first, then its flows. The file names identify where
 
 | Flow | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
-| 4.1 | Find and join a community | Website |  |
+| 4.1 | Find and join a community | Partial | Check a matching Join button, duplicate tap, refreshed drawer and failed confirmation. |
 | 4.2 | Ask Answers a question | Blocked | No Answers reader or editor. |
 | 4.3 | Reopen or clear past questions | Blocked | No Answers history reader. |
 | 4.4 | Search Reddit | Partial | No trending or spelling suggestions. |
@@ -273,8 +273,8 @@ Each area lists its screens first, then its flows. The file names identify where
 
 | Screen | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
-| 05.01 | Community | Partial | Joined opens Reddit. People here now only when Reddit sends it. |
-| 05.02 | Not joined | Website | Join opens Reddit. |
+| 05.01 | Community | Partial | Verify the Joined button on a phone. People here now only when Reddit sends it. |
+| 05.02 | Not joined | Partial | Join stays in the applet for a matching control. Verify it on a phone. |
 | 05.03 | Highlights | Done | Shows pinned posts. |
 | 05.04 | Wiki | Done |  |
 | 05.05 | Wiki page | Partial | No last-changed date. No recorded answer contains it. |
@@ -290,10 +290,10 @@ Each area lists its screens first, then its flows. The file names identify where
 | 05.15 | Message sent | Website | Reddit handles the outcome. |
 | 05.16 | Your flair | Blocked | The phone layout of the site has no user flair control. |
 | 05.17 | Related | Blocked | The site pages read here do not list related communities. |
-| 05.18 | Community menu | Website |  |
+| 05.18 | Community menu | Partial | Leave, search and copy link stay in the applet. Favorites, mute and moderation open Reddit. |
 | 05.19 | Notifications | Website |  |
 | 05.20 | Favourite | Website |  |
-| 05.21 | Leave | Website |  |
+| 05.21 | Leave | Partial | Leave asks for confirmation. Verify both dismissal and the resulting state. |
 | 05.22 | Muted | Website |  |
 | 05.23 | Private | Partial | Asking and confirming happen on Reddit. |
 | 05.24 | Ask to join | Website |  |
@@ -304,7 +304,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 05.29 | Doesn't exist | Done |  |
 | 05.30 | You can't post here | Partial | The restriction is known. Its end date is unknown. |
 | 05.31 | Communities menu | Partial | The star and Create a community open Reddit. |
-| 05.32 | All joined | Partial | Leave opens Reddit. |
+| 05.32 | All joined | Partial | Verify Leave, cancel and the refreshed drawer. |
 | 05.33 | Custom feeds | Partial | Privacy is not shown. The recorded lists don't contain it. |
 | 05.34 | A custom feed | Partial | Editing opens Reddit. |
 | 05.35 | New feed | Website |  |
@@ -317,9 +317,9 @@ Each area lists its screens first, then its flows. The file names identify where
 
 | Flow | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
-| 5.1 | Browse a community | Partial | Join opens Reddit. |
+| 5.1 | Browse a community | Partial | Verify the membership control and resulting state on a phone. |
 | 5.2 | Show only one flair | Partial | Filters loaded posts. Searching the whole community was not seen live. |
-| 5.3 | Leave a community | Website |  |
+| 5.3 | Leave a community | Partial | Check cancellation, one Leave press, drawer membership and Undo on an authorized account. |
 | 5.4 | Choose how much a community notifies you | Website |  |
 | 5.5 | Favourite a community | Website |  |
 | 5.6 | Set your flair | Blocked | No mobile flair control observed. |
@@ -452,7 +452,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 08.14 | Profile | Partial | Follow and Chat open Reddit. |
 | 08.15 | Posts | Partial | Follow and Chat open Reddit. |
 | 08.16 | Comments | Partial | Follow and Chat open Reddit. |
-| 08.17 | About | Partial | Activity is counted on this phone. Join opens Reddit. |
+| 08.17 | About | Partial | Activity is counted on this phone. Verify the membership control and resulting state on a phone. |
 | 08.18 | Following | Website |  |
 | 08.19 | Person menu | Website |  |
 | 08.20 | Block | Website |  |

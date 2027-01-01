@@ -452,7 +452,7 @@ class Actions(
 
     companion object {
         private val KEPT = setOf("votepost", "votecomment", "savepost", "savecomment", "followpost", "followcomment",
-            "comment", "post", "message", "makefolder")
+            "membership", "comment", "post", "message", "makefolder")
         private val SETTLED = setOf("confirmed", "cancelled", "rejected")
         /** What a write is for: its kind, and the thing or place on Reddit. */
         fun target(kind: String, id: String) = "$kind $id".trim().lowercase()

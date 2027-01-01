@@ -2,7 +2,7 @@
 
 Read a feed, search a discussion, save a picture or draft a reply in the applet. To publish the reply, choose **Open Reddit**, paste the copied words and send them on Reddit's page. The draft stays on the phone until you discard it.
 
-Signed-in readers can vote, save or follow replies when Reddit supplies an exact, enabled control for that item. The applet checks the current state before a press and reads the result from Reddit again. A refusal stays beside the item until dismissed. If no control matches, the applet offers the original page. **Check saved status** in the post or comment menu reads the current bookmark without changing it. When the result is unclear, check the item first. Acknowledging the result unlocks a new choice without sending anything. Membership and account settings still open Reddit. The [delivery checklist](TODO.md) lists each screen and flow, including proposed states that cannot occur in this build.
+Signed-in readers can vote, save or follow replies when Reddit supplies an exact, enabled control for that item. The applet checks the current state before a press and reads the result from Reddit again. A refusal stays beside the item until dismissed. If no control matches, the applet offers the original page. **Check saved status** in the post or comment menu reads the current bookmark without changing it. When the result is unclear, check the item first. Acknowledging the result unlocks a new choice without sending anything. Private access requests and account settings still open Reddit. The [delivery checklist](TODO.md) lists each screen and flow, including proposed states that cannot occur in this build.
 
 ## Moving around
 
@@ -79,7 +79,7 @@ The page menu can share the current web address, copy it or open it in a browser
 
 ## 4. Explore and search
 
-Explore lists topics and community groups. Choose a topic, go back to all topics, pick interests or search by name. Empty suggestions offer another topic or search. Join happens on Reddit. Reddit Answers opens the website for questions, progress, follow-ups and history.
+Explore lists topics and community groups. Choose a topic, go back to all topics, pick interests or search by name. Empty suggestions offer another topic or search. Use Join from a suggestion, a topic or a community page. The same membership button follows the account across lists. Reddit Answers opens the website for questions, progress, follow-ups and history.
 
 Search distinguishes typing from submitting. Local recent terms and up to three matching joined communities can appear from the first letter. Outside community scope, ordinary input of two or more characters can go to Reddit after a pause for up to eight community suggestions. Each edit cancels older suggestions and removes stale targets immediately. A refusal or rate limit stops further suggestions for that screen and account proof. A connection failure offers Retry. Direct community and profile suggestions can open the named destination. Tap a phrase or the keyboard Search key to run a search. Remove one recent term or confirm clearing the list. Community searches have separate recents.
 
@@ -93,7 +93,9 @@ The community header shows available artwork, description, membership and counts
 
 About shows the description, available statistics, rules, moderator information and contact options. Wiki lists pages and opens their text. Missing rules can be read on Reddit. Moderator roles depend on what Reddit supplies. User flair opens Reddit. Bookmarks and related communities have no separate verified lists.
 
-Join or Joined, Leave, favorites, mute, notification levels, custom feed membership and moderator tools open the relevant website destination. Notification choices include all new posts, popular posts and off. Message mods starts a draft with a warning that all moderators can read it. Private access requests have their own draft. Consent for adult or quarantined communities happens on Reddit. Check access again after returning. Banned, missing, private, restricted and Premium-only pages can present distinct explanations. An ambiguous refusal cannot establish which restriction applies.
+Join checks the current account, community ID and membership before using Reddit's matching control. Tap Joined or choose Leave in the menu to review a departure. Cancel leaves membership alone. A fresh response for the same account updates the header and drawer. Undo starts a separate request. If the result is unclear, Check reads it without another press. Restricted access or a missing control can offer the community on Reddit.
+
+Favorites, mute, notification levels, custom feed membership and moderator tools open the relevant website destination. Notification choices include all new posts, popular posts and off. Message mods starts a draft with a warning that all moderators can read it. Private access requests have their own draft. Consent for adult or quarantined communities happens on Reddit. Check access again after returning. Banned, missing, private, restricted and Premium-only pages can present distinct explanations. An ambiguous refusal cannot establish which restriction applies.
 
 Filter the full joined list by name or pull to refresh. Empty lists lead to discovery. Open a custom feed to read, sort by Hot, New, Rising or Top, change the view or share its link. Create, edit, copy, delete and changes to the included communities or profiles happen on Reddit. The list cannot reliably show privacy or reconstruct all members from recent posts.
 
