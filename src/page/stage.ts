@@ -3,7 +3,7 @@ import type { Effect } from "./area.ts";
 import { until, wait } from "./dom.ts";
 import { shell } from "./identity.ts";
 import { note, type Named } from "./record.ts";
-import { mark, standing } from "./targets.ts";
+import { mark, menuStatus, standing } from "./targets.ts";
 import { prepareReply } from "./replies.ts";
 
 interface Press extends Named { owner: string; key: string }
@@ -60,10 +60,10 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
   const ready = await until(() => {
     const now = effect.state(node, true);
     if (now === null) return null;
-    if (now !== from) return { now };
-    const button = effect.control(node, from, to);
+    if (now !== from && !inspect) return { now };
+    const button = inspect ? effect.control(node, now, 1 - now) : effect.control(node, from, to);
     return button ? { now, button } : null;
-  }, signal, desk ? 2_200 : 600);
+  }, signal, desk ? 3_000 : 600);
   if (signal.aborted) return;
   if (page !== location.href || shell(document)?.id !== owner || find() !== node) {
     return feed.set({ phase: "failed", reason: "changed" });
@@ -72,7 +72,8 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
   if (inspect === true) {
     const now = effect.state(node, true);
     if (now === null) return feed.set({ phase: "failed", reason: "state" });
-    return feed.set({ phase: "inspected", now, available: !!effect.control(node, now, 1 - now) });
+    const available = !!effect.control(node, now, 1 - now);
+    return feed.set({ phase: "inspected", now, available, reason: available ? "" : menuStatus(node) });
   }
   if (!ready) return feed.set({ phase: "failed", reason: effect.state(node, true) === null ? "state" : "control" });
   if (ready.now === to) return feed.set({ phase: "already" });
@@ -114,7 +115,7 @@ function finish(action: Prepared, args: Press, accepted: boolean | null) {
 /** Only label an option in the exact menu this command just opened. The SDK rechecks it at input time. */
 async function locateOption(action: Prepared, args: Press) {
   await wait(0);
-  const choice = await until(() => action.effect.option?.(action.node, action.to), action.signal, 1_800);
+  const choice = await until(() => action.effect.option?.(action.node, action.to, action.button), action.signal, 1_800);
   if (!choice || !valid(action, args)) return finish(action, args, false);
   action.choice = choice;
   choice.setAttribute(CHOICE, action.marker);
@@ -163,13 +164,13 @@ export const press: Command<Press> = (_, args) => {
       if (completed === 0) {
         if (action.opened || element !== action.button || effect.control(node, from, to) !== element) return false;
         if (menu) {
-          if (effect.option?.(node, to)) return false;
+          if (effect.option?.(node, to, action.button)) return false;
           action.opened = true;
           void locateOption(action, args);
           return true;
         }
       } else if (!menu || !action.opened || completed !== 1 || element !== action.choice ||
-                 effect.option?.(node, to) !== element) return false;
+                 effect.option?.(node, to, action.button) !== element) return false;
       action.pressed = true;
       action.feed.set({ phase: "sent" });
       void verify(action, args);

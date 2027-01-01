@@ -246,7 +246,10 @@ export function posts(root: ParentNode): Row[] {
     const whole = node.localName === "shreddit-post";
     const id = attr(node, whole ? "id" : "comment-id");
     if (!(whole ? /^t3_[a-z0-9]+$/ : /^t1_[a-z0-9]+$/).test(id)) continue;
-    rows.push(whole ? post(node) ?? stray("post", id, [attr(node, "permalink")]) : profileComment(node) ?? stray("comment", id, [attr(node, "href")]));
+    // One malformed item must not turn every post and comment in Saved into a connection failure.
+    let row: Row | null = null;
+    try { row = whole ? post(node) : profileComment(node); } catch { /* Keep only its own verified link. */ }
+    rows.push(row ?? stray(whole ? "post" : "comment", id, [attr(node, whole ? "permalink" : "href")]));
   }
   return once(rows);
 }

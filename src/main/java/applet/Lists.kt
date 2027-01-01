@@ -123,19 +123,28 @@ class Listing(private val live: Live, private val kind: String, private val at: 
             loading = true
             try {
                 if (!sameOwner()) return@launch
-                var answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields)
+                val proof = live.account.stand
+                fun current() = sameOwner() && (guest || proof != null && proof == live.account.stand)
+                fun interruptedRead(): Boolean {
+                    if (current()) return false
+                    interrupted = !guest && sameOwner()
+                    return true
+                }
+                if (interruptedRead()) return@launch
+                var answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields, wanted = ::current)
+                if (interruptedRead()) return@launch
                 // One slow or dropped answer is common on a phone. The reader hears about it only when it happens twice.
                 if (!guest && answer.status == "error" && answer.code >= 500) {
                     delay(800)
-                    if (!sameOwner()) return@launch
-                    answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields)
+                    if (interruptedRead()) return@launch
+                    answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields, wanted = ::current)
+                    if (interruptedRead()) return@launch
                 }
-                if (!guest && answer === Reader.FAILED && live.account.owner == null) { interrupted = sameOwner(); return@launch }
                 // Reddit can't be reached, which is not the same as Reddit refusing. Posts that are already here are newer than any copy.
                 val away = !answer.good && answer.status != "gate" && answer.code !in 400..499
                 val copy = if (feed != null && away && from.isEmpty() && (popular || copied || rows.isEmpty())) live.offline.open(feed) else null
                 if (from.isEmpty()) live.rest()
-                if (!sameOwner()) return@launch
+                if (interruptedRead()) return@launch
                 Snapshot.withMutableSnapshot {
                     val notice = if (guestPage != null) guestRefusal(answer.status, answer.code) else null
                     refused = notice != null
@@ -159,6 +168,10 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                             kind == "explore" && !strange -> "Communities didn’t load"
                             strange -> "This page couldn’t be read"
                             answer.code == 429 -> "Slow down a little"
+                            answer.status == "channel" -> "The reader disconnected"
+                            answer.status == "timeout" -> "Reddit took too long"
+                            answer.code == 404 -> "Reddit couldn’t find this page"
+                            answer === Reader.FAILED -> "The account check changed"
                             else -> "Reddit didn’t answer"
                         }
                         problem = when {
@@ -171,6 +184,11 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                             answer.code == 401 -> "Your sign-in expired. Sign in again on Reddit."
                             answer.code == 403 -> "Reddit restricted access. Open the original page for details."
                             answer.status == "stale" -> "The page changed. Refresh to load a new copy."
+                            answer.status == "channel" -> "Try again to reconnect this list."
+                            answer.status == "timeout" -> "Try again to load this list."
+                            answer === Reader.FAILED -> "Try again once your profile has loaded."
+                            answer.code == 404 -> "Try again or open the original page."
+                            answer.code in 400..499 -> "Reddit declined this request. Try again later."
                             kind == "explore" -> "Pull down or try again."
                             answer.code >= 500 -> "Your connection is fine. This is usually short."
                             else -> "Check your connection or try again in a moment."

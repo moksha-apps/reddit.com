@@ -179,15 +179,47 @@ function commentMenu(doc: Document, id: string, path: string) {
 
 export const clickable = (item: HTMLElement) => !item.closest(SHUT) && visible(item);
 export const unique = (items: HTMLElement[]) => items.length === 1 ? items[0]! : null;
-const ROW = 'button, [role="menuitem"], [role="button"], faceplate-menu-item, [slot="menu-item"], [role="option"]';
+const ROW = 'button, li, [role="menuitem"], [role="button"], faceplate-menu-item, [slot="menu-item"], [role="option"]';
+const HANDLE = '#overflow-trigger, [slot="trigger"], [slot="button"], [data-testid="overflow-menu-trigger"]';
+const isHandle = (button: HTMLElement, menu: HTMLElement): boolean => {
+  if (button.getAttribute("aria-expanded") === "true" || !clickable(button)) return false;
+  if (button.matches('[aria-haspopup="menu"], [aria-haspopup="true"], [aria-expanded="false"]')) return true;
+  const slot = button.closest(HANDLE);
+  if (slot && contains(slot, menu)) return true;
+  const label = (attr(button, "aria-label") || attr(button, "title") || button.innerText || "").trim().replace(/\s+/g, " ");
+  return /^(?:open |show )?(?:more )?(?:(?:post|comment) )?(?:actions|options|menu|overflow menu|options menu|more)(?: for (?:this )?(?:post|comment))?$/i.test(label);
+};
 
-function trigger(menu: HTMLElement) {
-  const matches = parts(menu, 'button, [role="button"]').filter(button => {
-    if (!clickable(button) || button.getAttribute("aria-expanded") === "true") return false;
-    return button.matches('[aria-haspopup="menu"], [aria-expanded="false"], [slot="trigger"], [slot="button"]') ||
-      /^(?:open )?(?:more )?(?:(?:post|comment) )?(?:actions|options|menu|overflow menu|options menu|more)$/i.test(attr(button, "aria-label").trim());
-  });
-  return unique(matches.filter(outer => !matches.some(inner => inner !== outer && contains(inner, outer))));
+const innerOnly = (items: HTMLElement[]) => items.filter(outer => !items.some(inner => inner !== outer && contains(inner, outer)));
+function handles(menu: HTMLElement) {
+  return innerOnly(parts(menu, 'button, [role="button"]').filter(button => isHandle(button, menu)));
+}
+
+/** Describe the reason without returning page labels, HTML or account data. */
+export function menuStatus(menu: HTMLElement) {
+  if (handles(menu).length > 1) return "ambiguous";
+  const buttons = parts(menu, 'button, [role="button"]');
+  if (!buttons.length) return "missing";
+  if (!buttons.some(clickable)) return "hidden";
+  if (buttons.some(button => attr(button, "aria-expanded") === "true")) return "open";
+  return "unmarked";
+}
+
+/** A popover can leave its toolbar. Follow only its owning button's unique explicit reference. */
+function options(menu: HTMLElement, trigger: HTMLElement) {
+  if (!trigger.isConnected || !contains(trigger, menu)) return [];
+  const rows = parts(menu, ROW);
+  const id = attr(trigger, "aria-controls") || attr(trigger, "aria-owns") || attr(trigger, "popovertarget");
+  if (id && /^[a-z0-9._:-]+$/i.test(id)) {
+    const matches = document.querySelectorAll<HTMLElement>('[id="' + id + '"]');
+    const own = document.querySelectorAll('[aria-controls="' + id + '"], [aria-owns="' + id + '"], [popovertarget="' + id + '"]');
+    const popup = matches.length === 1 && own.length === 1 && own[0] === trigger ? matches[0] : null;
+    if (popup && !contains(popup, menu) && !contains(menu, popup) && popup.matches('[role="menu"], [popover], rpl-dialog, faceplate-menu') &&
+        signed(document, popup) && (!popup.hasAttribute("post-id") || attr(popup, "post-id") === attr(menu, "post-id")) &&
+        (!popup.hasAttribute("comment-id") || attr(popup, "comment-id") === attr(menu, "comment-id")))
+      rows.push(...parts(popup, ROW));
+  }
+  return rows.filter(item => item !== trigger && !contains(trigger, item));
 }
 
 function menuEffect(find: Effect["find"], mark: string, add: RegExp, remove: RegExp): Effect {
@@ -198,16 +230,16 @@ function menuEffect(find: Effect["find"], mark: string, add: RegExp, remove: Reg
       return value === null ? 0 : value === "" || value === "true" ? 1 : null;
     },
     control(menu, from, to) {
-      return from === 1 - to && (to === 0 || to === 1) ? trigger(menu) : null;
+      return from === 1 - to && (to === 0 || to === 1) ? unique(handles(menu)) : null;
     },
-    option(menu, to) {
-      const matches = parts(menu, ROW).filter(item => {
+    option(menu, to, trigger) {
+      const matches = options(menu, trigger).filter(item => {
         if (!clickable(item)) return false;
         const label = attr(item, "aria-label").trim() || item.innerText?.trim().replace(/\s+/g, " ");
         return !!label && (to ? add : remove).test(label);
       });
       // A faceplate wrapper and its own inner button represent a single choice.
-      return unique(matches.filter(outer => !matches.some(inner => inner !== outer && contains(inner, outer))));
+      return unique(innerOnly(matches));
     },
   };
 }

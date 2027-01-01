@@ -21,6 +21,8 @@ The table gives changes in Android gfxinfo janky frame counters divided by total
 
 On the same phone, a single Save tap on a public post at `de4d387` showed a pending bookmark. The button returned to Save. The item did not appear among the visible entries in Saved, including after a refresh. No second change was sent. The result does not establish a successful save or explain which check refused it. The follow-up build adds a persistent result and a separate read-only check.
 
+At `567fe9a` the same post's **Check saved status** returned an unsaved item and an unavailable menu. The check issued no write. Saved returned a connection message on this run, including after retry and returning from a discussion. Earlier builds showed the list. The trigger and listing recovery changes need another replay before either path counts as verified.
+
 ## Earlier checks
 
 At `bcc622c`, 17 of 18 reader tests passed. The guest Popular case was the failure.

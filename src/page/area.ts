@@ -23,7 +23,7 @@ export interface Effect {
   state: (node: HTMLElement, live: boolean) => number | null;
   control: (node: HTMLElement, from: number, to: number) => HTMLElement | null;
   /** For an overflow action the first control only opens this menu. */
-  option?: (node: HTMLElement, to: number) => HTMLElement | null;
+  option?: (node: HTMLElement, to: number, trigger: HTMLElement) => HTMLElement | null;
 }
 
 /** What one part of the applet adds to the page. Each part has its own file, so two parts never edit the same lines. */

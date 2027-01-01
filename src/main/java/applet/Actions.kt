@@ -127,7 +127,13 @@ class Actions(
             val value = ready?.opt("now") as? Int
             if (!allowed(pass) || ready?.optString("phase") != "inspected" || value == null || value !in 0..1)
                 return@withLock unavailable(ready?.optString("reason"))
-            val note = if (ready.optBoolean("available")) "" else " The menu isn’t available here."
+            val note = if (ready.optBoolean("available")) "" else when (ready.optString("reason")) {
+                "missing" -> " Reddit didn’t load a menu button."
+                "hidden" -> " Reddit’s menu button is hidden or disabled."
+                "ambiguous" -> " More than one menu matched this item."
+                "open" -> " Reddit’s menu was already open."
+                else -> " Reddit didn’t identify a menu button."
+            }
             Ended(Outcome.SAME, ChangeType.SAVE.description(value) + note, value)
         }
     } catch (_: ClientFailure) { unavailable("page") }

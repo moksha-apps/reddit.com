@@ -42,7 +42,7 @@ Those observations establish the layout of neutral post controls only. A histori
 | --- | --- | --- |
 | Post vote | Both arrows in the post toolbar and the current vote must agree. Only the selected or requested direction is pressed. | The same post and owner on a fresh page with the expected arrows and vote attribute. |
 | Comment vote | One comment, its permalink, post ID and matching action row. Both arrows must agree with the row. | The same comment and parent post with the expected vote on the action row. |
-| Save or remove | One item menu with the current saved state and a matching Save or Remove choice inside it. | The corresponding saved attribute on the same item menu and owner. |
+| Save or remove | One item menu with the current saved state. The named trigger must open a matching Save or Remove choice inside the menu or its uniquely referenced popover. | The corresponding saved attribute on the same item menu and owner. |
 | Follow or stop following replies | The matching Follow or Unfollow choice in the item menu. | The corresponding followed attribute on that menu and owner. |
 | Join or leave | One matching community header and a fresh membership flag. | The exact community and signed-in viewer in a fresh about and account read. |
 | Plain comment or reply | An empty editor for the exact post and optional parent, followed by one named submit button. | A new ID in the matching successful comment response after the press. The post, parent, author and text must agree. |
