@@ -3,7 +3,7 @@ import type { Effect } from "./area.ts";
 import { until, wait } from "./dom.ts";
 import { shell } from "./identity.ts";
 import { note, type Named } from "./record.ts";
-import { mark, menuStatus, standing } from "./targets.ts";
+import { mark, menuStatus, optionStatus, standing } from "./targets.ts";
 import { prepareReply } from "./replies.ts";
 
 interface Press extends Named { owner: string; key: string }
@@ -57,11 +57,22 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
   const find = () => effect.find(document, id, path);
   const node = find() ?? (desk ? await until(find, signal, 2_200) : null);
   if (!node) return feed.set({ phase: "failed", reason: "absent" });
+  // Server-rendered post buttons can be present before Reddit has attached the menu.
+  let prior: HTMLElement | null = null;
+  let since = 0;
   const ready = await until(() => {
     const now = effect.state(node, true);
     if (now === null) return null;
     if (now !== from && !inspect) return { now };
     const button = inspect ? effect.control(node, now, 1 - now) : effect.control(node, from, to);
+    if (effect.option && node.matches("shreddit-post-overflow-menu")) {
+      if (!button || document.readyState === "loading" || !node.matches(":defined") && document.readyState !== "complete") {
+        prior = null;
+        return null;
+      }
+      if (prior !== button) { prior = button; since = performance.now(); }
+      if (performance.now() - since < 240) return null;
+    }
     return button ? { now, button } : null;
   }, signal, desk ? 3_000 : 600);
   if (signal.aborted) return;
@@ -72,8 +83,9 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
   if (inspect === true) {
     const now = effect.state(node, true);
     if (now === null) return feed.set({ phase: "failed", reason: "state" });
-    const available = !!effect.control(node, now, 1 - now);
-    return feed.set({ phase: "inspected", now, available, reason: available ? "" : menuStatus(node) });
+    const control = effect.control(node, now, 1 - now);
+    const available = !!control && ready?.button === control;
+    return feed.set({ phase: "inspected", now, available, reason: available ? "" : control ? "settling" : menuStatus(node) });
   }
   if (!ready) return feed.set({ phase: "failed", reason: effect.state(node, true) === null ? "state" : "control" });
   if (ready.now === to) return feed.set({ phase: "already" });
@@ -104,19 +116,20 @@ function valid(action: Prepared, args: Press): boolean {
     action.effect.state(action.node, true) === action.from;
 }
 
-function finish(action: Prepared, args: Press, accepted: boolean | null) {
+function finish(action: Prepared, args: Press, accepted: boolean | null, reason = "") {
   if (action.done || !owned(action)) return;
   action.done = true;
   if (accepted !== null) note(args, accepted);
-  action.feed.set(accepted === null ? { phase: "unsure" } : { phase: "answered", accepted });
+  action.feed.set(accepted === null ? { phase: "unsure" } : { phase: "answered", accepted, reason });
   release(action);
 }
 
 /** Only label an option in the exact menu this command just opened. The SDK rechecks it at input time. */
 async function locateOption(action: Prepared, args: Press) {
   await wait(0);
-  const choice = await until(() => action.effect.option?.(action.node, action.to, action.button), action.signal, 1_800);
-  if (!choice || !valid(action, args)) return finish(action, args, false);
+  const choice = await until(() => action.effect.option?.(action.node, action.to, action.button), action.signal, 2_500);
+  if (!valid(action, args)) return finish(action, args, false, "changed");
+  if (!choice) return finish(action, args, false, optionStatus(action.node, action.button));
   action.choice = choice;
   choice.setAttribute(CHOICE, action.marker);
 }
@@ -154,8 +167,8 @@ export const press: Command<Press> = (_, args) => {
     timeoutMs,
   });
   const menu = !!action.effect.option;
-  const steps = [click(CONTROL, 750)];
-  if (menu) steps.push(click(CHOICE, 2_400));
+  const steps = [click(CONTROL, menu ? 1_500 : 750)];
+  if (menu) steps.push(click(CHOICE, 3_200));
   return {
     steps,
     guard(element: Element | null, completed: number) {

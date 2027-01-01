@@ -179,9 +179,9 @@ function commentMenu(doc: Document, id: string, path: string) {
 
 export const clickable = (item: HTMLElement) => !item.closest(SHUT) && visible(item);
 export const unique = (items: HTMLElement[]) => items.length === 1 ? items[0]! : null;
-const ROW = 'button, li, [role="menuitem"], [role="button"], faceplate-menu-item, [slot="menu-item"], [role="option"]';
+const ROW = 'button, li, [role="menuitem"], [role="menu-item"], [role="button"], faceplate-menu-item, rpl-menu-item, [slot="menu-item"], [role="option"]';
 const HANDLE = '#overflow-trigger, [slot="trigger"], [slot="button"], [data-testid="overflow-menu-trigger"], [data-testid="post-overflow-menu-button"]';
-const ENTRY = 'li, [role="menuitem"], [role="option"], [role="menu"], [slot="menu-item"], faceplate-menu-item';
+const ENTRY = 'li, [role="menuitem"], [role="menu-item"], [role="option"], [role="menu"], [slot="menu-item"], faceplate-menu-item, rpl-menu-item';
 const triggerLabel = (button: HTMLElement) => (attr(button, "aria-label") || attr(button, "title") || button.innerText || "")
   .trim().toLowerCase().replace(/\s+/g, " ");
 const menuWords = /^(?:(?:open|show|expand|toggle) )?(?:more )?(?:(?:post|comment) )?(?:action menu|actions(?: menu)?|options(?: menu)?|menu(?: options)?|overflow(?: menu)?|more(?: options)?)(?: for (?:this )?(?:post|comment))?$/;
@@ -247,21 +247,49 @@ export function menuStatus(menu: HTMLElement) {
   return triggerLabel(eligible[0]!) ? "unmarked" : "unnamed";
 }
 
-/** A popover can leave its toolbar. Follow only its owning button's unique explicit reference. */
+/** A popover can leave its toolbar. Resolve only explicit ownership within the trigger's own tree. */
+function popover(menu: HTMLElement, trigger: HTMLElement) {
+  const root = trigger.getRootNode() as Document | ShadowRoot;
+  const refs = ["aria-controls", "aria-owns", "popovertarget"].map(name => attr(trigger, name)).filter(Boolean);
+  const id = refs[0];
+  const choices = '[role="menu"], [popover], rpl-dialog, faceplate-menu, rpl-menu';
+  let popup: HTMLElement | null = null;
+  if (id && /^[a-z0-9._:-]+$/i.test(id) && refs.every(ref => ref === id)) {
+    if (only(root, '[aria-controls="' + id + '"], [aria-owns="' + id + '"], [popovertarget="' + id + '"]') !== trigger) return null;
+    popup = only(root, '[id="' + id + '"]');
+  } else if (!refs.length && /^[a-z0-9._:-]+$/i.test(trigger.id) && only(root, '[id="' + trigger.id + '"]') === trigger) {
+    // Some menus name their button in the reverse direction.
+    popup = only(root, ':is(' + choices + ')[aria-labelledby="' + trigger.id + '"]');
+  }
+  if (!popup || contains(popup, menu) || contains(menu, popup) || !popup.matches(choices) ||
+      !signed(document, popup) || popup.hasAttribute("post-id") && attr(popup, "post-id") !== attr(menu, "post-id") ||
+      popup.hasAttribute("comment-id") && attr(popup, "comment-id") !== attr(menu, "comment-id")) return null;
+  return popup;
+}
+
 function options(menu: HTMLElement, trigger: HTMLElement) {
   if (!trigger.isConnected || !contains(trigger, menu)) return [];
+  const popup = popover(menu, trigger);
   const rows = parts(menu, ROW);
-  const id = attr(trigger, "aria-controls") || attr(trigger, "aria-owns") || attr(trigger, "popovertarget");
-  if (id && /^[a-z0-9._:-]+$/i.test(id)) {
-    const matches = document.querySelectorAll<HTMLElement>('[id="' + id + '"]');
-    const own = document.querySelectorAll('[aria-controls="' + id + '"], [aria-owns="' + id + '"], [popovertarget="' + id + '"]');
-    const popup = matches.length === 1 && own.length === 1 && own[0] === trigger ? matches[0] : null;
-    if (popup && !contains(popup, menu) && !contains(menu, popup) && popup.matches('[role="menu"], [popover], rpl-dialog, faceplate-menu') &&
-        signed(document, popup) && (!popup.hasAttribute("post-id") || attr(popup, "post-id") === attr(menu, "post-id")) &&
-        (!popup.hasAttribute("comment-id") || attr(popup, "comment-id") === attr(menu, "comment-id")))
-      rows.push(...parts(popup, ROW));
-  }
-  return rows.filter(item => item !== trigger && !contains(trigger, item));
+  if (popup) rows.push(...parts(popup, ROW));
+  const id = attr(menu, "post-id");
+  return rows.filter(item => {
+    if (item === trigger || contains(trigger, item) || contains(item, trigger)) return false;
+    // Reject nested actions, links and controls for a different target, even under the right button.
+    let at: HTMLElement | null = item;
+    while (at && at !== menu && at !== popup) {
+      if (at.matches(SHUT + ", a[href], form, [formaction], shreddit-post, shreddit-comment, shreddit-post-overflow-menu, shreddit-overflow-menu") ||
+          id && strange(at, id) || at.hasAttribute("comment-id") && attr(at, "comment-id") !== attr(menu, "comment-id")) return false;
+      at = at.parentElement ?? ((at.getRootNode() as ShadowRoot).host as HTMLElement | undefined) ?? null;
+    }
+    return !!at;
+  });
+}
+
+/** Bounded feedback only. Never return a page label, account or post identifier. */
+export function optionStatus(menu: HTMLElement, trigger: HTMLElement) {
+  if (!trigger.isConnected || !contains(trigger, menu)) return "changed";
+  return options(menu, trigger).some(clickable) ? "choice" : "menu";
 }
 
 function menuEffect(find: Effect["find"], mark: string, add: RegExp, remove: RegExp): Effect {

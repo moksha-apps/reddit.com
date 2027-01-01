@@ -99,9 +99,9 @@ class Actions(
                 recall(pass, target)?.let { return@interaction Ended(Outcome.HELD, it) }
                 if (!allowed(pass)) return@interaction Ended(Outcome.FAILED)
                 at(Step.READING)
-                // A card already drawn on Home needs no navigation. Only a failed, read-only
-                // preparation may move to the item's own page. Never retry a submission.
-                if (id.startsWith("t3_")) {
+                // Only a direct vote can use the Home arrows. Read and change a bookmark on
+                // the same post page. Never try another document after a submission.
+                if (change.kind == "votePost" && id.startsWith("t3_")) {
                     val home = prepare(MAIN, pass, change, id, path, ::leave, at)
                     if (home.outcome != Outcome.ABSENT && home.outcome != Outcome.SAME &&
                         home.outcome != Outcome.CHANGED) return@interaction home
@@ -114,7 +114,8 @@ class Actions(
                 prepare(ACTION, pass, change, id, path, ::leave, at)
             } ?: Ended(Outcome.EXPIRED)
         } catch (_: ClientFailure) {
-            Ended(if (waiting) Outcome.FAILED else Outcome.UNSURE)
+            if (waiting) Ended(Outcome.FAILED, "Couldn’t check the action with Reddit. Nothing was sent.")
+            else Ended(Outcome.UNSURE)
         } finally { leave() }
     }
 
@@ -195,6 +196,7 @@ class Actions(
             if (!allowed(pass) || ready?.optString("phase") != "inspected" || value == null || value !in 0..1)
                 return@interaction unavailable(ready?.optString("reason"))
             val note = if (ready.optBoolean("available")) "" else when (ready.optString("reason")) {
+                "settling" -> " The menu was still loading."
                 "missing" -> " Reddit didn’t load a menu button."
                 "hidden" -> " Reddit’s menu button is hidden or disabled."
                 "ambiguous" -> " More than one menu matched this item."
@@ -259,31 +261,38 @@ class Actions(
             "ready" -> {
                 at(Step.SENDING)
                 val target = target(change.kind, id)
-                val sent = submit(context, pass, target, JSONObject().put("key", key)) {
+                var refusal = "The account or page changed. Nothing was sent."
+                val sent = submit(context, pass, target, JSONObject().put("key", key), refusal = { refusal = it }) {
                     leave()
                     at(Step.SENT)
-                } ?: return@observe Ended(Outcome.FAILED)
+                } ?: return@observe Ended(Outcome.FAILED, refusal)
                 var settled = false
                 try {
-                    val result = if (sent.outcome != Outcome.UNSURE) sent.outcome else {
-                        // A page can have the exact server read even if the host lost its last notification.
-                        val value = withTimeoutOrNull(500) {
-                            states.mapNotNull { state ->
-                                (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")
-                                    ?.takeIf { it.optString("phase") in listOf("answered", "unsure") }
-                            }.first()
-                        }
-                        when {
-                            !holds(pass) || value?.optString("phase") != "answered" -> Outcome.UNSURE
-                            value.optBoolean("accepted") -> Outcome.DONE
-                            else -> Outcome.FAILED
-                        }
+                    // A page can have the exact answer even if the host lost its last notification.
+                    val value = if (sent.outcome == Outcome.DONE) null else withTimeoutOrNull(500) {
+                        states.mapNotNull { state ->
+                            (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")
+                                ?.takeIf { it.optString("phase") in listOf("answered", "unsure") }
+                        }.first()
+                    }
+                    val result = when {
+                        sent.outcome != Outcome.UNSURE -> sent.outcome
+                        !holds(pass) || value?.optString("phase") != "answered" -> Outcome.UNSURE
+                        value.opt("accepted") == true -> Outcome.DONE
+                        value.opt("accepted") == false -> Outcome.FAILED
+                        else -> Outcome.UNSURE
                     }
                     if (result != Outcome.UNSURE) {
                         finish(pass, sent.identity)
                         settled = true
                     }
-                    Ended(result)
+                    if (result == Outcome.FAILED) Ended(result, when (value?.optString("reason")) {
+                        "menu" -> "Reddit didn’t open this item’s menu. No option was pressed."
+                        "choice" -> "No single matching option appeared in this menu. Nothing was selected."
+                        "changed" -> "The item changed before the menu choice. Nothing was selected."
+                        else -> if (sent.cancelled) "The action stopped before it could finish. Check the item’s status."
+                            else "Reddit couldn’t accept the action. Check the item’s status."
+                    }) else Ended(result)
                 } finally { if (!settled) keep(sent.identity) }
             }
             else -> unavailable(ready?.optString("reason"))
@@ -399,7 +408,7 @@ class Actions(
         return true
     }
 
-    private class Sent(val identity: Submission, val outcome: Outcome)
+    private class Sent(val identity: Submission, val outcome: Outcome, val cancelled: Boolean)
 
     /**
      * Sends one write once. Its identity is stored first, so a restart can still learn how it ended. Null when nothing was
@@ -408,10 +417,14 @@ class Actions(
     private suspend fun submit(
         context: String, pass: Pass, target: String, args: JSONObject,
         command: String = if (context == MAIN) "turn" else "turnItem",
-        current: () -> Boolean = { true }, leaves: () -> Unit,
+        current: () -> Boolean = { true }, refusal: (String) -> Unit = {}, leaves: () -> Unit,
     ): Sent? {
         withTimeoutOrNull(2_000) { closing[target]?.join() }
-        if (target in closing || !current() || !verified(pass, context) || !current()) return null
+        if (target in closing) {
+            refusal("A previous change is still closing. Nothing was sent.")
+            return null
+        }
+        if (!current() || !verified(pass, context) || !current()) return null
         val before = session.actionRevision(context, command, target)
         if (!allowed(pass) || !current()) return null
         val id = UUID.randomUUID().toString()
@@ -422,7 +435,11 @@ class Actions(
         var dispatched = false
         var returned = false
         try {
-            if (!journal.open(pass.owner, identity) || !ticket.advance(WorkLedger.Phase.RECORDED)) return null
+            if (!journal.open(pass.owner, identity)) {
+                refusal("Couldn’t store a receipt on this phone. Nothing was sent.")
+                return null
+            }
+            if (!ticket.advance(WorkLedger.Phase.RECORDED)) return null
             currentCoroutineContext().ensureActive()
             if (!allowed(pass) || !current() || !ticket.advance(WorkLedger.Phase.DISPATCHED)) return null
             dispatched = true
@@ -439,7 +456,7 @@ class Actions(
                 "confirmed" -> Outcome.DONE
                 "cancelled", "rejected" -> Outcome.FAILED
                 else -> Outcome.UNSURE
-            })
+            }, status == "cancelled")
         } finally {
             work.release(id)
             pressing--

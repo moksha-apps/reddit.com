@@ -249,7 +249,7 @@ class Marks(private val app: App, private val live: Live) {
                     Outcome.CHANGED -> one.notice = "The status changed on Reddit. Check the item before choosing again."
                     Outcome.HELD -> one.notice = ended.message
                     Outcome.ABSENT -> one.notice = ended.message.ifEmpty { "This control isn’t available." } + " Nothing was sent."
-                    Outcome.FAILED -> one.notice = "Couldn’t make this change. Check the item on Reddit."
+                    Outcome.FAILED -> one.notice = ended.message.ifEmpty { "Couldn’t make this change. Check the item’s status." }
                     else -> Unit
                 }
                 one.checkSaved = type == ChangeType.SAVE && one.notice != null
@@ -266,7 +266,11 @@ class Marks(private val app: App, private val live: Live) {
                         ChangeType.VOTE -> if (ended.outcome == Outcome.SAME) app.tell(type.description(to))
                     }
                     Outcome.CHANGED, Outcome.HELD -> Unit
-                    Outcome.ABSENT, Outcome.FAILED -> offer(one, type, "Couldn’t make this change.")
+                    Outcome.ABSENT, Outcome.FAILED -> if (type == ChangeType.SAVE) {
+                        app.tell("Couldn’t change this bookmark.", "Check status") {
+                            if (live.actions.visible(pass) && one.path == path) inspectSaved(id)
+                        }
+                    } else offer(one, type, "Couldn’t make this change.")
                     Outcome.UNSURE -> app.tell("Reddit didn’t confirm this change.", "Check again") { check(id) }
                 }
             }
