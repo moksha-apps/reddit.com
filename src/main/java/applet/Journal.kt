@@ -16,44 +16,70 @@ fun ownerKey(owner: String) = MessageDigest.getInstance("SHA-256").digest(owner.
 class Journal(private val session: Session) {
     private val lock = Mutex()
 
-    suspend fun open(owner: String, identity: Submission): Boolean = change(owner) {
-        it.put(identity.submissionId, JSONObject().put("context", identity.context).put("command", identity.command).put("target", identity.target)
-            .put("attempt", identity.attemptId).put("revision", identity.beforeRevision))
-    }
+    enum class Result { STORED, CLEARED, FAILED }
 
-    suspend fun close(owner: String, identity: Submission): Boolean = change(owner) { it.remove(identity.submissionId) }
+    suspend fun open(owner: String, identity: Submission): Boolean = change(owner, identity, create = true) { _, entry ->
+        entry.put("context", identity.context).put("command", identity.command).put("target", identity.target)
+            .put("attempt", identity.attemptId).put("revision", identity.beforeRevision)
+    } == Result.STORED
+
+    suspend fun close(owner: String, identity: Submission): Boolean =
+        change(owner, identity) { entries, _ -> entries.remove(identity.submissionId) } != Result.FAILED
 
     /** Remembers that the reader heard about it. */
-    suspend fun told(owner: String, identity: Submission) { change(owner) { it.optJSONObject(identity.submissionId)?.put("told", true) } }
+    suspend fun told(owner: String, identity: Submission) {
+        change(owner, identity) { _, entry -> entry.put("told", true) }
+    }
 
-    /** Remembers that Reddit's answer arrived, so that only the host still has to clear it. */
-    suspend fun know(owner: String, identity: Submission): Boolean = change(owner) { it.getJSONObject(identity.submissionId).put("known", true) }
+    /** Recovery and a late answer can finish the same receipt. A missing entry is already cleared. */
+    suspend fun know(owner: String, identity: Submission) =
+        change(owner, identity) { _, entry -> entry.put("known", true) }
 
     /** The reader put it aside. It stays here, because Reddit never confirmed it. */
-    suspend fun aside(owner: String, identity: Submission): Boolean = change(owner) { it.optJSONObject(identity.submissionId)?.put("aside", true) }
+    suspend fun aside(owner: String, identity: Submission): Boolean =
+        change(owner, identity) { _, entry -> entry.put("aside", true) } == Result.STORED
 
     /** [told]: the reader heard about it. [known]: Reddit answered it. [aside]: the reader put it aside, still unconfirmed. */
     data class Left(val identity: Submission, val told: Boolean, val known: Boolean, val aside: Boolean)
+
+    private fun JSONObject.read(id: String): Left {
+        fun required(key: String) = opt(key) as? String ?: throw JSONException("Missing receipt field")
+        fun flag(key: String) = if (!has(key)) false else opt(key) as? Boolean ?: throw JSONException("Invalid receipt state")
+        val identity = Submission(required("context"), required("command"), required("target"), id, required("attempt"), required("revision"))
+        return Left(identity, flag("told"), flag("known"), flag("aside"))
+    }
 
     /** What is still here, or null when it can't be read. Then nobody knows what was sent before. */
     suspend fun left(owner: String): List<Left>? = lock.withLock {
         try {
             val stored = session.get(COLLECTION, ownerKey(owner), Json)?.value ?: return emptyList()
-            stored.keys().asSequence().map { id ->
-                val entry = stored.getJSONObject(id)
-                Left(Submission(entry.getString("context"), entry.getString("command"), entry.getString("target"), id, entry.getString("attempt"), entry.getString("revision")), entry.optBoolean("told"), entry.optBoolean("known"), entry.optBoolean("aside"))
-            }.toList()
-        } catch (_: ClientFailure) { null } catch (_: JSONException) { null }
+            stored.keys().asSequence().map { id -> stored.getJSONObject(id).read(id) }.toList()
+        } catch (_: ClientFailure) { null } catch (_: JSONException) { null } catch (_: IllegalArgumentException) { null }
     }
 
-    private suspend fun change(owner: String, edit: (JSONObject) -> Unit): Boolean = lock.withLock {
+    /** Compare every field while locked. Only absence is idempotent. A damaged or different receipt stays intact. */
+    private suspend fun change(
+        owner: String, identity: Submission, create: Boolean = false, edit: (JSONObject, JSONObject) -> Unit,
+    ): Result = lock.withLock {
         try {
-            val stored = session.get(COLLECTION, ownerKey(owner), Json)
-            val value = stored?.value ?: JSONObject()
-            edit(value)
-            session.put(COLLECTION, ownerKey(owner), value, stored?.revision, Json)
-            true
-        } catch (_: ClientFailure) { false }
+            val key = ownerKey(owner)
+            val stored = session.get(COLLECTION, key, Json)
+            val entries = stored?.value ?: JSONObject()
+            val id = identity.submissionId
+            val entry = when {
+                create && entries.has(id) -> return@withLock Result.FAILED
+                create -> JSONObject().also { entries.put(id, it) }
+                !entries.has(id) -> return@withLock Result.CLEARED
+                else -> entries.getJSONObject(id).also {
+                    if (it.read(id).identity != identity) return@withLock Result.FAILED
+                }
+            }
+            edit(entries, entry)
+            session.put(COLLECTION, key, entries, stored?.revision, Json)
+            Result.STORED
+        } catch (_: ClientFailure) { Result.FAILED }
+        catch (_: JSONException) { Result.FAILED }
+        catch (_: IllegalArgumentException) { Result.FAILED }
     }
 
     private companion object { const val COLLECTION = "operations" }

@@ -362,8 +362,7 @@ class Actions(
      */
     suspend fun checked(pass: Pass, target: String, attempt: String): Boolean {
         val identity = unsure[target]?.takeIf { it.attemptId == attempt } ?: return true
-        if (!holds(pass) || !journal.know(pass.owner, identity) || !holds(pass)) return false
-        if (!reviewed(pass, identity) || !holds(pass) || !journal.close(pass.owner, identity)) return false
+        if (!clearReceipt(pass, identity)) return false
         if (unsure[target] == identity) unsure.remove(target)
         return true
     }
@@ -429,13 +428,22 @@ class Actions(
     private fun finish(pass: Pass, identity: Submission) {
         val job = scope.launch {
             try {
-                if (holds(pass) && journal.know(pass.owner, identity) && reviewed(pass, identity) && holds(pass)) {
-                    journal.close(pass.owner, identity)
-                }
+                clearReceipt(pass, identity)
             } finally { flying.remove(identity.submissionId) }
         }
         closing[identity.target] = job
         job.invokeOnCompletion { if (closing[identity.target] === job) closing.remove(identity.target) }
+    }
+
+    /** A different recovery path may have cleared this exact entry since the last read. */
+    private suspend fun clearReceipt(pass: Pass, identity: Submission): Boolean {
+        if (!holds(pass)) return false
+        return when (journal.know(pass.owner, identity)) {
+            Journal.Result.CLEARED -> holds(pass)
+            Journal.Result.FAILED -> false
+            Journal.Result.STORED -> holds(pass) && reviewed(pass, identity) && holds(pass) &&
+                journal.close(pass.owner, identity) && holds(pass)
+        }
     }
 
     /** Whether the host ever took this write. One it refused was not sent, and it keeps nothing of it. */
@@ -466,6 +474,7 @@ class Actions(
      */
     private suspend fun recall(pass: Pass, target: String): String? {
         val owner = pass.owner
+        val pending = unsure[target]
         val left = journal.left(owner)?.filter { it.identity.target == target && it.identity.submissionId !in flying }
             ?: return "Couldn’t read earlier changes on this phone. Nothing was sent."
         for (one in left) if (!one.known && (one.identity.isReply || status(one.identity) !in SETTLED)) {
@@ -473,9 +482,9 @@ class Actions(
             return "Check your earlier change first. Nothing was sent."
         }
         for ((identity) in left) {
-            if (!holds(pass) || !journal.know(owner, identity) || !reviewed(pass, identity) ||
-                !holds(pass) || !journal.close(owner, identity)) return "Your earlier change is still being checked."
+            if (!clearReceipt(pass, identity)) return "Your earlier change is still being checked."
         }
+        if (unsure[target] != pending) return "Check the most recent change before trying again."
         unsure.remove(target)
         return null
     }
@@ -513,9 +522,8 @@ class Actions(
             if (!holds(pass)) return@launch
             read = owner
             for (identity in settled) {
-                if (unsure[identity.target] == identity) unsure.remove(identity.target)
                 if (!holds(pass)) return@launch
-                if (journal.know(owner, identity) && reviewed(pass, identity) && holds(pass)) journal.close(owner, identity)
+                if (clearReceipt(pass, identity) && unsure[identity.target] == identity) unsure.remove(identity.target)
             }
             if (unknown > 0) tell("Your last action was not confirmed by Reddit")
         }
