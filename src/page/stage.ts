@@ -57,6 +57,7 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
   }
   feed.set({ phase: "preparing" });
   const find = () => effect.find(document, id, path);
+  const readyBy = performance.now() + 5_200;
   const initial = find() ?? (desk ? await until(find, signal, 2_200) : null);
   if (!initial) return feed.set({ phase: "failed", reason: "absent" });
   // A post or comment can replace its server-rendered menu during hydration. Only the
@@ -79,7 +80,9 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
     if (now !== from && !inspect) return { now };
     const button = inspect ? effect.control(node, now, 1 - now) : effect.control(node, from, to);
     if (effect.option) {
-      if (!button || document.readyState === "loading" || !node.matches(":defined") && document.readyState !== "complete") {
+      const custom = node.localName.includes("-") && typeof customElements !== "undefined";
+      const mounted = custom ? node.matches(":defined") : document.readyState === "complete";
+      if (!button || document.readyState === "loading" || !mounted) {
         prior = null;
         return null;
       }
@@ -87,7 +90,7 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
       if (performance.now() - since < 240) return null;
     }
     return button ? { now, button } : null;
-  }, signal, desk ? 3_000 : 600);
+  }, signal, !desk ? 600 : effect.option ? Math.max(0, readyBy - performance.now()) : 3_000);
   if (signal.aborted) return;
   if (ready?.changed || page !== location.href || shell(document)?.id !== owner || find() !== node) {
     return feed.set({ phase: "failed", reason: "changed" });
@@ -187,12 +190,16 @@ export const press: Command<Press> = (_, args) => {
     if (blocked === "expired") finish(action, args, false, blocked);
     throw new Error("This change is no longer available");
   }
+  const menu = !!action.effect.option;
+  // The verified phone opener can wait for pointer input. Never send a second tap or
+  // synthesize additional events for the actual Save, Follow or direct action.
+  const touch = menu && action.node.matches("shreddit-post-overflow-menu[post-id]");
   const click = (attribute: string, timeoutMs: number) => ({
     op: "click" as const,
+    gesture: touch && attribute === CONTROL ? "tap" as const : "click" as const,
     target: { css: "[" + attribute + '="' + action.marker + '"]', pierce: true, strict: true },
     timeoutMs,
   });
-  const menu = !!action.effect.option;
   const steps = [click(CONTROL, menu ? 1_500 : 750)];
   if (menu) steps.push(click(CHOICE, 3_200));
   return {
