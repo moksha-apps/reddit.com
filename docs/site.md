@@ -44,8 +44,12 @@ Those observations establish the layout of neutral post controls only. A histori
 | Comment vote | One comment, its permalink, post ID and matching action row. Both arrows must agree with the row. | The same comment and parent post with the expected vote on the action row. |
 | Save or remove | One item menu with the current saved state and a matching Save or Remove choice inside it. | The corresponding saved attribute on the same item menu and owner. |
 | Follow or stop following replies | The matching Follow or Unfollow choice in the item menu. | The corresponding followed attribute on that menu and owner. |
+| Join or leave | One matching community header and a fresh membership flag. | The exact community and signed-in viewer in a fresh about and account read. |
+| Plain comment or reply | An empty editor for the exact post and optional parent, followed by one named submit button. | A new ID in the matching successful comment response after the press. The post, parent, author and text must agree. |
 
 The independent read bypasses prefetched HTML and the browser cache. An optimistic DOM change cannot confirm a submission. [Actions](../src/main/java/applet/Actions.kt) records each attempt before dispatch. A missing or contradictory result stays unresolved. Checking the item and marking the earlier attempt reviewed never sends the action again. See [verification](verification.md) for the directions actually exercised.
+
+The [reply command](../src/page/replies.ts) uses the site's own editor. It never builds a form request or reads outgoing request bodies. The [target checks](../src/page/replyTarget.ts) reject an unrelated editor, changed parent or existing draft. A missing result stays unconfirmed. Review fetches the exact discussion and lists only this reader's visible replies to the same parent. An older identical comment cannot confirm the attempt.
 
 ## Historical site observations
 

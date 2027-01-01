@@ -2,6 +2,7 @@ import type { Area, Read, Result, Row } from "../area.ts";
 import { attr, has, link, number, pause, time, unwrap, words } from "../dom.ts";
 import { eligible } from "../eligible.ts";
 import { standing } from "../targets.ts";
+import { discussion } from "../replyTarget.ts";
 import { commentVote, complete, following, general, place, post, posts, stray } from "../posts.ts";
 import { bytes, rich } from "../rich.ts";
 import { html, MORE, publicHtml } from "../transport.ts";
@@ -162,6 +163,15 @@ export const publicPages = pages(publicHtml);
 export const reading: Area = {
   reads: {
     ...pages(html),
+
+    /** Only replies by this account to the exact original parent are relevant to a lost submission. */
+    async reviewReply({ id, post, path, author }, signal): Promise<Result> {
+      const target = { id: String(id), post: String(post), path: String(path), author: String(author) };
+      const checked = await discussion(target, signal);
+      if (!checked) return { rows: [], status: "unavailable" };
+      const rows = checked.replies.slice(0, 10).map(node => comment(node, target.post)).filter((row): row is Row => row?.k === "comment");
+      return { rows, extra: { owner: checked.owner, parent: target.id, post: target.post, path: target.path } };
+    },
 
     async standing({ action, id, path }, signal): Promise<Result> {
       const value = await standing(String(action), String(id), String(path), signal);

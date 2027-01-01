@@ -92,7 +92,7 @@ function remark(root: Document, id: string, path: string): HTMLElement | null {
   return node;
 }
 
-const signed = (doc: Document, node: HTMLElement | null): HTMLElement | null => {
+export const signed = (doc: Document, node: HTMLElement | null): HTMLElement | null => {
   const home = shell(doc);
   if (!node || !home || node.closest("shreddit-app") !== home.node || doc.querySelector("community-status-page, xpromo-nsfw-blocking-container, shreddit-forbidden")) return null;
   for (let part: HTMLElement | null = node; part; part = part.parentElement) {
@@ -101,8 +101,8 @@ const signed = (doc: Document, node: HTMLElement | null): HTMLElement | null => 
   return node;
 };
 
-const postAt = (doc: Document, id: string, path: string) => signed(doc, card(doc, id, path));
-const commentAt = (doc: Document, id: string, path: string) => signed(doc, remark(doc, id, path));
+export const postAt = (doc: Document, id: string, path: string) => signed(doc, card(doc, id, path));
+export const commentAt = (doc: Document, id: string, path: string) => signed(doc, remark(doc, id, path));
 
 /** A vote always names the direction to press. Tapping an active arrow clears it. */
 function choice(arrows: { up: HTMLElement; down: HTMLElement } | null, from: number, to: number) {
@@ -155,7 +155,7 @@ const voteComment: Effect = {
 };
 
 /** Only traverse the identified toolbar. Page-wide labels can refer to an unrelated item. */
-function parts(host: HTMLElement, selector: string): HTMLElement[] {
+export function parts(host: HTMLElement, selector: string): HTMLElement[] {
   return [...(host.shadowRoot ? all<HTMLElement>(host.shadowRoot, selector) : []), ...all<HTMLElement>(host, selector)];
 }
 
@@ -177,8 +177,8 @@ function commentMenu(doc: Document, id: string, path: string) {
   return signed(doc, menu);
 }
 
-const clickable = (item: HTMLElement) => !item.closest(SHUT) && visible(item);
-const unique = (items: HTMLElement[]) => items.length === 1 ? items[0]! : null;
+export const clickable = (item: HTMLElement) => !item.closest(SHUT) && visible(item);
+export const unique = (items: HTMLElement[]) => items.length === 1 ? items[0]! : null;
 const ROW = 'button, [role="menuitem"], [role="button"], faceplate-menu-item, [slot="menu-item"], [role="option"]';
 
 function trigger(menu: HTMLElement) {

@@ -4,6 +4,7 @@ import { isPopular, popularNotice } from "./popular.ts";
 import { quiet } from "./quiet.ts";
 import { guest, run } from "./read.ts";
 import { prepare } from "./stage.ts";
+import { enableReplies } from "./replies.ts";
 import { ahead } from "./transport.ts";
 
 const ORIGIN = "https://www.reddit.com";
@@ -35,6 +36,7 @@ export function start(page: PageRuntime) {
   // The form for a new post keeps them, because it measures each picture before it uploads it, and a block holds
   // back even a picture that never leaves the page.
   if (!signing) {
+    enableReplies(page);
     page.net.block({ types: page.location.pathname.includes("/submit") ? ["font"] : ["image", "font"] });
     page.net.holdMedia(true);
   }

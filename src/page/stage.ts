@@ -4,6 +4,7 @@ import { until, wait } from "./dom.ts";
 import { shell } from "./identity.ts";
 import { note, type Named } from "./record.ts";
 import { mark, standing } from "./targets.ts";
+import { prepareReply } from "./replies.ts";
 
 interface Press extends Named { owner: string; key: string }
 interface Prepared {
@@ -42,7 +43,9 @@ function release(action: Prepared) {
 /** Preparation only reads and labels a control. It never opens a menu or sends a website change. */
 export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle) {
   if (current && !current.done && !current.signal.aborted) return feed.set({ phase: "failed", reason: "busy" });
-  const { kind, id, path, from, value: to, desk, inspect } = JSON.parse(key);
+  const request = JSON.parse(key);
+  const { kind, id, path, from, value: to, desk, inspect } = request;
+  if (kind === "comment" && desk === true && typeof path === "string") return prepareReply(key, request, signal, feed);
   const owner = shell(document)?.id;
   const page = location.href;
   const effect = typeof kind === "string" && typeof path === "string" && typeof id === "string" && mark(kind, id, path);
