@@ -289,7 +289,8 @@ function options(menu: HTMLElement, trigger: HTMLElement) {
 /** Bounded feedback only. Never return a page label, account or post identifier. */
 export function optionStatus(menu: HTMLElement, trigger: HTMLElement) {
   if (!trigger.isConnected || !contains(trigger, menu)) return "changed";
-  return options(menu, trigger).some(clickable) ? "choice" : "menu";
+  if (options(menu, trigger).some(clickable)) return "choice";
+  return attr(trigger, "aria-expanded") === "true" ? "unrecognized" : "menu";
 }
 
 function menuEffect(find: Effect["find"], mark: string, add: RegExp, remove: RegExp): Effect {

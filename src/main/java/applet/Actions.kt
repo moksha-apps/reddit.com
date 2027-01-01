@@ -287,7 +287,9 @@ class Actions(
                         settled = true
                     }
                     if (result == Outcome.FAILED) Ended(result, when (value?.optString("reason")) {
-                        "menu" -> "Reddit didn’t open this item’s menu. No option was pressed."
+                        "expired" -> "The control timed out before the change. Nothing was selected."
+                        "menu" -> "Couldn’t find this item’s menu options. Nothing was selected."
+                        "unrecognized" -> "The menu opened, but its options weren’t recognized. Nothing was selected."
                         "choice" -> "No single matching option appeared in this menu. Nothing was selected."
                         "changed" -> "The item changed before the menu choice. Nothing was selected."
                         else -> if (sent.cancelled) "The action stopped before it could finish. Check the item’s status."

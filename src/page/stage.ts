@@ -21,14 +21,16 @@ interface Prepared {
   button: HTMLElement;
   choice?: HTMLElement;
   marker: string;
-  expires: number;
+  firstUntil: number;
+  opening?: { command: Press; expires: number };
   feed: FeedHandle;
   signal: AbortSignal;
-  opened: boolean;
   pressed: boolean;
   done: boolean;
 }
 
+const FIRST_WINDOW = 6_000;
+const OPTION_WINDOW = 4_000;
 const CONTROL = "data-mk-control";
 const CHOICE = "data-mk-menu-choice";
 let serial = 0;
@@ -55,17 +57,28 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
   }
   feed.set({ phase: "preparing" });
   const find = () => effect.find(document, id, path);
-  const node = find() ?? (desk ? await until(find, signal, 2_200) : null);
-  if (!node) return feed.set({ phase: "failed", reason: "absent" });
-  // Server-rendered post buttons can be present before Reddit has attached the menu.
+  const initial = find() ?? (desk ? await until(find, signal, 2_200) : null);
+  if (!initial) return feed.set({ phase: "failed", reason: "absent" });
+  // A post or comment can replace its server-rendered menu during hydration. Only the
+  // pre-input read may follow that replacement, and the new control must settle from scratch.
+  let node = initial;
   let prior: HTMLElement | null = null;
+  let priorState: number | null = null;
   let since = 0;
   const ready = await until(() => {
+    if (page !== location.href || shell(document)?.id !== owner) return { changed: true };
+    if (effect.option) {
+      const found = find();
+      if (node !== found) prior = null;
+      if (!found) return null;
+      node = found;
+    }
     const now = effect.state(node, true);
+    if (now !== priorState) { prior = null; priorState = now; }
     if (now === null) return null;
     if (now !== from && !inspect) return { now };
     const button = inspect ? effect.control(node, now, 1 - now) : effect.control(node, from, to);
-    if (effect.option && node.matches("shreddit-post-overflow-menu")) {
+    if (effect.option) {
       if (!button || document.readyState === "loading" || !node.matches(":defined") && document.readyState !== "complete") {
         prior = null;
         return null;
@@ -76,7 +89,7 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
     return button ? { now, button } : null;
   }, signal, desk ? 3_000 : 600);
   if (signal.aborted) return;
-  if (page !== location.href || shell(document)?.id !== owner || find() !== node) {
+  if (ready?.changed || page !== location.href || shell(document)?.id !== owner || find() !== node) {
     return feed.set({ phase: "failed", reason: "changed" });
   }
   // A deliberate status read never registers a press or labels a DOM element.
@@ -95,7 +108,7 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
   const marker = String(++serial);
   const action: Prepared = {
     key, owner, page, kind, id, path, from, to, effect, node, button: ready.button,
-    marker, expires: performance.now() + 6_000, feed, signal, opened: false, pressed: false, done: false,
+    marker, firstUntil: performance.now() + FIRST_WINDOW, feed, signal, pressed: false, done: false,
   };
   current = action;
   action.button.setAttribute(CONTROL, marker);
@@ -108,16 +121,23 @@ function owned(action: Prepared): boolean {
     shell(document)?.id === action.owner;
 }
 
-function valid(action: Prepared, args: Press): boolean {
-  return !action.done && !action.pressed && owned(action) && performance.now() < action.expires &&
+function matches(action: Prepared, args: Press) {
+  return (!action.opening || action.opening.command === args) &&
     args.key === action.key && args.owner === action.owner &&
-    args.target === (action.kind + " " + action.id).toLowerCase() &&
-    action.effect.find(document, action.id, action.path) === action.node &&
-    action.effect.state(action.node, true) === action.from;
+    args.target === (action.kind + " " + action.id).toLowerCase();
+}
+
+const expired = (action: Prepared) => performance.now() >= (action.opening?.expires ?? action.firstUntil);
+
+function refusal(action: Prepared, args: Press) {
+  if (action.done || action.pressed || !owned(action) || !matches(action, args)) return "changed";
+  if (expired(action)) return "expired";
+  return action.effect.find(document, action.id, action.path) === action.node &&
+    action.effect.state(action.node, true) === action.from ? null : "changed";
 }
 
 function finish(action: Prepared, args: Press, accepted: boolean | null, reason = "") {
-  if (action.done || !owned(action)) return;
+  if (action.done || !owned(action) || !matches(action, args) || accepted === false && action.pressed) return;
   action.done = true;
   if (accepted !== null) note(args, accepted);
   action.feed.set(accepted === null ? { phase: "unsure" } : { phase: "answered", accepted, reason });
@@ -128,7 +148,8 @@ function finish(action: Prepared, args: Press, accepted: boolean | null, reason 
 async function locateOption(action: Prepared, args: Press) {
   await wait(0);
   const choice = await until(() => action.effect.option?.(action.node, action.to, action.button), action.signal, 2_500);
-  if (!valid(action, args)) return finish(action, args, false, "changed");
+  const stopped = refusal(action, args);
+  if (stopped) return finish(action, args, false, stopped);
   if (!choice) return finish(action, args, false, optionStatus(action.node, action.button));
   action.choice = choice;
   choice.setAttribute(CHOICE, action.marker);
@@ -160,7 +181,12 @@ async function verify(action: Prepared, args: Press) {
 
 export const press: Command<Press> = (_, args) => {
   const action = current;
-  if (!action || !valid(action, args)) throw new Error("This change is no longer available");
+  if (!action || action.opening) throw new Error("This change is no longer available");
+  const blocked = refusal(action, args);
+  if (blocked) {
+    if (blocked === "expired") finish(action, args, false, blocked);
+    throw new Error("This change is no longer available");
+  }
   const click = (attribute: string, timeoutMs: number) => ({
     op: "click" as const,
     target: { css: "[" + attribute + '="' + action.marker + '"]', pierce: true, strict: true },
@@ -172,18 +198,29 @@ export const press: Command<Press> = (_, args) => {
   return {
     steps,
     guard(element: Element | null, completed: number) {
-      if (!valid(action, args) || !element?.isConnected) return false;
       const { effect, node, from, to } = action;
+      const stopped = refusal(action, args);
       if (completed === 0) {
-        if (action.opened || element !== action.button || effect.control(node, from, to) !== element) return false;
+        if (action.opening) return false;
+        if (stopped === "expired") finish(action, args, false, stopped);
+        if (stopped || !element?.isConnected || element !== action.button || effect.control(node, from, to) !== element) return false;
+        if (menu && effect.option?.(node, to, action.button)) return false;
+        if (expired(action)) { finish(action, args, false, "expired"); return false; }
         if (menu) {
-          if (effect.option?.(node, to, action.button)) return false;
-          action.opened = true;
+          // Start a fresh, bounded window only after the opener passes its own guard.
+          action.opening = { command: args, expires: performance.now() + OPTION_WINDOW };
           void locateOption(action, args);
           return true;
         }
-      } else if (!menu || !action.opened || completed !== 1 || element !== action.choice ||
-                 effect.option?.(node, to, action.button) !== element) return false;
+      } else {
+        if (completed !== 1 || !menu || action.opening?.command !== args || action.pressed) return false;
+        if (stopped || !element?.isConnected || element !== action.choice || effect.option?.(node, to, action.button) !== element) {
+          // The only completed input opened the menu. No option was pressed.
+          finish(action, args, false, stopped ?? "changed");
+          return false;
+        }
+        if (expired(action)) { finish(action, args, false, "expired"); return false; }
+      }
       action.pressed = true;
       action.feed.set({ phase: "sent" });
       void verify(action, args);
