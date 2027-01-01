@@ -126,7 +126,7 @@ The Inbox number and phone notifications start off. With alerts enabled, the act
 
 ## 8. You, profiles and history
 
-Guests see sign-in, Accounts, Opened on this phone and Theme. Signed-in readers see their profile and Settings. Overview, Posts and Comments show available activity. Profile posts sort by Hot, New or Top. The owner also has Saved, History, Hidden, Upvoted and Downvoted. Saved and both vote lists use Classic. Reddit history uses Compact. Filter Saved by posts or comments. Open the post or comment to remove a save or take back a vote where supported. Unhide opens Reddit.
+Guests see sign-in, Accounts, Opened on this phone and Theme. Signed-in readers see their profile and Settings. Overview, Posts and Comments show available activity. Profile posts sort by Hot, New or Top. The owner also has Saved, History, Hidden, Upvoted and Downvoted. Saved and both vote lists use Classic. Reddit history uses Compact. Filter Saved by posts or comments. Use the bookmark beside a saved comment or post to request removal. A confirmed removal hides the row, and a changed bookmark refreshes Saved when it is visible. Open the discussion to take back a vote where supported. Unhide opens Reddit.
 
 History defaults to this phone and can switch to Reddit's list. The local list keeps up to 100 distinct discussions whose post became readable in front. Recent, Oldest and Community reorder it. Counts are snapshots and older entries can lack them. Warning titles use generic labels. The arrow opens the post without voting. Remove one entry, clear the list or pause recording without changing Reddit's history. An unreadable history is protected against replacement.
 

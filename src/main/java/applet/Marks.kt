@@ -29,6 +29,7 @@ class Held(val id: String) {
     var vote by mutableStateOf<Int?>(null)
     var score by mutableLongStateOf(0)
     var saved by mutableStateOf(false)
+    var removedFromSaved by mutableStateOf(false)
     var followed by mutableStateOf(false)
     /** The writer hears about replies to it. */
     var replies by mutableStateOf(false)
@@ -102,6 +103,8 @@ internal val COMMUNITY_ID = Regex("t5_[a-z0-9]+")
 /** Live item and membership state shared across lists, search, media and discussion screens. */
 class Marks(private val app: App, private val live: Live) {
     private val held = HashMap<String, Held>()
+    var savedRevision by mutableLongStateOf(0L)
+        private set
     private val ties = HashMap<String, Tie>()
     /** The communities the reader is in, as the last complete answer named them, and when that was. */
     private var member: Pair<Set<String>, Long>? = null
@@ -125,18 +128,26 @@ class Marks(private val app: App, private val live: Live) {
     fun clear() { asks.stop(); held.clear(); ties.clear(); member = null; review = null }
 
     /** Takes over what Reddit says now, but not over what the reader changed a moment ago, unless it is [sure] to be newer. */
-    fun take(rows: List<applet.Row>, sure: Boolean = false) {
+    fun take(rows: List<applet.Row>, sure: Boolean = false, savedList: Boolean = false) {
         val now = System.currentTimeMillis()
         fun fresh(one: Held) = one.step == null && (sure || now - one.at > 30_000)
         for (row in rows) when (row) {
             is Post -> of(row.id).let {
                 it.path = row.path
+                if (fresh(it) && row.saved) it.removedFromSaved = false
                 it.warned(row.nsfw, row.spoiler, fresh(it))
                 row.cross?.takeIf { first -> first.id.isNotEmpty() }?.let { first -> of(first.id).let { one -> one.warned(first.nsfw, first.spoiler, fresh(one)) } }
                 if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false }
             }
             is Remark -> of(row.id).let { it.path = row.path; if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false } }
-            is Said -> of(row.id).let { it.path = row.path; if (fresh(it)) { it.vote = row.vote; it.score = row.score } }
+            is Said -> of(row.id).let {
+                it.path = row.path
+                if (fresh(it)) {
+                    it.vote = row.vote
+                    it.score = row.score
+                    if (savedList) { it.saved = true; it.removedFromSaved = false }
+                }
+            }
             // Sparse search results carry no vote or bookmark. Never use them to erase a known state.
             is Found -> of(row.id).let {
                 it.path = row.path
@@ -193,6 +204,7 @@ class Marks(private val app: App, private val live: Live) {
             if (!live.actions.holds(pass) || path != one.path) return@run
             status.now?.let { apply(one, ChangeType.SAVE, it) }
             one.notice = status.message
+            if (pass.current()) app.tell(status.message)
         }
     }
 
@@ -270,7 +282,12 @@ class Marks(private val app: App, private val live: Live) {
                 one.vote = value
                 one.touched = true
             }
-            ChangeType.SAVE -> one.saved = value == 1
+            ChangeType.SAVE -> {
+                val saved = value == 1
+                if (one.saved != saved) savedRevision++
+                one.saved = saved
+                one.removedFromSaved = !saved
+            }
             ChangeType.FOLLOW -> one.followed = value == 1
         }
         one.at = System.currentTimeMillis()

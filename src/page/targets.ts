@@ -180,19 +180,45 @@ function commentMenu(doc: Document, id: string, path: string) {
 export const clickable = (item: HTMLElement) => !item.closest(SHUT) && visible(item);
 export const unique = (items: HTMLElement[]) => items.length === 1 ? items[0]! : null;
 const ROW = 'button, li, [role="menuitem"], [role="button"], faceplate-menu-item, [slot="menu-item"], [role="option"]';
-const HANDLE = '#overflow-trigger, [slot="trigger"], [slot="button"], [data-testid="overflow-menu-trigger"]';
-const isHandle = (button: HTMLElement, menu: HTMLElement): boolean => {
-  if (button.getAttribute("aria-expanded") === "true" || !clickable(button)) return false;
-  if (button.matches('[aria-haspopup="menu"], [aria-haspopup="true"], [aria-expanded="false"]')) return true;
-  const slot = button.closest(HANDLE);
-  if (slot && contains(slot, menu)) return true;
-  const label = (attr(button, "aria-label") || attr(button, "title") || button.innerText || "").trim().replace(/\s+/g, " ");
-  return /^(?:open |show )?(?:more )?(?:(?:post|comment) )?(?:actions|options|menu|overflow menu|options menu|more)(?: for (?:this )?(?:post|comment))?$/i.test(label);
-};
+const HANDLE = '#overflow-trigger, [slot="trigger"], [slot="button"], [data-testid="overflow-menu-trigger"], [data-testid="post-overflow-menu-button"]';
+const ENTRY = 'li, [role="menuitem"], [role="option"], [role="menu"], [slot="menu-item"], faceplate-menu-item';
+const triggerLabel = (button: HTMLElement) => (attr(button, "aria-label") || attr(button, "title") || button.innerText || "")
+  .trim().toLowerCase().replace(/\s+/g, " ");
+const menuWords = /^(?:(?:open|show|expand|toggle) )?(?:more )?(?:(?:post|comment) )?(?:action menu|actions(?: menu)?|options(?: menu)?|menu(?: options)?|overflow(?: menu)?|more(?: options)?)(?: for (?:this )?(?:post|comment))?$/;
+
+function bound(button: HTMLElement, menu: HTMLElement) {
+  if (!clickable(button) || button.hasAttribute("formaction") || button.hasAttribute("form") ||
+      button.hasAttribute("href") || attr(button, "type") === "submit") return false;
+  let at: HTMLElement | null = button;
+  while (at && at !== menu) {
+    if (at.matches(ENTRY + ", form, a[href], shreddit-post, shreddit-comment, shreddit-post-overflow-menu, shreddit-overflow-menu") ||
+        at.hasAttribute("post-id") && attr(at, "post-id") !== attr(menu, "post-id") ||
+        at.hasAttribute("comment-id") && attr(at, "comment-id") !== attr(menu, "comment-id")) return false;
+    at = at.parentElement ?? ((at.getRootNode() as ShadowRoot).host as HTMLElement | undefined) ?? null;
+  }
+  return at === menu;
+}
 
 const innerOnly = (items: HTMLElement[]) => items.filter(outer => !items.some(inner => inner !== outer && contains(inner, outer)));
 function handles(menu: HTMLElement) {
-  return innerOnly(parts(menu, 'button, [role="button"]').filter(button => isHandle(button, menu)));
+  const buttons = parts(menu, 'button, [role="button"]').filter(button => bound(button, menu));
+  const marked = buttons.filter(button => {
+    if (attr(button, "aria-expanded") === "true") return false;
+    if (button.matches('[aria-haspopup="menu"], [aria-haspopup="true"], [aria-expanded="false"]')) return true;
+    const slot = button.closest(HANDLE);
+    return !!slot && contains(slot, menu) || menuWords.test(triggerLabel(button));
+  });
+  if (marked.length) return innerOnly(marked);
+
+  // The phone can use a native button directly in the named post-overflow component.
+  // Refuse arbitrary descendants, competing controls, existing menus and contradictory labels.
+  const single = unique(buttons);
+  if (!single || !menu.matches("shreddit-post-overflow-menu[post-id]") || !single.matches("button") ||
+      single.parentElement !== menu && single.parentNode !== menu.shadowRoot ||
+      triggerLabel(single) || single.hasAttribute("aria-labelledby") || single.hasAttribute("aria-expanded") ||
+      single.hasAttribute("aria-haspopup") || single.hasAttribute("data-action-bar-action") ||
+      parts(menu, ENTRY).some(clickable)) return [];
+  return [single];
 }
 
 /** Describe the reason without returning page labels, HTML or account data. */
@@ -202,7 +228,10 @@ export function menuStatus(menu: HTMLElement) {
   if (!buttons.length) return "missing";
   if (!buttons.some(clickable)) return "hidden";
   if (buttons.some(button => attr(button, "aria-expanded") === "true")) return "open";
-  return "unmarked";
+  const eligible = buttons.filter(button => bound(button, menu));
+  if (!eligible.length) return "unbound";
+  if (eligible.length > 1) return "ambiguous";
+  return triggerLabel(eligible[0]!) ? "unmarked" : "unnamed";
 }
 
 /** A popover can leave its toolbar. Follow only its owning button's unique explicit reference. */

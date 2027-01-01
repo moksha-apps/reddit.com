@@ -205,7 +205,8 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                         return@withMutableSnapshot
                     }
                     if (from.isEmpty()) { ids.clear(); rows.clear(); head = answer.head; loaded = true; copied = false; came = System.currentTimeMillis() }
-                    live.marks.take(answer.rows)
+                    val saved = !guest && live.account.self?.name?.let { at.equals(Site.user(it, "saved"), true) } == true
+                    live.marks.take(answer.rows, savedList = saved)
                     val fresh = arrange(answer.rows).filter { ids.add(it.id) }
                     // A row with clear links takes the place of its unclear copy, on whichever page either one came.
                     rows.removeAll { it is Stray && it.of in ids }

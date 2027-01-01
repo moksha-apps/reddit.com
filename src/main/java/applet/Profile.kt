@@ -41,6 +41,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     private var span by mutableStateOf(Span.entries.last())
     private var past by mutableStateOf(Past.RECENT)
     private var kept by mutableStateOf(Kept.ALL)
+    private var savedRevision = -1L
     /** History comes from this phone until the reader asks for Reddit's. */
     private var onReddit by mutableStateOf(false)
     private val lists = HashMap<String, Listing>()
@@ -81,6 +82,18 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
         val own = name.equals(live.account.self?.name, true)
         val parts = if (own) MINE else THEIRS
         val shown = part.takeIf { it in parts } ?: Part.ALL
+        if (own && shown == Part.SAVED) {
+            val listing = list(live, shown)
+            val front = LocalFront.current.value
+            val revision = live.marks.savedRevision
+            LaunchedEffect(listing, front, revision, listing.loading) {
+                if (front && !listing.loading && savedRevision != revision) {
+                    val refresh = savedRevision >= 0L
+                    savedRevision = revision
+                    if (refresh && listing.loaded) listing.refresh()
+                }
+            }
+        }
         val blocked = !own && live.marks.person(name).blocked == true
         val state = state(shown)
         val top: LazyListScope.() -> Unit = {
@@ -126,8 +139,11 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                 else -> Rows(app, live, list(live, shown), state, topInset(), refresh = { live.scope.launch { read(live) } }, empty = empty(app, shown, own), header = top,
                     viewKey = "profile".takeIf { shown == Part.POSTS || shown == Part.ALL },
                     view = when (shown) { Part.SAVED, Part.UPVOTED, Part.DOWNVOTED -> Density.CLASSIC; Part.HISTORY -> Density.COMPACT; else -> null },
-                    include = if (shown != Part.SAVED || kept == Kept.ALL) null else ({ (it is Said) == (kept == Kept.COMMENTS) }),
-                    none = Bare(if (kept == Kept.COMMENTS) "No saved comments" else "No saved posts", "None of what loaded so far is one.")) { row ->
+                    include = if (shown != Part.SAVED) null else ({ row ->
+                        !live.marks.of(row.id).removedFromSaved && (kept == Kept.ALL || (row is Said) == (kept == Kept.COMMENTS))
+                    }),
+                    none = if (kept == Kept.ALL && shown == Part.SAVED) empty(app, shown, own)
+                    else Bare(if (kept == Kept.COMMENTS) "No saved comments" else "No saved posts", "None of what loaded so far is one.")) { row ->
                     when {
                         row is Said -> { SaidCard(app, live, row); true }
                         shown == Part.HIDDEN && row is Post -> { HiddenRow(app, live, row); true }

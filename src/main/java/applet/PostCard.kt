@@ -240,6 +240,16 @@ fun App.vote(live: Live, id: String, way: Int, archived: Boolean) {
 
 fun App.save(live: Live, id: String) = live.marks.save(id)
 
+/** A tap on a loading indicator can explain the wait but can never toggle the bookmark. */
+@Composable
+fun Bookmark(app: App, live: Live, held: Held) {
+    if (held.pending == ChangeType.SAVE) {
+        Box(Modifier.size(48.dp).clickable { app.tell("Checking saved status") }
+            .semantics { contentDescription = "Checking saved status"; disabled() }, Alignment.Center) { Ring(size = 20.dp) }
+    } else Tap(if (held.saved) Icons.BookmarkFill else Icons.Bookmark, if (held.saved) "Remove from saved" else "Save",
+        Modifier.pops(held.saved), if (held.saved) colors.accent else colors.quiet, 22.dp) { app.save(live, held.id) }
+}
+
 /** Said about everything that only Reddit's own page can do. */
 const val THERE = "Opens on Reddit"
 
@@ -295,10 +305,7 @@ fun PostBar(app: App, live: Live, post: Post, modifier: Modifier = Modifier, rep
     }
     val keep: @Composable RowScope.() -> Unit = {
         if (post.author.isNotEmpty() && post.author == live.account.self?.name) Tap(Icons.Stats, "Open your post on Reddit", tint = colors.quiet, size = 22.dp) { app.reveal(post.path, "Your post") }
-        else if (held.pending == ChangeType.SAVE) {
-            Box(Modifier.size(48.dp).clickable(role = Role.Button) { app.save(live, post.id) }
-                .semantics { contentDescription = "Checking saved status" }, Alignment.Center) { Ring(size = 20.dp) }
-        } else Tap(if (held.saved) Icons.BookmarkFill else Icons.Bookmark, if (held.saved) "Remove from saved" else "Save", Modifier.pops(held.saved), if (held.saved) colors.accent else colors.quiet, 22.dp) { app.save(live, post.id) }
+        else Bookmark(app, live, held)
         Tap(Icons.Share, "Share", tint = colors.quiet, size = 22.dp) { app.show { ShareSheet(app, live, post) } }
     }
     // Large numbers need more room, so what no longer fits beside them goes below.

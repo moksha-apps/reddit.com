@@ -78,9 +78,11 @@ fun SaidCard(app: App, live: Live, row: Said) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Comment, colors.quiet, Modifier.padding(end = 7.dp), 15.dp)
             Label(listOf(place, row.title).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f), 13, colors.quiet, lines = if (largeText) 3 else 1)
+            if (held.saved || held.pending == ChangeType.SAVE) Bookmark(app, live, held)
         }
         Label(row.text, Modifier.padding(vertical = 4.dp), 15, lines = 3, height = 23f)
         Label(listOf(counted(held.score, "vote"), ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = if (largeText) 3 else 1)
+        CheckChange(live, row.id, side = 0)
     }
 }
 

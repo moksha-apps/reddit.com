@@ -196,7 +196,10 @@ class Actions(
                 "hidden" -> " Reddit’s menu button is hidden or disabled."
                 "ambiguous" -> " More than one menu matched this item."
                 "open" -> " Reddit’s menu was already open."
-                else -> " Reddit didn’t identify a menu button."
+                "unmarked" -> " Reddit used an unfamiliar menu label."
+                "unbound" -> " Reddit didn’t link a menu button to this item."
+                "unnamed" -> " Reddit didn’t name the menu control."
+                else -> " Reddit didn’t return the menu status."
             }
             Ended(Outcome.SAME, ChangeType.SAVE.description(value) + note, value)
         }
