@@ -273,7 +273,7 @@ class ThreadScreen(
                             }
                         }
                         if (!taken && (!search || talk.term.isNotEmpty())) items(talk.shown, { it.row.id }, { it.row.javaClass }) { one ->
-                            Box((if (LocalSeen.current.value) Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.press()) else Modifier).widthIn(max = 720.dp).fillMaxWidth()) {
+                            Box(Modifier.animateItem(null, Motion.grow(), Motion.press()).widthIn(max = 720.dp).fillMaxWidth()) {
                                 when (val row = one.row) {
                                     is Remark -> Comment(app, live, row, one)
                                     is More -> if (row.at.isEmpty()) Link(row, "More replies on Reddit") { app.reveal(address.ifEmpty { "/comments/${id.removePrefix("t3_")}/" }, "Reddit") } else Link(row, if (taking[row.id] == true) "Loading…" else if (row.count > 0) "${row.count} more ${if (row.count == 1) "reply" else "replies"}" else "More replies") { take(app, live, row) }

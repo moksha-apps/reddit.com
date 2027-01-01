@@ -368,8 +368,8 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                     Banner("Your hidden words couldn’t be read, so no post is hidden by them.", glyph = Icons.Warn, action = "Details") { app.open(HiddenWordsScreen()) }
                 }
                 itemsIndexed(if (whole) shown else shown.take(built), { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
-                    // New ones just appear, so scrolling stays calm.
-                    Box(glides().widthIn(max = 720.dp).fillMaxWidth()) {
+                    // Keep the same item modifier while another page covers the feed. Only actual row moves animate.
+                    Box(Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp).fillMaxWidth()) {
                         if (row?.invoke(one) != true) RowView(app, live, one, inside)
                     }
                 }
