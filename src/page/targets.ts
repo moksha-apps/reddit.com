@@ -1,7 +1,7 @@
 import type { Effect } from "./area.ts";
-import { all, attr, inside as contains } from "./dom.ts";
+import { all, attr, inside as contains, unwrap } from "./dom.ts";
 import { shell } from "./identity.ts";
-import { commentVote, leads, named, POST_VOTES, route } from "./posts.ts";
+import { commentVote, leads, named, postActions, POST_VOTES, route } from "./posts.ts";
 import { wholeHtml } from "./transport.ts";
 
 const POST = /^t3_[a-z0-9]+$/;
@@ -27,7 +27,7 @@ const OWNER = /^(logged-in-user|current-user|viewer|voter|user)-?id$/;
 /** Whether an element speaks of somebody else than the person [id] called [name] as the one who is signed in, or of nobody. */
 const foreign = (node: Element, id: string, name: string): boolean => [...node.attributes].some(({ name: mark, value }) =>
   mark === "user-logged-in" ? !/^(true)?$/.test(value) : mark === "logged-in-username" ? value !== name : OWNER.test(mark) ? value !== id :
-    !/^(author|subreddit|profile)-/.test(mark) && (value.match(/\bt2_[a-z0-9]+\b/gi) ?? []).some(other => other !== id));
+    !/^(?:(?:data-)?(?:post-|comment-)?author|subreddit|profile)-/.test(mark) && (value.match(/\bt2_[a-z0-9]+\b/gi) ?? []).some(other => other !== id));
 
 /** What is inside a post. A page that was only fetched still has it in the template it came in. */
 const inside = (node: Element): ParentNode | null =>
@@ -162,10 +162,7 @@ function parts(host: HTMLElement, selector: string): HTMLElement[] {
 function postMenu(doc: Document, id: string, path: string) {
   const node = postAt(doc, id, path);
   if (!node) return null;
-  // Reddit also places the post menu outside the card on phone layouts.
-  const menu = only(doc, 'shreddit-post-overflow-menu[post-id="' + id + '"]');
-  if (!menu || menu.closest("shreddit-ad-post") || menu.closest("shreddit-post") && menu.closest("shreddit-post") !== node) return null;
-  if (menu.hasAttribute("permalink") && route(attr(menu, "permalink")) !== path) return null;
+  const menu = postActions(node);
   return signed(doc, menu);
 }
 
@@ -185,11 +182,12 @@ const unique = (items: HTMLElement[]) => items.length === 1 ? items[0]! : null;
 const ROW = 'button, [role="menuitem"], [role="button"], faceplate-menu-item, [slot="menu-item"], [role="option"]';
 
 function trigger(menu: HTMLElement) {
-  return unique(parts(menu, 'button, [role="button"]').filter(button => {
+  const matches = parts(menu, 'button, [role="button"]').filter(button => {
     if (!clickable(button) || button.getAttribute("aria-expanded") === "true") return false;
     return button.matches('[aria-haspopup="menu"], [aria-expanded="false"], [slot="trigger"], [slot="button"]') ||
-      /^(?:more(?: actions| options)?|open menu|post options|comment options|open (?:post|comment) (?:options|menu)|open more actions)$/i.test(attr(button, "aria-label").trim());
-  }));
+      /^(?:open )?(?:more )?(?:(?:post|comment) )?(?:actions|options|menu|overflow menu|options menu|more)$/i.test(attr(button, "aria-label").trim());
+  });
+  return unique(matches.filter(outer => !matches.some(inner => inner !== outer && contains(inner, outer))));
 }
 
 function menuEffect(find: Effect["find"], mark: string, add: RegExp, remove: RegExp): Effect {
@@ -237,6 +235,7 @@ export async function standing(kind: string, id: string, path: string, signal: A
   const root = await wholeHtml(path, signal);
   if (signal.aborted) return null;
   for (const part of root.querySelectorAll<HTMLTemplateElement>("template#deferred-comments")) part.replaceWith(part.content);
+  unwrap(root);
   const owner = shell(root)?.id;
   const node = owner && effect.find(root, id, path);
   if (!owner || !node) return null;

@@ -247,10 +247,21 @@ private fun VoteTap(way: Int, held: Held, shut: Boolean, act: () -> Unit) {
 /** An unresolved attempt stays reachable after returning to this item. */
 @Composable
 fun CheckChange(live: Live, id: String, modifier: Modifier = Modifier, ink: Color = colors.quiet, mark: Color = colors.accent, side: Int = 16) {
-    val pending = live.marks.uncertain(id) ?: return
-    Row(modifier.fillMaxWidth().clickable(role = Role.Button) { live.marks.check(id) }.heightIn(min = 48.dp).padding(horizontal = side.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label("Change not confirmed", Modifier.weight(1f).padding(end = 12.dp), 13, ink, lines = 3)
-        Label(pending.check, size = 14, color = mark, weight = FontWeight.Bold)
+    val one = live.marks.of(id)
+    val pending = live.marks.uncertain(id)
+    val notice = one.notice
+    if (notice == null && pending == null) return
+    Column(modifier.fillMaxWidth().padding(start = side.dp, end = (side / 2).dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(notice ?: "Change not confirmed", Modifier.weight(1f).padding(vertical = 7.dp, horizontal = 2.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }, 14, ink)
+            if (notice != null) Tap(Icons.Close, "Dismiss status", tint = ink, size = 18.dp) { one.notice = null }
+            else if (pending != null) TextButton(pending.check, color = mark, size = 14) { live.marks.check(id) }
+        }
+        if (notice != null && (pending != null || one.checkSaved))
+            TextButton(pending?.check ?: "Check saved status", color = mark, size = 14) {
+                if (pending != null) live.marks.check(id) else live.marks.inspectSaved(id)
+            }
     }
 }
 
@@ -533,6 +544,7 @@ fun PostSheet(app: App, live: Live, post: Post) {
         if (post.crosspostable) crosspost()
     } else SheetRow(if (held.followed) "Stop following this post" else "Follow this post", if (held.followed) Icons.BellOff else Icons.Bell) { live.marks.follow(post.id) }
     SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { app.save(live, post.id) }
+    if (live.account.owner != null) SheetRow("Check saved status", Icons.Reload, detail = "Read only") { live.marks.inspectSaved(post.id) }
     if (!own && post.crosspostable) crosspost()
     if (post.text.isNotEmpty() || post.body != null) SheetRow("Copy text", Icons.Copy) { act { app.copy(post.title + "\n\n" + (post.body?.let(::plain) ?: post.text), "Text") } }
     SheetRow("Copy link", Icons.Link) { act { app.copy(Site.ORIGIN + post.path, "Link") } }

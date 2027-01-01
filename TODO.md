@@ -136,7 +136,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 02.18 | Upvoted | Partial | A live post and matching arrows are required. Phone voting is unverified. |
 | 02.19 | Downvoted | Partial | Only an unambiguous down arrow and a matching vote state can be used. |
 | 02.20 | Voted in a poll | Website |  |
-| 02.21 | Saved | Partial | Save and remove use a matching menu. Verify both directions on an authorized account. |
+| 02.21 | Saved | Partial | Save and remove use a matching menu. Check saved status reads the current bookmark. Both directions still need verification. |
 | 02.22 | Post menu | Partial | Copy and share are local. Save and Follow need matching controls. Other changes open Reddit. |
 | 02.23 | Following a post | Partial | A matching Follow or Unfollow menu item is required. Live results are unverified. |
 | 02.24 | Show fewer | Website | Opens the post on Reddit. |
@@ -147,7 +147,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 02.29 | Sent | Blocked | Chat has no reader or writer. The share sheet has no Send in Chat row, and Inbox opens Chat separately. |
 | 02.30 | Copied | Partial | Android 13 and later show the system's copy notice instead of ours. |
 | 02.31 | Action refused | Partial | Built, but no live refusal has been seen. |
-| 02.32 | Swipe a post | Partial | Both directions are configurable. Votes and saves open Reddit. |
+| 02.32 | Swipe a post | Partial | Both directions are configurable. The same guarded controls handle swipes and taps. |
 | 02.33 | Report, reason | Blocked | Report opens the post on Reddit. The form remains unverified. |
 | 02.34 | Report, details | Blocked | Report opens the post on Reddit. The form remains unverified. |
 | 02.35 | Report sent | Blocked | Report opens the post on Reddit. The form remains unverified. |

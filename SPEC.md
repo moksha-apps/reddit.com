@@ -2,7 +2,7 @@
 
 Read a feed, search a discussion, save a picture or draft a reply in the applet. To publish the reply, choose **Open Reddit**, paste the copied words and send them on Reddit's page. The draft stays on the phone until you discard it.
 
-Signed-in readers can vote, save or follow replies when Reddit supplies an exact, enabled control for that item. The applet checks the current state before a press and reads the result from Reddit again. If no control matches, the applet offers the original page. When the result is unclear, check the item first. Acknowledging the result unlocks a new choice without sending anything. Membership and account settings still open Reddit. The [delivery checklist](TODO.md) lists each screen and flow, including proposed states that cannot occur in this build.
+Signed-in readers can vote, save or follow replies when Reddit supplies an exact, enabled control for that item. The applet checks the current state before a press and reads the result from Reddit again. A refusal stays beside the item until dismissed. If no control matches, the applet offers the original page. **Check saved status** in the post or comment menu reads the current bookmark without changing it. When the result is unclear, check the item first. Acknowledging the result unlocks a new choice without sending anything. Membership and account settings still open Reddit. The [delivery checklist](TODO.md) lists each screen and flow, including proposed states that cannot occur in this build.
 
 ## Moving around
 

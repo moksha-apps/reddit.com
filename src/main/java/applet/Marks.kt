@@ -51,6 +51,9 @@ class Held(val id: String) {
     /** All copies of the same item share the in-flight state. */
     var pending by mutableStateOf<ChangeType?>(null)
     var step by mutableStateOf<Step?>(null)
+    /** A refusal or status result stays next to its control until the reader dismisses it. */
+    var notice by mutableStateOf<String?>(null)
+    var checkSaved by mutableStateOf(false)
     internal var at = 0L
     /** Its address on Reddit, for what only Reddit's own page can do. */
     internal var path = ""
@@ -171,6 +174,22 @@ class Marks(private val app: App, private val live: Live) {
     fun save(id: String) = change(id, ChangeType.SAVE)
     fun follow(id: String) = change(id, ChangeType.FOLLOW)
 
+    /** A separate read for someone who wants to know whether an item is saved. No write can follow this read. */
+    fun inspectSaved(id: String) {
+        app.hide()
+        val one = of(id)
+        val path = one.path
+        if (one.step != null) return
+        if (!validPath(id, path)) { one.notice = "This item has no verified link."; return }
+        val pass = live.actions.pass() ?: return app.tell(UNPROVEN)
+        run(one, ChangeType.SAVE) {
+            val status = live.actions.inspectSaved(pass, id, path, one.saved)
+            if (!live.actions.holds(pass) || path != one.path) return@run
+            status.now?.let { apply(one, ChangeType.SAVE, it) }
+            one.notice = status.message
+        }
+    }
+
     private fun change(id: String, type: ChangeType, way: Int = 0, checkOnly: Boolean = false) {
         app.hide()
         app.member(type.word) {
@@ -206,6 +225,14 @@ class Marks(private val app: App, private val live: Live) {
                     Outcome.CHANGED -> ended.now?.let { apply(one, type, it) }
                     else -> Unit
                 }
+                when (ended.outcome) {
+                    Outcome.CHANGED -> one.notice = "The status changed on Reddit. Check the item before choosing again."
+                    Outcome.HELD -> one.notice = ended.message
+                    Outcome.ABSENT -> one.notice = ended.message.ifEmpty { "This control isn’t available." } + " Nothing was sent."
+                    Outcome.FAILED -> one.notice = "Couldn’t make this change. Check the item on Reddit."
+                    else -> Unit
+                }
+                one.checkSaved = type == ChangeType.SAVE && one.notice != null
                 if (!pass.current()) return@run
                 when (ended.outcome) {
                     Outcome.DONE, Outcome.SAME -> when (type) {
@@ -217,10 +244,8 @@ class Marks(private val app: App, private val live: Live) {
                         ChangeType.FOLLOW -> app.tell(if (one.followed) "Following replies" else "Stopped following replies")
                         ChangeType.VOTE -> if (ended.outcome == Outcome.SAME) app.tell(type.description(to))
                     }
-                    Outcome.CHANGED -> app.tell("The state on Reddit changed. Check the item before choosing again.")
-                    Outcome.HELD -> app.tell(ended.message)
-                    Outcome.ABSENT -> offer(one, type, "Reddit didn’t show a matching control. Nothing was sent.")
-                    Outcome.FAILED -> offer(one, type, "Couldn’t make this change. Check the item on Reddit.")
+                    Outcome.CHANGED, Outcome.HELD -> Unit
+                    Outcome.ABSENT, Outcome.FAILED -> offer(one, type, "Couldn’t make this change.")
                     Outcome.UNSURE -> app.tell("Reddit didn’t confirm this change.", "Check again") { check(id) }
                 }
             }
@@ -246,6 +271,8 @@ class Marks(private val app: App, private val live: Live) {
     }
 
     private fun run(one: Held, type: ChangeType, act: suspend () -> Unit) {
+        one.notice = null
+        one.checkSaved = false
         one.pending = type
         one.step = Step.READING
         live.actions.go {
@@ -272,7 +299,8 @@ class Marks(private val app: App, private val live: Live) {
         if (!reply.good || state == null || state.optString("owner") != pass.owner ||
             state.optString("id") != one.id || state.optString("path") != path || state.optString("kind") != kind ||
             value == null || value !in (if (type == ChangeType.VOTE) -1..1 else 0..1)) {
-            return offer(one, type, "Couldn’t check this item. The earlier change is still unconfirmed.")
+            one.notice = "Couldn’t check the earlier change. It’s still unconfirmed."
+            return
         }
         apply(one, type, value)
         app.ask("Review earlier change?", type.description(value) +

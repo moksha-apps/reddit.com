@@ -42,13 +42,13 @@ function release(action: Prepared) {
 /** Preparation only reads and labels a control. It never opens a menu or sends a website change. */
 export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle) {
   if (current && !current.done && !current.signal.aborted) return feed.set({ phase: "failed", reason: "busy" });
-  const { kind, id, path, from, value: to, desk } = JSON.parse(key);
+  const { kind, id, path, from, value: to, desk, inspect } = JSON.parse(key);
   const owner = shell(document)?.id;
   const page = location.href;
   const effect = typeof kind === "string" && typeof path === "string" && typeof id === "string" && mark(kind, id, path);
   if (!effect || !owner || !Number.isInteger(from) || !Number.isInteger(to) || from === to ||
       (desk ? location.pathname.replace(/\/$/, "") !== path.replace(/\/$/, "") : location.pathname !== "/")) {
-    return feed.set({ phase: "failed", reason: "absent" });
+    return feed.set({ phase: "failed", reason: "destination" });
   }
   feed.set({ phase: "preparing" });
   const find = () => effect.find(document, id, path);
@@ -62,9 +62,16 @@ export async function prepare(key: string, signal: AbortSignal, feed: FeedHandle
     return button ? { now, button } : null;
   }, signal, desk ? 2_200 : 600);
   if (signal.aborted) return;
-  if (!ready || page !== location.href || shell(document)?.id !== owner || find() !== node) {
-    return feed.set({ phase: "failed", reason: "unclear" });
+  if (page !== location.href || shell(document)?.id !== owner || find() !== node) {
+    return feed.set({ phase: "failed", reason: "changed" });
   }
+  // A deliberate status read never registers a press or labels a DOM element.
+  if (inspect === true) {
+    const now = effect.state(node, true);
+    if (now === null) return feed.set({ phase: "failed", reason: "state" });
+    return feed.set({ phase: "inspected", now, available: !!effect.control(node, now, 1 - now) });
+  }
+  if (!ready) return feed.set({ phase: "failed", reason: effect.state(node, true) === null ? "state" : "control" });
   if (ready.now === to) return feed.set({ phase: "already" });
   if (ready.now !== from) return feed.set({ phase: "changed", now: ready.now });
   if (!ready.button || current) return feed.set({ phase: "failed", reason: "unclear" });

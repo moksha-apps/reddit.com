@@ -17,6 +17,7 @@ import computer.nirvana.moksha.sdk.Session
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import org.json.JSONObject
@@ -106,7 +107,7 @@ class Actions(
                 // A previously opened document can still carry the state before an earlier change.
                 desk.left()
                 val opened = withTimeoutOrNull(12_000) { desk.open(path) { allowed(pass) } } == true
-                if (!opened || !allowed(pass)) return@withLock Ended(Outcome.ABSENT)
+                if (!opened || !allowed(pass)) return@withLock unavailable("page")
                 prepare(ACTION, pass, change, id, path, ::leave, at)
             }
         } catch (_: ClientFailure) {
@@ -114,12 +115,40 @@ class Actions(
         } finally { leave() }
     }
 
-    private suspend fun prepare(
-        context: String, pass: Pass, change: Change, id: String, path: String,
-        leave: () -> Unit, at: (Step) -> Unit,
-    ): Ended {
+    /** Check only the current saved state. The reader returns before command registration or input. */
+    suspend fun inspectSaved(pass: Pass, id: String, path: String, saved: Boolean): Ended = try {
+        desk.lane.withLock(BrowserLane.Priority.INTERACTION) {
+            if (!allowed(pass)) return@withLock unavailable("changed")
+            desk.left()
+            val opened = withTimeoutOrNull(12_000) { desk.open(path) { allowed(pass) } } == true
+            if (!opened || !allowed(pass)) return@withLock unavailable("page")
+            val from = if (saved) 1 else 0
+            val ready = observe(ACTION, Change(ChangeType.SAVE.kind(id), from, 1 - from), id, path, inspect = true) { _, status, _ -> status }
+            val value = ready?.opt("now") as? Int
+            if (!allowed(pass) || ready?.optString("phase") != "inspected" || value == null || value !in 0..1)
+                return@withLock unavailable(ready?.optString("reason"))
+            val note = if (ready.optBoolean("available")) "" else " The menu isn’t available here."
+            Ended(Outcome.SAME, ChangeType.SAVE.description(value) + note, value)
+        }
+    } catch (_: ClientFailure) { unavailable("page") }
+
+    private fun unavailable(reason: String?) = Ended(Outcome.ABSENT, when (reason) {
+        "page" -> "Couldn’t verify this page with your account."
+        "destination" -> "Reddit opened a different destination."
+        "absent" -> "Reddit didn’t show a matching item and menu."
+        "changed" -> "The page changed during the check."
+        "state" -> "Reddit didn’t show a clear status for this item."
+        "control" -> "The item matched, but its control wasn’t available."
+        "busy" -> "Another change is still in progress."
+        else -> "Couldn’t check this control in time."
+    })
+
+    private suspend fun <T> observe(
+        context: String, change: Change, id: String, path: String, inspect: Boolean = false,
+        read: suspend (String, JSONObject?, Flow<FeedState<JSONObject>>) -> T,
+    ): T {
         val key = JSONObject().put("kind", change.kind).put("id", id).put("path", path)
-            .put("desk", context == ACTION).put("from", change.from).put("value", change.to)
+            .put("desk", context == ACTION).put("inspect", inspect).put("from", change.from).put("value", change.to)
             .put("nonce", count.incrementAndGet()).toString()
         val query = Query(context, if (context == MAIN) "stage" else "desk", mapOf("feedKey" to key), "account", emptyList(), "private")
         return session.observeObjects(query, Bounds(0, 1)).use { watch ->
@@ -133,42 +162,49 @@ class Actions(
                     }
                 }.first()
             }
-            if (!allowed(pass)) return@use Ended(Outcome.FAILED)
-            when (ready?.optString("phase")) {
-                "already" -> Ended(Outcome.SAME)
-                "changed" -> Ended(Outcome.CHANGED, now = ready.optInt("now"))
-                "ready" -> {
-                    at(Step.SENDING)
-                    val target = target(change.kind, id)
-                    val sent = submit(context, pass, target, JSONObject().put("key", key)) {
-                        leave()
-                        at(Step.SENT)
-                    } ?: return@use Ended(Outcome.FAILED)
-                    var settled = false
-                    try {
-                        val result = if (sent.outcome != Outcome.UNSURE) sent.outcome else {
-                            // A page can have the exact server read even if the host lost its last notification.
-                            val value = withTimeoutOrNull(500) {
-                                watch.states.mapNotNull { state ->
-                                    (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")
-                                        ?.takeIf { it.optString("phase") in listOf("answered", "unsure") }
-                                }.first()
-                            }
-                            when {
-                                !holds(pass) || value?.optString("phase") != "answered" -> Outcome.UNSURE
-                                value.optBoolean("accepted") -> Outcome.DONE
-                                else -> Outcome.FAILED
-                            }
+            read(key, ready, watch.states)
+        }
+    }
+
+    private suspend fun prepare(
+        context: String, pass: Pass, change: Change, id: String, path: String,
+        leave: () -> Unit, at: (Step) -> Unit,
+    ): Ended = observe(context, change, id, path) { key, ready, states ->
+        if (!allowed(pass)) return@observe Ended(Outcome.FAILED)
+        when (ready?.optString("phase")) {
+            "already" -> Ended(Outcome.SAME)
+            "changed" -> Ended(Outcome.CHANGED, now = ready.optInt("now"))
+            "ready" -> {
+                at(Step.SENDING)
+                val target = target(change.kind, id)
+                val sent = submit(context, pass, target, JSONObject().put("key", key)) {
+                    leave()
+                    at(Step.SENT)
+                } ?: return@observe Ended(Outcome.FAILED)
+                var settled = false
+                try {
+                    val result = if (sent.outcome != Outcome.UNSURE) sent.outcome else {
+                        // A page can have the exact server read even if the host lost its last notification.
+                        val value = withTimeoutOrNull(500) {
+                            states.mapNotNull { state ->
+                                (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")
+                                    ?.takeIf { it.optString("phase") in listOf("answered", "unsure") }
+                            }.first()
                         }
-                        if (result != Outcome.UNSURE) {
-                            finish(pass, sent.identity)
-                            settled = true
+                        when {
+                            !holds(pass) || value?.optString("phase") != "answered" -> Outcome.UNSURE
+                            value.optBoolean("accepted") -> Outcome.DONE
+                            else -> Outcome.FAILED
                         }
-                        Ended(result)
-                    } finally { if (!settled) keep(sent.identity) }
-                }
-                else -> Ended(Outcome.ABSENT)
+                    }
+                    if (result != Outcome.UNSURE) {
+                        finish(pass, sent.identity)
+                        settled = true
+                    }
+                    Ended(result)
+                } finally { if (!settled) keep(sent.identity) }
             }
+            else -> unavailable(ready?.optString("reason"))
         }
     }
 

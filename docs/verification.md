@@ -19,6 +19,8 @@ On a Samsung SM-M307F, open Home, tap the first post's comment count, then press
 
 The table gives changes in Android gfxinfo janky frame counters divided by total frame changes. Each build had one pass through a changing live feed. No reset separated the snapshots. These samples cover drawing during navigation. They do not measure first live content, isolate a single cause or establish a sustained frame rate. Both runs still had frequent late frames. The native Reddit app was unavailable for comparison.
 
+On the same phone, a single Save tap on a public post at `de4d387` showed a pending bookmark. The button returned to Save. The item did not appear among the visible entries in Saved, including after a refresh. No second change was sent. The result does not establish a successful save or explain which check refused it. The follow-up build adds a persistent result and a separate read-only check.
+
 ## Earlier checks
 
 At `bcc622c`, 17 of 18 reader tests passed. The guest Popular case was the failure.

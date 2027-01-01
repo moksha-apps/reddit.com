@@ -721,6 +721,7 @@ private fun RemarkSheet(app: App, live: Live, row: Remark, sub: String, postId: 
     }
     SheetRow("Share", Icons.Share) { act { app.share(row.path) } }
     SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { app.save(live, row.id) }
+    if (live.account.owner != null) SheetRow("Check saved status", Icons.Reload, detail = "Read only") { live.marks.inspectSaved(row.id) }
     SheetRow("Copy text", Icons.Copy) { act { app.copy(plain(row.body), "Text") } }
     SheetRow("Copy link", Icons.Link) { act { app.copy(Site.ORIGIN + row.path, "Link") } }
     SheetRow(if (shut) "Open thread" else "Fold thread", if (shut) Icons.Plus else Icons.Minus) { act(fold) }
