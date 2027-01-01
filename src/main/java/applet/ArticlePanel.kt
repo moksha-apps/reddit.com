@@ -17,7 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import computer.nirvana.moksha.client.ClientFailure
-import computer.nirvana.moksha.runtime.LinkPanel
+import computer.nirvana.moksha.runtime.ExpandableLinkPanel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
@@ -28,7 +28,7 @@ internal class ArticlePanel(
     private val source: Screen,
     private val post: Post,
     private val returnToThread: Boolean,
-) : LinkPanel, View.OnAttachStateChangeListener {
+) : ExpandableLinkPanel, View.OnAttachStateChangeListener {
     private enum class Size { LINE, POST, COMMENTS }
     private val proof = live.account.stand
     private val originalToast = app.toast
@@ -92,10 +92,16 @@ internal class ArticlePanel(
     }
 
     override fun compact(short: Boolean) {
-        if (menu == null && height != Size.COMMENTS) height = if (short) Size.LINE else Size.POST
+        if (active() && menu == null && height != Size.COMMENTS) height = if (short) Size.LINE else Size.POST
+    }
+
+    /** The grip, title and post controls all reveal the same discussion. */
+    override fun expand() {
+        if (active() && menu == null && height != Size.COMMENTS) height = Size.COMMENTS
     }
 
     override fun back(): Boolean {
+        if (!active()) return false
         when {
             menu != null -> menu = null
             height == Size.COMMENTS -> height = Size.POST
@@ -126,14 +132,22 @@ internal class ArticlePanel(
                 var drag = 0f
                 val distance = 24.dp.toPx()
                 detectVerticalDragGestures(onDragStart = { drag = 0f }, onDragEnd = {
-                    if (drag < -distance) height = Size.COMMENTS
-                    if (drag > distance) height = if (height == Size.COMMENTS) Size.POST else Size.LINE
+                    if (drag < -distance) expand()
+                    if (drag > distance && active() && menu == null) height = if (height == Size.COMMENTS) Size.POST else Size.LINE
                 }) { change, dy -> change.consume(); drag += dy }
+            }.semantics {
+                stateDescription = when {
+                    expanded -> "Comments expanded"
+                    short -> "Post collapsed"
+                    else -> "Post actions"
+                }
             }.clickable(role = Role.Button, onClickLabel = when {
                 short -> "Show post actions"
                 expanded -> "Collapse comments"
                 else -> "Show comments"
-            }) { height = if (height == Size.POST) Size.COMMENTS else Size.POST }
+            }) {
+                if (height == Size.POST) expand() else if (active() && menu == null) height = Size.POST
+            }
                 .heightIn(min = 48.dp).padding(start = 16.dp, end = 14.dp, top = 6.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Avatar(post.icon, if (short) 26.dp else 34.dp, name = post.sub, square = !post.personal)
@@ -144,7 +158,7 @@ internal class ArticlePanel(
                 Icon(if (expanded) Icons.Down else Icons.Up, colors.quiet, size = 20.dp)
             }
             if (short) return@Column
-            PostBar(app, live, post, reply = { height = Size.COMMENTS })
+            PostBar(app, live, post, reply = ::expand)
             app.toast?.takeIf { it !== originalToast }?.let { note ->
                 Banner(note.text, action = note.action.orEmpty()) {
                     if (app.toast === note) { app.quiet(note); note.run() }

@@ -73,7 +73,7 @@ The picture and video viewers open a discussion separately. Links can ask for co
 
 ### Read a linked article
 
-On a supported in-app page, the post stays at the bottom with its vote, comments, save and share controls. Tap the title or comment count, or pull the title up, to read the discussion over the article. Fold branches, sort comments and open the menu as in the full discussion. Back closes the menu first, then collapses the discussion. Scrolling the article tucks the post down to its title. Tap the title to restore the controls. Search and writing move to the full applet before opening the keyboard.
+On a supported in-app page, the post stays at the bottom with its vote, comments, save and share controls. Tap the title or comment count, or pull the handle or title up, to read the discussion over the article. Fold branches, sort comments and open the menu as in the full discussion. Back closes the menu first, then collapses the discussion. Scrolling the article tucks the post down to its title. Tap the title to restore the controls. Search and writing move to the full applet before opening the keyboard.
 
 The page menu can share the current web address, copy it or open it in a browser. The post share button always uses the original discussion. **Prefer Reader view** in Settings opens the article text first where available. **Show the discussion after an article** opens its thread on return if the source and account still match. Older providers can show only the return header. A page that fails to load can offer the browser. Unsupported in-app browsing points to Moksha Settings.
 
