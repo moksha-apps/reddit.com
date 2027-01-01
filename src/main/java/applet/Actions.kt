@@ -529,13 +529,17 @@ class Actions(
         val left = journal.left(owner)?.filter { it.identity.target == target && it.identity.submissionId !in flying }
             ?: return "Couldn’t read earlier changes on this phone. Nothing was sent."
         for (one in left) if (!one.known && (one.identity.isReply || status(one.identity) !in SETTLED)) {
-            unsure[target] = one.identity
+            if (!holds(pass)) return "The account changed. Nothing was sent."
+            // A later receipt discovered while checking the earlier one takes precedence.
+            if (unsure[target] == null) unsure[target] = one.identity
             return "Check your earlier change first. Nothing was sent."
         }
         for ((identity) in left) {
             if (!clearReceipt(pass, identity)) return "Your earlier change is still being checked."
         }
-        if (unsure[target] != pending) return "Check the most recent change before trying again."
+        // Another recovery may already have cleared this exact receipt.
+        val remaining = unsure[target] ?: return null
+        if (remaining != pending) return "Check the most recent change before trying again."
         unsure.remove(target)
         return null
     }

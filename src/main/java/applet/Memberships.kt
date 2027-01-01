@@ -105,8 +105,9 @@ internal class Memberships(private val app: App, private val live: Live) {
                 if (unresolved(tie)) change(tie, join, checkOnly = true)
             }
             Outcome.CHANGED, Outcome.SAME -> app.tell("Membership changed on Reddit. Check the community again.")
-            Outcome.ABSENT, Outcome.FAILED -> app.tell("Reddit didn’t offer a matching membership control.", "Open Reddit") {
-                live.marks.place(name, "change membership", "r/$name")
+            Outcome.ABSENT, Outcome.FAILED -> {
+                val reason = result.message.ifBlank { "Reddit didn’t offer a matching membership control." }
+                app.tell(reason, "Open Reddit") { live.marks.place(name, "change membership", "r/$name") }
             }
         }
     }

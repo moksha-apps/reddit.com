@@ -90,7 +90,8 @@ class Listing(private val live: Live, private val kind: String, private val at: 
     fun hidden(id: String) = hidden[id]
 
     fun hide(app: App, id: String) {
-        if (app.live !== live || !sameOwner() || live.account.stand == null || id in hidden) return
+        if (app.live !== live || !sameOwner() || id in hidden) return
+        if (live.account.stand == null) return app.tell("Couldn’t verify access to this feed. Try again in a moment.")
         if (app.playback.current == id && !app.playback.stop()) return app.tell("Pause the video before hiding this post.")
         val mark = Any()
         hidden[id] = mark
