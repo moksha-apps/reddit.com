@@ -12,7 +12,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 
 /** The numbers of a person and the communities they are found in. */
 @Composable
@@ -53,9 +52,10 @@ private fun Haunt(app: App, live: Live, name: String, icon: String, id: String?,
 }
 
 /** What a person earned on Reddit, two in a row. It is null when that did not load, and [again] asks for it once more. */
-class AchievementsScreen(private val name: String, won: List<Trophy>?, private val again: suspend (Live) -> List<Trophy>? = { null }) : Screen {
+class AchievementsScreen(private val name: String, won: List<Trophy>?, private val again: suspend (Live) -> List<Trophy>? = { null },
+                         loadOnOpen: Boolean = false) : Screen {
     private var won by mutableStateOf(won)
-    private var trying by mutableStateOf(false)
+    private var trying by mutableStateOf(loadOnOpen)
     override val key = "achievements:${name.lowercase()}"
     override val bare = true
     override val address = "/user/$name/achievements/"
@@ -63,12 +63,21 @@ class AchievementsScreen(private val name: String, won: List<Trophy>?, private v
 
     @Composable
     override fun Draw(app: App, live: Live) = Page(app, "Achievements", scroll) {
+        val proof = live.account.stand
+        val visible = LocalFront.current.value && app.front && !app.away
+        LaunchedEffect(trying, proof, visible) {
+            if (!trying || proof == null || !visible) return@LaunchedEffect
+            val result = again(live)
+            if (app.live === live && live.account.stand == proof) {
+                this@AchievementsScreen.won = result
+                trying = false
+            }
+        }
         val won = won
         if (won == null) {
             if (trying) Bones(posts = false)
             else Failure("Achievements didn’t load", "Check your connection, then try again.", open = { app.reveal(address, "Achievements") }) {
                 trying = true
-                live.scope.launch { try { this@AchievementsScreen.won = again(live) } finally { trying = false } }
             }
             return@Page
         }

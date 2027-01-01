@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
@@ -78,7 +80,7 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     }
 
     /** Reads the person again for what they earned. */
-    private suspend fun earned(live: Live): List<Trophy>? { read(live); return trophies.takeIf { !failed } }
+    private suspend fun earned(live: Live): List<Trophy>? { read(live); return trophies.takeIf { person != null && !failed && gate == null } }
 
     @Composable
     private fun Reads(app: App, live: Live) {
@@ -211,7 +213,8 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
         Column(Modifier.fillMaxWidth().background(colors.card).padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(person?.icon.orEmpty().ifEmpty { if (own) live.mine.picture else "" }, if (own) 64.dp else 68.dp, Modifier.padding(end = 14.dp).grows(app, this@ProfileScreen, from), name)
-                Column(Modifier.weight(1f)) {
+                if (own) OwnerDetails(app, live, person, Modifier.weight(1f))
+                else Column(Modifier.weight(1f)) {
                     Label(person?.title?.ifEmpty { null } ?: person?.name ?: name, Modifier.semantics { heading() }, 20, colors.text, FontWeight.Bold, 2, height = 26f)
                     // The bar has no room for a long name in large text.
                     if (largeText) Label(joined("u/$name"), size = 13, color = colors.quiet, lines = 3)
@@ -222,26 +225,74 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                 }
                 if (own) Pill("Edit", Modifier.padding(start = 8.dp), quiet = true) { app.open(EditProfileScreen(person)) }
             }
-            if (person == null) return@Column
-            if (person.text.isNotEmpty()) Label(person.text, Modifier.padding(top = 10.dp), 15, height = 23f)
+            if (!own && person != null && person.text.isNotEmpty()) Label(person.text, Modifier.padding(top = 10.dp), 15, height = 23f)
             when {
-                own -> Row(Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 48.dp).background(colors.page, colors.box).border(1.dp, colors.edge, colors.box).clickable(role = Role.Button) { app.open(AchievementsScreen(name, trophies, ::earned)) }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Crown, colors.accent, Modifier.padding(end = 10.dp), 18.dp)
-                    val large = largeText
-                    val won = trophies.let { if (it == null) "Didn’t load" else if (it.isEmpty()) "" else "${it.size} unlocked" }
-                    Column(Modifier.weight(1f)) {
-                        Label("Achievements", size = 15, weight = FontWeight.Bold)
-                        if (large && won.isNotEmpty()) Label(won, size = 13, color = colors.quiet)
-                    }
-                    if (!large && won.isNotEmpty()) Label(won, size = 13, color = colors.quiet)
-                    Icon(Icons.Right, colors.quiet, Modifier.padding(start = 8.dp), 17.dp)
-                }
+                own -> Achievements(app, person == null)
+                person == null -> return@Column
                 tie.blocked == true -> Pill("Unblock on Reddit", Modifier.padding(top = 6.dp).fillMaxWidth(), quiet = true, height = 46.dp, wide = true) { live.marks.human(name, "unblock people", "Unblock u/$name") }
                 else -> Beside {
                     if (person.follows || tie.joined == true) Pill(if (tie.joined == true) "Following" else "Follow", it, quiet = tie.joined == true, height = 46.dp, wide = true, glyph = Icons.Link) { live.marks.human(name, "follow people", if (tie.joined == true) "Stop following u/$name" else "Follow u/$name") }
                     if (person.chats) Pill("Chat on Reddit", it, quiet = true, height = 46.dp, wide = true) { app.chat(person) }
                 }
             }
+        }
+    }
+
+    // The owner's tabs are already usable during the profile read. Reserve the same number of
+    // text lines before and after it, including at large font scales. Full details open on tap.
+    @Composable
+    private fun OwnerDetails(app: App, live: Live, person: Profile?, modifier: Modifier) {
+        val large = largeText
+        val lines = if (large) 2 else 1
+        val title = person?.title?.ifEmpty { null } ?: name
+        val karma = person?.let { "${short(it.karma)} karma · ${tenure(it.at)}" }
+        val followers = person?.let { counted(it.followers, "follower") + if (it.admin) " · Reddit staff" else "" }
+        Column(modifier.heightIn(min = 64.dp).clickable(
+            enabled = person != null || failed, role = Role.Button,
+            onClickLabel = if (person != null) "Show profile details" else "Load details again",
+        ) {
+            if (person == null) live.scope.launch { read(live) }
+            else app.show {
+                SheetTitle(title)
+                Label("u/$name", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 14, colors.quiet)
+                if (person.text.isNotEmpty()) Label(person.text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 15, height = 23f)
+                Figure("Karma", person.karma.toString())
+                Figure("Joined", date(person.at))
+                Figure("Followers", person.followers.toString())
+            }
+        }, verticalArrangement = Arrangement.Center) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(title, Modifier.weight(1f).semantics { heading() }, style = style(20, colors.text, FontWeight.Bold),
+                    minLines = lines, maxLines = lines, overflow = TextOverflow.Ellipsis)
+                if (person != null) Icon(Icons.Info, colors.quiet, Modifier.padding(start = 4.dp), 15.dp)
+            }
+            if (large) Label(joined("u/$name"), size = 13, color = colors.quiet, lines = 3)
+            val stat = style(13, colors.quiet)
+            BasicText(karma ?: if (failed) "Load details again" else "Loading profile…", style = stat,
+                minLines = lines, maxLines = lines, overflow = TextOverflow.Ellipsis)
+            BasicText(followers.orEmpty(), style = stat, minLines = lines, maxLines = lines, overflow = TextOverflow.Ellipsis)
+        }
+    }
+
+    @Composable
+    private fun Achievements(app: App, pending: Boolean) {
+        val large = largeText
+        val won = when {
+            pending && failed -> "Try again"
+            pending -> "Loading…"
+            else -> trophies?.let { if (it.isEmpty()) "" else "${it.size} unlocked" } ?: "Didn’t load"
+        }
+        Row(Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 48.dp).background(colors.page, colors.box)
+            .border(1.dp, colors.edge, colors.box).clickable(role = Role.Button) {
+                app.open(AchievementsScreen(name, if (pending) null else trophies, ::earned, loadOnOpen = pending))
+            }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Crown, colors.accent, Modifier.padding(end = 10.dp), 18.dp)
+            Column(Modifier.weight(1f)) {
+                Label("Achievements", size = 15, weight = FontWeight.Bold, lines = if (large) 2 else 1)
+                if (large) Label(won, size = 13, color = colors.quiet, lines = 1)
+            }
+            if (!large) Label(won, size = 13, color = colors.quiet, lines = 1)
+            Icon(Icons.Right, colors.quiet, Modifier.padding(start = 8.dp), 17.dp)
         }
     }
 
