@@ -2,7 +2,7 @@
 
 Read a feed, search a discussion, save a picture or draft a reply in the applet. To publish the reply, choose **Open Reddit**, paste the copied words and send them on Reddit's page. The draft stays on the phone until you discard it.
 
-The same boundary applies to votes, saves, membership, account settings and every other website change. The applet can read results after a visit. Opening a page never confirms a change. The [delivery checklist](TODO.md) lists each screen and flow, including proposed states that cannot occur in this build.
+Signed-in readers can vote, save or follow replies when Reddit supplies an exact, enabled control for that item. The applet checks the current state before a press and reads the result from Reddit again. If no control matches, the applet offers the original page. When the result is unclear, check the item first. Acknowledging the result unlocks a new choice without sending anything. Membership and account settings still open Reddit. The [delivery checklist](TODO.md) lists each screen and flow, including proposed states that cannot occur in this build.
 
 ## Moving around
 
@@ -45,9 +45,9 @@ Popular when signed in and community lists offer Best, Hot, New, Top and Rising.
 Tap a card to open the post. Tap its comment count to start at the conversation. Scroll up to read the post. Tap a community, author, link, picture or embedded original to follow that item. Hold a card or tap its menu for options. Cards can show a recommendation, flair, age, score, comment count, prior visit, affiliation, ad label and posting restrictions. Hidden scores stay unnamed. Text, link previews, galleries, videos, polls and crossposts have different previews. Unknown warnings can hold a preview back. Reveal a spoiler or covered adult picture deliberately. An embedded original has its own warning check.
 
 - Polls show available options, the selected choice and results when supplied. Voting opens Reddit. Archived discussions take no votes here. Locked and archived discussions close replies. Removed content can leave a notice or disappear on the next read.
-- Vote, save, follow, reply alerts, hide, show fewer, mute, block and report lead to Reddit as appropriate. A fresh read can confirm a new save and offer **See saved**. Hiding an ad is local and offers Undo. Ad explanations and reports open Reddit. **Get help for the author** explains how to request support through the author's website profile.
+- Vote, Save and Follow use the same checks in a list, search and the discussion. Tap a selected arrow to take the vote back. A saved item offers **See saved**. Reply alerts, hide, show fewer, mute, block and report open Reddit. Hiding an ad is local and offers Undo. Ad explanations and reports open Reddit. **Get help for the author** explains how to request support through the author's website profile.
 - Share can copy a link, open Android sharing, start an eligible crosspost, copy embed code for a community post or preview a post image for export on supported Android versions. Copy text where offered. Android can show its own copy notice. The share sheet has no direct Chat recipient list.
-- Optional row swipes apply to posts and comments. Set each direction to Upvote, Downvote, Save, Reply or Nothing. The initial choices are right for Upvote and left for Save. Drag past 76 dp for color and haptic feedback, then release on the same page and account. Pull back or cancel to leave the row unchanged. Website actions still open Reddit.
+- Optional row swipes apply to posts and comments. Set each direction to Upvote, Downvote, Save, Reply or Nothing. The initial choices are right for Upvote and left for Save. Drag past 76 dp for color and haptic feedback, then release on the same page and account. Pull back or cancel to leave the row unchanged. Votes and saves use the same checks as a tap.
 
 ## 3. Discussions, pictures, video and links
 
@@ -55,11 +55,11 @@ The post can appear before comments finish loading. Formatted text includes link
 
 Comment headers mark the author, moderators, administrators and pinned replies where known. Tap a header to fold or reopen a branch. A guide line folds its ancestor. Folded rows show a preview and hidden count. Hold the header for options. Deleted or removed comments can leave replies behind. **More replies** expands a known continuation. Retry a failed read or continue on Reddit. **Continue this thread** opens one conversation. **All comments** restores the wider discussion.
 
-The gold jump button sits beside the comment field so it never covers a reply or the thread menu. Tap it for the next top-level comment or hold it for the previous one. At the end, the arrow turns up and takes you back to the start of the comments. Search matches loaded comments and authors. Clear the query or close search to return. Thread options filter to the post author, fold or expand replies, reload and open follow controls on Reddit. Set automatic folding for AutoModerator in Preferences.
+The gold jump button sits beside the comment field so it never covers a reply or the thread menu. Tap it for the next top-level comment or hold it for the previous one. At the end, the arrow turns up and takes you back to the start of the comments. Search matches loaded comments and authors. Clear the query or close search to return. Thread options filter to the post author, fold or expand replies, reload and check the post’s follow control. Set automatic folding for AutoModerator in Preferences.
 
 Order comments by Best, Top, New, Controversial, Old, Q&A or Live. Live checks every 30 seconds while a full discussion is visible near the top and no other comments are loading. It pauses away from the top, in a single conversation or when hidden. A failed read needs recovery. There is no live audience count.
 
-Reply opens a local editor when allowed. Comment options include copying, sharing, the author's profile and actions on Reddit such as voting, saving, following, changing reply notices, reporting or deleting your own comment. Editing can start locally if the full text is available. Truncated text opens the website for editing. Post titles cannot be edited.
+Reply opens a local editor when allowed. Tap the arrows to vote. Comment options include copying, sharing, the author's profile, saving and following replies. Changing reply notices, reporting and deleting your own comment open Reddit. Editing can start locally if the full text is available. Truncated text opens the website for editing. Post titles cannot be edited.
 
 ### Media viewer
 
@@ -114,7 +114,7 @@ The Inbox number and phone notifications start off. With alerts enabled, the act
 
 ## 8. You, profiles and history
 
-Guests see sign-in, Accounts, Opened on this phone and Theme. Signed-in readers see their profile and Settings. Overview, Posts and Comments show available activity. Profile posts sort by Hot, New or Top. The owner also has Saved, History, Hidden, Upvoted and Downvoted. Saved and both vote lists use Classic. Reddit history uses Compact. Filter Saved by posts or comments. Unsaving, unhiding and taking back a vote happen on Reddit.
+Guests see sign-in, Accounts, Opened on this phone and Theme. Signed-in readers see their profile and Settings. Overview, Posts and Comments show available activity. Profile posts sort by Hot, New or Top. The owner also has Saved, History, Hidden, Upvoted and Downvoted. Saved and both vote lists use Classic. Reddit history uses Compact. Filter Saved by posts or comments. Open the post or comment to remove a save or take back a vote where supported. Unhide opens Reddit.
 
 History defaults to this phone and can switch to Reddit's list. The local list keeps up to 100 distinct discussions whose post became readable in front. Recent, Oldest and Community reorder it. Counts are snapshots and older entries can lack them. Warning titles use generic labels. The arrow opens the post without voting. Remove one entry, clear the list or pause recording without changing Reddit's history. An unreadable history is protected against replacement.
 

@@ -6,7 +6,7 @@ Spirit animal: 🦝 Raccoon
 
 ## Current integration
 
-The applet reads Reddit pages. **All website writes are off**, including the trial upvote. An action opens the relevant page for the reader. A later read describes the state Reddit shows then. It cannot attribute that state to a particular tap. See [the product guide](../SPEC.md) and [verification record](verification.md).
+The page adapter can press exact post and comment controls on behalf of a verified reader. It uses the loaded Home card when possible and the item’s own page otherwise. Unsupported changes still require a deliberate visit. See [the product guide](../SPEC.md) and [verification record](verification.md).
 
 ### Identity and reading
 
@@ -32,7 +32,20 @@ The reader can omit the full body to fit a 46,000-byte record. If the shortened 
 
 Four neutral cards on the loaded signed-in page each had one `rpl-action-bar` and one nested `shreddit-vote-animations` with matching post IDs. The holder had an empty `logged-in` attribute. The post lacked `vote-type`. Each direction had one enabled button with the corresponding action and `aria-pressed="false"`. There were no equivalent arrows in the light DOM.
 
-That observation covered no separately fetched partial, press, reply, changed arrow or reversal. The disabled trial in [Actions.kt](../src/main/java/applet/Actions.kt) is limited to a neutral post becoming upvoted. [The page check](../src/page/stage.ts) expects a matching target and operation and a successful `updatePostVoteState` result with the expected `voteState`. A generic success flag is insufficient. Verify those fields and an independent fresh read before relying on the result.
+Those observations establish the layout of neutral post controls only. A historical operation or an action shown by an older page does not establish support for another state or the current phone layout.
+
+### Item actions
+
+[Targets](../src/page/targets.ts) checks the signed-in page, item ID, permalink and matching control. [The command](../src/page/stage.ts) rechecks these at each input. A list result that has no live matching control can use the post’s own page in the separate action context. The applet offers the original page if it still cannot identify the control.
+
+| Action | Control and baseline | Independent check |
+| --- | --- | --- |
+| Post vote | Both arrows in the post toolbar and the current vote must agree. Only the selected or requested direction is pressed. | The same post and owner on a fresh page with the expected arrows and vote attribute. |
+| Comment vote | One comment, its permalink, post ID and matching action row. Both arrows must agree with the row. | The same comment and parent post with the expected vote on the action row. |
+| Save or remove | One item menu with the current saved state and a matching Save or Remove choice inside it. | The corresponding saved attribute on the same item menu and owner. |
+| Follow or stop following replies | The matching Follow or Unfollow choice in the item menu. | The corresponding followed attribute on that menu and owner. |
+
+The independent read bypasses prefetched HTML and the browser cache. An optimistic DOM change cannot confirm a submission. [Actions](../src/main/java/applet/Actions.kt) records each attempt before dispatch. A missing or contradictory result stays unresolved. Checking the item and marking the earlier attempt reviewed never sends the action again. See [verification](verification.md) for the directions actually exercised.
 
 ## Historical site observations
 

@@ -27,19 +27,10 @@ class Journal(private val session: Session) {
     suspend fun told(owner: String, identity: Submission) { change(owner) { it.optJSONObject(identity.submissionId)?.put("told", true) } }
 
     /** Remembers that Reddit's answer arrived, so that only the host still has to clear it. */
-    suspend fun know(owner: String, identity: Submission) { change(owner) { it.optJSONObject(identity.submissionId)?.put("known", true) } }
+    suspend fun know(owner: String, identity: Submission): Boolean = change(owner) { it.getJSONObject(identity.submissionId).put("known", true) }
 
     /** The reader put it aside. It stays here, because Reddit never confirmed it. */
     suspend fun aside(owner: String, identity: Submission): Boolean = change(owner) { it.optJSONObject(identity.submissionId)?.put("aside", true) }
-
-    /** Stores that the leave [name] was used. True only the first time, and only once that is stored. */
-    suspend fun spend(name: String): Boolean = lock.withLock {
-        try {
-            if (session.get(COLLECTION, ownerKey(name), Json) != null) return false
-            session.put(COLLECTION, ownerKey(name), JSONObject().put("used", true), null, Json)
-            true
-        } catch (_: ClientFailure) { false }
-    }
 
     /** [told]: the reader heard about it. [known]: Reddit answered it. [aside]: the reader put it aside, still unconfirmed. */
     data class Left(val identity: Submission, val told: Boolean, val known: Boolean, val aside: Boolean)

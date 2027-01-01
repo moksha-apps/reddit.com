@@ -1,0 +1,245 @@
+import type { Effect } from "./area.ts";
+import { all, attr, inside as contains } from "./dom.ts";
+import { shell } from "./identity.ts";
+import { commentVote, leads, named, POST_VOTES, route } from "./posts.ts";
+import { wholeHtml } from "./transport.ts";
+
+const POST = /^t3_[a-z0-9]+$/;
+const WAYS = ["upvote", "downvote"] as const;
+/** Something that can't be used, or that is inside such a thing. */
+const SHUT = `[disabled], [inert], [hidden], [aria-disabled]:not([aria-disabled="false"])`;
+/** The one element that fits, or null when there is none, or more than one. */
+const only = (root: ParentNode | null | undefined, selector: string): HTMLElement | null => {
+  const all = root?.querySelectorAll<HTMLElement>(selector) ?? [];
+  return all.length === 1 ? all[0]! : null;
+};
+/** Whether the page draws this somewhere and it takes up room there. */
+const visible = (node: HTMLElement): boolean => {
+  const { width, height } = node.getBoundingClientRect();
+  return width > 0 && height > 0 && node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+};
+/** Whether an element names a post or comment other than [id], or has a place for one that says something else. */
+const strange = (node: Element, id: string): boolean => [...node.attributes].some(({ name, value }) =>
+  /^(data-)?(thing|post|target)-?id$/.test(name) ? value !== id : (value.match(/\bt[13]_[a-z0-9]+\b/gi) ?? []).some(other => other !== id));
+
+/** Where Reddit says whose page this is. Who wrote a post is another matter, and never counts as the one who votes. */
+const OWNER = /^(logged-in-user|current-user|viewer|voter|user)-?id$/;
+/** Whether an element speaks of somebody else than the person [id] called [name] as the one who is signed in, or of nobody. */
+const foreign = (node: Element, id: string, name: string): boolean => [...node.attributes].some(({ name: mark, value }) =>
+  mark === "user-logged-in" ? !/^(true)?$/.test(value) : mark === "logged-in-username" ? value !== name : OWNER.test(mark) ? value !== id :
+    !/^(author|subreddit|profile)-/.test(mark) && (value.match(/\bt2_[a-z0-9]+\b/gi) ?? []).some(other => other !== id));
+
+/** What is inside a post. A page that was only fetched still has it in the template it came in. */
+const inside = (node: Element): ParentNode | null =>
+  node.shadowRoot ?? [...node.children].find((part): part is HTMLTemplateElement => part.localName === "template" && part.hasAttribute("shadowrootmode"))?.content ?? null;
+
+/**
+ * Both arrows of a post, or null unless everything around them names this very post: its link, the bar of its buttons,
+ * the part that holds the arrows, and the arrows themselves. The part that holds them has the empty mark of somebody who
+ * is signed in, as it was observed, and nothing up to the one outer element of the page speaks of another person. Each
+ * arrow has to say one direction only, in both places where it says so. On the [loaded] page it is there to be used.
+ */
+function arrows(node: HTMLElement, loaded = true): { up: HTMLElement; down: HTMLElement } | null {
+  const id = attr(node, "id");
+  const home = shell(node.ownerDocument);
+  const root = inside(node);
+  if (!home || !root || node.closest("shreddit-app") !== home.node) return null;
+  for (let part: Element | null = node; part; part = part.parentElement) if (foreign(part, home.id, home.name)) return null;
+  const bar = only(root, "rpl-action-bar");
+  const holder = only(bar, "shreddit-vote-animations");
+  if (!POST.test(id) || !leads(attr(node, "permalink"), id) || attr(bar, "thing-id") !== id || attr(holder, "thing-id") !== id) return null;
+  if (only(root, "shreddit-vote-animations") !== holder || holder?.getAttribute("logged-in") !== "") return null;
+  if (strange(node, id) || node.closest(SHUT) || loaded && !visible(node)) return null;
+  const [up, down] = WAYS.map((way, index) => {
+    const button = only(holder, `button[${way}]`);
+    if (!button || button.hasAttribute(WAYS[1 - index]!) || attr(button, "data-action-bar-action") !== way || button.closest(SHUT) || loaded && !visible(button)) return null;
+    // Neither the arrow nor anything between it and the post may name something or somebody else.
+    for (let part: Element | null = button; part; part = part.parentElement) if (strange(part, id) || foreign(part, home.id, home.name)) return null;
+    // A second arrow anywhere else in the card makes it unclear which one belongs to it.
+    return only(root, `button[${way}]`) === button && !node.querySelectorAll(`button[${way}]`).length ? button : null;
+  });
+  return up && down ? { up, down } : null;
+}
+
+/** The vote a post says it has, or null when it does not say so plainly. */
+const vote = (node: Element): number | null => {
+  const mark = node.getAttribute("vote-type");
+  // Without a vote the mark is absent. An empty one was never seen, so it says nothing.
+  return mark === null ? 0 : POST_VOTES[mark] ?? null;
+};
+
+/** How the post stands, or null while its own mark and its two arrows do not all say the same. */
+function voted(node: HTMLElement, loaded = true): number | null {
+  const said = vote(node);
+  const both = arrows(node, loaded);
+  return both && said !== null && attr(both.up, "aria-pressed") === String(said === 1) && attr(both.down, "aria-pressed") === String(said === -1) ? said : null;
+}
+
+/** The one post [id] of a page, whose own link is the address the reader's post has. Two of them leave it open which one is meant. */
+function card(root: Document, id: string, path: string): HTMLElement | null {
+  const node = POST.test(id) && leads(path, id) ? only(root, `[id="${id}"]`) : null;
+  return node?.localName === "shreddit-post" && node.isConnected && route(attr(node, "permalink")) === path && !node.parentElement?.closest("shreddit-post, shreddit-ad-post") ? node : null;
+}
+
+
+/** Full names alone are insufficient. A comment must also name its parent post and permalink. */
+function remark(root: Document, id: string, path: string): HTMLElement | null {
+  const { thread } = named(path);
+  if (!/^t1_[a-z0-9]+$/.test(id) || !thread || !leads(path, id)) return null;
+  const node = only(root, 'shreddit-comment[thingid="' + id + '"]');
+  if (!node || attr(node, "postid") !== "t3_" + thread || !node.isConnected ||
+      route(attr(node, "permalink")) !== path || node.closest("shreddit-ad-post")) return null;
+  return node;
+}
+
+const signed = (doc: Document, node: HTMLElement | null): HTMLElement | null => {
+  const home = shell(doc);
+  if (!node || !home || node.closest("shreddit-app") !== home.node || doc.querySelector("community-status-page, xpromo-nsfw-blocking-container, shreddit-forbidden")) return null;
+  for (let part: HTMLElement | null = node; part; part = part.parentElement) {
+    if (foreign(part, home.id, home.name) || part.matches(SHUT)) return null;
+  }
+  return node;
+};
+
+const postAt = (doc: Document, id: string, path: string) => signed(doc, card(doc, id, path));
+const commentAt = (doc: Document, id: string, path: string) => signed(doc, remark(doc, id, path));
+
+/** A vote always names the direction to press. Tapping an active arrow clears it. */
+function choice(arrows: { up: HTMLElement; down: HTMLElement } | null, from: number, to: number) {
+  if (!arrows || from === to || ![-1, 0, 1].includes(from) || ![-1, 0, 1].includes(to)) return null;
+  return (to || from) === 1 ? arrows.up : arrows.down;
+}
+
+const votePost: Effect = {
+  find: postAt,
+  state: voted,
+  control: (node, from, to) => choice(arrows(node), from, to),
+};
+
+function actionRow(node: HTMLElement) {
+  const id = attr(node, "thingid");
+  const row = only(node, 'shreddit-comment-action-row[comment-id="' + id + '"]');
+  if (!row || row.closest("shreddit-comment") !== node || row.closest(SHUT)) return null;
+  const post = attr(row, "post-id");
+  if (post && post !== attr(node, "postid")) return null;
+  return row;
+}
+
+/** Never descend through a child comment, even when its own arrows are the only visible pair. */
+function commentArrows(node: HTMLElement) {
+  const row = actionRow(node);
+  if (!row) return null;
+  const ways = WAYS.map(direction => {
+    const buttons = parts(row, 'button[' + direction + '], button[data-action-bar-action="' + direction + '"]');
+    if (buttons.length !== 1) return null;
+    const button = buttons[0]!;
+    const other = direction === "upvote" ? "downvote" : "upvote";
+    const action = attr(button, "data-action-bar-action");
+    if (button.hasAttribute(other) || action && action !== direction || button.closest(SHUT) || !visible(button)) return null;
+    return button;
+  });
+  const [up, down] = ways;
+  return up && down && up !== down ? { up, down } : null;
+}
+
+const voteComment: Effect = {
+  find: commentAt,
+  state(node, live) {
+    const mark = commentVote(actionRow(node));
+    if (!live || mark === null) return mark;
+    const both = commentArrows(node);
+    return both && attr(both.up, "aria-pressed") === String(mark === 1) &&
+      attr(both.down, "aria-pressed") === String(mark === -1) ? mark : null;
+  },
+  control: (node, from, to) => choice(commentArrows(node), from, to),
+};
+
+/** Only traverse the identified toolbar. Page-wide labels can refer to an unrelated item. */
+function parts(host: HTMLElement, selector: string): HTMLElement[] {
+  return [...(host.shadowRoot ? all<HTMLElement>(host.shadowRoot, selector) : []), ...all<HTMLElement>(host, selector)];
+}
+
+function postMenu(doc: Document, id: string, path: string) {
+  const node = postAt(doc, id, path);
+  if (!node) return null;
+  // Reddit also places the post menu outside the card on phone layouts.
+  const menu = only(doc, 'shreddit-post-overflow-menu[post-id="' + id + '"]');
+  if (!menu || menu.closest("shreddit-ad-post") || menu.closest("shreddit-post") && menu.closest("shreddit-post") !== node) return null;
+  if (menu.hasAttribute("permalink") && route(attr(menu, "permalink")) !== path) return null;
+  return signed(doc, menu);
+}
+
+function commentMenu(doc: Document, id: string, path: string) {
+  const node = commentAt(doc, id, path);
+  if (!node) return null;
+  const menus = [...node.querySelectorAll<HTMLElement>("shreddit-overflow-menu")].filter(menu => menu.closest("shreddit-comment") === node);
+  if (menus.length !== 1) return null;
+  const menu = menus[0]!;
+  if (menu.hasAttribute("comment-id") && attr(menu, "comment-id") !== id ||
+      menu.hasAttribute("permalink") && route(attr(menu, "permalink")) !== path) return null;
+  return signed(doc, menu);
+}
+
+const clickable = (item: HTMLElement) => !item.closest(SHUT) && visible(item);
+const unique = (items: HTMLElement[]) => items.length === 1 ? items[0]! : null;
+const ROW = 'button, [role="menuitem"], [role="button"], faceplate-menu-item, [slot="menu-item"], [role="option"]';
+
+function trigger(menu: HTMLElement) {
+  return unique(parts(menu, 'button, [role="button"]').filter(button => {
+    if (!clickable(button) || button.getAttribute("aria-expanded") === "true") return false;
+    return button.matches('[aria-haspopup="menu"], [aria-expanded="false"], [slot="trigger"], [slot="button"]') ||
+      /^(?:more(?: actions| options)?|open menu|post options|comment options|open (?:post|comment) (?:options|menu)|open more actions)$/i.test(attr(button, "aria-label").trim());
+  }));
+}
+
+function menuEffect(find: Effect["find"], mark: string, add: RegExp, remove: RegExp): Effect {
+  return {
+    find,
+    state(menu) {
+      const value = menu.getAttribute(mark);
+      return value === null ? 0 : value === "" || value === "true" ? 1 : null;
+    },
+    control(menu, from, to) {
+      return from === 1 - to && (to === 0 || to === 1) ? trigger(menu) : null;
+    },
+    option(menu, to) {
+      const matches = parts(menu, ROW).filter(item => {
+        if (!clickable(item)) return false;
+        const label = attr(item, "aria-label").trim() || item.innerText?.trim().replace(/\s+/g, " ");
+        return !!label && (to ? add : remove).test(label);
+      });
+      // A faceplate wrapper and its own inner button represent a single choice.
+      return unique(matches.filter(outer => !matches.some(inner => inner !== outer && contains(inner, outer))));
+    },
+  };
+}
+
+export const marks: Record<string, Effect> = {
+  votePost, voteComment,
+  savePost: menuEffect(postMenu, "is-post-saved", /^save(?: post)?$/i, /^(?:unsave(?: post)?|remove from saved)$/i),
+  saveComment: menuEffect(commentMenu, "is-saved", /^save(?: comment)?$/i, /^(?:unsave(?: comment)?|remove from saved)$/i),
+  followPost: menuEffect(postMenu, "is-post-followed", /^follow(?: post)?$/i, /^(?:unfollow|stop following)(?: post)?$/i),
+  followComment: menuEffect(commentMenu, "is-followed", /^follow(?: comment)?$/i, /^(?:unfollow|stop following)(?: comment)?$/i),
+};
+
+export function mark(kind: string, id: string, path: string): Effect | null {
+  if (!Object.hasOwn(marks, kind) || !/^\/(?:r|user)\/[a-z0-9_-]+\/comments\//i.test(path) ||
+      route(path) !== path || !leads(path, id)) return null;
+  if (kind.endsWith("Post") && (!POST.test(id) || named(path).comment)) return null;
+  if (kind.endsWith("Comment") && !/^t1_[a-z0-9]+$/.test(id)) return null;
+  return marks[kind] ?? null;
+}
+
+/** Read the item again without reusing a feed, a prefetched result or the optimistic control. */
+export async function standing(kind: string, id: string, path: string, signal: AbortSignal) {
+  const effect = mark(kind, id, path);
+  if (!effect) return null;
+  const root = await wholeHtml(path, signal);
+  if (signal.aborted) return null;
+  for (const part of root.querySelectorAll<HTMLTemplateElement>("template#deferred-comments")) part.replaceWith(part.content);
+  const owner = shell(root)?.id;
+  const node = owner && effect.find(root, id, path);
+  if (!owner || !node) return null;
+  const value = effect.state(node, false);
+  return value == null ? null : { owner, id, path, kind, value };
+}

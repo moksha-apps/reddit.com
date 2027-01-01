@@ -331,7 +331,7 @@ class ThreadScreen(
         if (talk.folded.any { it.value }) SheetRow("Open all replies", Icons.Plus) { live.scope.launch { change { with(folded = folded.mapValues { false }) } }; app.hide() }
         if (post != null && !post.gone) SheetRow(if (authorOnly) "Show everyone’s comments" else "Show only u/${post.author}’s comments", Icons.Person) { authorOnly = !authorOnly; app.hide() }
         val held = live.marks.of(id)
-        SheetRow(if (held.followed) "Stop following new comments" else "Follow new comments", if (held.followed) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(id, "follow this", "Follow post") }
+        SheetRow(if (held.followed) "Stop following new comments" else "Follow new comments", if (held.followed) Icons.BellOff else Icons.Bell) { live.marks.follow(id) }
         SheetRow("Reload comments", Icons.Reload) { app.hide(); load(live, true) }
         if (address.isNotEmpty()) SheetRow("Open original page", Icons.Globe) { app.reveal(address, "Reddit") }
     }
@@ -532,6 +532,7 @@ class ThreadScreen(
                                 }
                                 Votes(held, row.hidden, { app.vote(live, row.id, it, post?.archived == true) }, height = 36.dp, shut = post?.archived == true)
                             }
+                            if (!gone) CheckChange(live, row.id, side = 0)
                         }
                     }
                     // Only a comment that was folded or opened here needs something to move. The rest are built without it.
@@ -642,13 +643,13 @@ private fun RemarkSheet(app: App, live: Live, row: Remark, sub: String, postId: 
         SheetRow(if (held.replies) "Turn off reply notifications" else "Turn on reply notifications", if (held.replies) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(row.id, "change this", "Reply notifications") }
     }
     SheetRow("Share", Icons.Share) { act { app.share(row.path) } }
-    SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark, detail = THERE) { app.save(live, row.id) }
+    SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { app.save(live, row.id) }
     SheetRow("Copy text", Icons.Copy) { act { app.copy(plain(row.body), "Text") } }
     SheetRow("Copy link", Icons.Link) { act { app.copy(Site.ORIGIN + row.path, "Link") } }
     SheetRow(if (shut) "Open thread" else "Fold thread", if (shut) Icons.Plus else Icons.Minus) { act(fold) }
     if (own) SheetRow("Delete", Icons.Trash, colors.danger, THERE) { live.marks.item(row.id, "delete this", "Delete comment") }
     else {
-        SheetRow(if (held.followed) "Stop following replies" else "Follow replies", if (held.followed) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(row.id, "follow this", "Follow comment") }
+        SheetRow(if (held.followed) "Stop following replies" else "Follow replies", if (held.followed) Icons.BellOff else Icons.Bell) { live.marks.follow(row.id) }
         SheetRow("See profile", Icons.Person) { app.open(ProfileScreen(row.author)) }
         SheetRow("Report on Reddit", Icons.Flag, colors.danger) { app.reveal(row.path, "Report this comment") }
     }

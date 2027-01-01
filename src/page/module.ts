@@ -7,8 +7,8 @@ import { feeds, start } from "./start.ts";
 export default definePageModule({
   start,
   readers: { ...feeds, account: value(account), writeEvidence: value(writeEvidence) },
-  /** One press. The older names stay because the host may still hold writes of an earlier version under them. */
-  commands: { turn: press, send: press, post: press },
+  /** Both contexts use the same guarded press. Legacy declarations retain their old receipts only. */
+  commands: { turn: press, turnItem: press },
   // Every command names the account it was asked for, so none can run for another.
   allowCommand: (doc, _, args) => {
     const owner = (args as { owner?: unknown } | null)?.owner;

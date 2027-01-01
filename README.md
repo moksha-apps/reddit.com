@@ -25,7 +25,7 @@ On first use the applet records the main browser profile. If it finds earlier da
 - Search can suggest joined communities locally from the first letter. After two characters it can send what you type to Reddit for suggestions before you submit. Opening Inbox clears the local badge. Activity checks and autoplay start off.
 - History records up to 100 discussions with the counts available when opened. A sudden shutdown can lose a recent visit. A warning identifies a list the phone cannot read.
 - Create, replies, edits and messages keep local drafts. **Open Reddit** saves the draft, copies the words and opens the site for you to paste and finish. Select files and tags again there. **Discard** deletes the draft, including previously saved text.
-- Votes, saves, joins, reports and all other changes to Reddit happen on Reddit's page. Even the up arrow opens Reddit for voting. In History the arrow opens the discussion. Check the site before repeating an uncertain action.
+- Votes, saves and following replies use the exact live Reddit control where available. A missing control offers a link to the item. **Check again** reads the result without sending anything. Review an unresolved change before making another. In History the arrow opens the discussion. Joins and reports open Reddit.
 
 ## Keep a feed or save a picture
 

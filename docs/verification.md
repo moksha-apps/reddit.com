@@ -6,9 +6,22 @@ Problem: Build a new Reddit applet from scratch on the Moksha platform
 
 Spirit animal: 🦝 Raccoon
 
-## Current source and limits
+## January 1, 2027
 
-The default Dev build, applet check and strict TypeScript check passed for the code at `bcc622c`. The existing Node suite passed 17 of 18 cases. [The guest Popular test](../test/reader.test.mjs#L171) expects conflicting destinations to disappear. The current reader returns two additional uncertain rows. The expectation awaits developer approval.
+The default Dev APK at `b2d5626` passed the applet check, TypeScript, lint and all 18 existing reader tests. The Kotlin quiet-hours and incoming-route check also passed. Guest Popular now skips mismatched destinations. The account-loss and cancellation cases use fixtures. The signed-in phone session remained in place.
+
+On a Samsung SM-M307F, open Home, tap the first post's comment count, then press Back. On `bb46d84`, the count opened the beginning of the post and the gold jump button could cover Thread options. On `b2d5626`, the count opened at the sort bar and Back restored the same Home card. In a separate pass Thread options opened at the first tap. The gold button occupied its own space beside the composer.
+
+| Default Dev build | Open discussion | Back | Round trip |
+| --- | --- | --- | --- |
+| `bb46d84` | 59 of 60 | 29 of 38 | 88 of 98 |
+| `b2d5626` | 49 of 72 | 26 of 30 | 75 of 102 |
+
+The table gives changes in Android gfxinfo janky frame counters divided by total frame changes. Each build had one pass through a changing live feed. No reset separated the snapshots. These samples cover drawing during navigation. They do not measure first live content, isolate a single cause or establish a sustained frame rate. Both runs still had frequent late frames. The native Reddit app was unavailable for comparison.
+
+## Earlier checks
+
+At `bcc622c`, 17 of 18 reader tests passed. The guest Popular case was the failure.
 
 A host run passed 51 page samples. A separate set covering History, navigation, Post to and suggestions passed 49 checks and failed three. Each failure reproduced the same roughly 64 dp field movement with a different number of retained pages. These checks do not establish touch behavior, rendering or storage safety on Android.
 

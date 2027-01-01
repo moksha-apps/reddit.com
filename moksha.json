@@ -22,6 +22,7 @@
   },
   "commands": {
     "turn": { "context": "main", "actionClass": "toggle", "accountReader": "account", "evidenceReader": "writeEvidence" },
+    "turnItem": { "context": "action", "actionClass": "toggle", "accountReader": "account", "evidenceReader": "writeEvidence" },
     "send": { "context": "main", "actionClass": "once", "accountReader": "account", "evidenceReader": "writeEvidence" },
     "post": { "context": "action", "actionClass": "once", "accountReader": "account", "evidenceReader": "writeEvidence" },
     "attach": { "context": "action", "actionClass": "once", "accountReader": "account", "evidenceReader": "writeEvidence" }
