@@ -17,12 +17,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Communities worth a look, and the way into search. */
-class DiscoverScreen : Screen {
-    override val key = "discover"
+class DiscoverScreen(private val linked: Boolean = false) : Screen {
+    override val key = if (linked) "discover:link" else "discover"
     override val address = "/explore/"
     private var listing: Listing? = null
     private var topics by mutableStateOf<List<Topic>>(emptyList())
@@ -37,7 +36,8 @@ class DiscoverScreen : Screen {
         val missing = listing.failed && listing.rows.isEmpty()
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tap(Icons.Menu, "Communities and feeds") { app.drawer = true }
+                if (linked) Tap(Icons.Back, "Back") { app.back() }
+                else Tap(Icons.Menu, "Communities and feeds") { app.drawer = true }
                 Label("Explore", Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, colors.text, FontWeight.Bold)
                 if (!missing) Tap(Icons.Chat, "Reddit Answers, on Reddit’s own page") { app.reveal("/answers/", "Reddit Answers") }
             }
@@ -119,24 +119,26 @@ enum class Rank(val label: String) { RELEVANCE("Relevance"), HOT("Hot"), TOP("To
 fun flaired(name: String) = "flair:\"${name.replace("\"", "")}\""
 
 /** Search in all of Reddit, or only [inside] one community, which may bring the [flairs] of its posts. */
-class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS, private val flairs: List<String> = emptyList()) : Screen {
+class SearchScreen(
+    text: String, inside: String = "", initial: Find = Find.POSTS, private val flairs: List<String> = emptyList(),
+    initialRank: Rank = Rank.RELEVANCE, initialSpan: Span = Span.ALL,
+) : Screen {
     private var inside by mutableStateOf(inside)
-    override val key = "search:$inside:$initial:$text"
+    override val key = "search:$inside:$initial:$initialRank:$initialSpan:$text"
     override val low get() = writing
     override val address get() = if (writing || asked.isEmpty()) "/search/" else resultsPath.removePrefix("/svc/shreddit")
-    private var text by mutableStateOf(text)
+    private val hints = CommunityHints(text)
+    private var text: String
+        get() = hints.text
+        set(value) { hints.text = value }
     /** The words the results on screen are for. */
     private var asked by mutableStateOf(text.trim())
     private var find by mutableStateOf(initial)
-    private var rank by mutableStateOf(Rank.RELEVANCE)
-    private var span by mutableStateOf(Span.ALL)
+    private var rank by mutableStateOf(initialRank)
+    private var span by mutableStateOf(initialSpan)
     private var writing by mutableStateOf(text.isBlank())
     private val lists = HashMap<String, Pair<Listing, LazyListState>>()
-    private var ideas by mutableStateOf<List<Community>>(emptyList())
-    /** The words [ideas] are for. */
-    private var hinted = ""
     private val field = FocusRequester()
-    private var suggestionsBlocked = false
 
     private val resultsPath: String get() {
         return Site.search(asked, find.name.lowercase(), if (ranked) rank.name.lowercase() else "", if (ranked && span != Span.ALL) span.name.lowercase() else "", inside)
@@ -178,22 +180,9 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
         val focus = LocalFocusManager.current
         // In sight and in use: no sheet, question, other page or link from outside over it, and the applet itself in front.
         val used by remember(app) { derivedStateOf { app.shows(this) && app.incoming == null } }
-        LaunchedEffect(text, writing, inside, used) {
-            val words = text.trim()
-            fun wanted() = used && writing && inside.isEmpty() && text.trim() == words
-            if (!writing || words != hinted) { ideas = emptyList(); hinted = "" }
-            // What is typed goes to Reddit only while this page is the one being used.
-            if (!wanted() || hinted.isNotEmpty() || suggestionsBlocked || words.length < 2 ||
-                words.removePrefix("/").startsWith("r/", true) || text.startsWith("u/")) return@LaunchedEffect
-            delay(Motion.typing)
-            if (!wanted()) return@LaunchedEffect
-            val reply = live.reader.read("search", "at" to Site.search(words, "communities", "", "", ""), wanted = ::wanted)
-            if (!wanted()) return@LaunchedEffect
-            if (reply.good) {
-                hinted = words
-                live.marks.take(reply.rows)
-                ideas = reply.rows.filterIsInstance<Community>().take(8)
-            } else if (reply.code in setOf(401, 403, 429)) suggestionsBlocked = true
+        val suggestions = hints.suggestions(live, limit = 8) {
+            val name = text.trim().removePrefix("/")
+            used && writing && inside.isEmpty() && !name.startsWith("r/", true) && !name.startsWith("u/", true)
         }
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -207,7 +196,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
                 if (find == Find.COMMENTS && (rank == Rank.COMMENTS || rank == Rank.HOT)) rank = Rank.RELEVANCE
             }
         }) {
-            if (writing) Ideas(app, live) { focus.clearFocus(); go(live, it) }
+            if (writing) Ideas(app, live, suggestions) { focus.clearFocus(); go(live, it) }
             else {
                 val (listing, state) = held(live)
                 val wider = ranked && span != Span.ALL
@@ -236,7 +225,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
     /** Before the search: what was searched before, and communities whose names fit. */
     @Composable
     @OptIn(ExperimentalLayoutApi::class)
-    private fun Ideas(app: App, live: Live, go: (String) -> Unit) = LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(top = topInset(), bottom = BarHeight + 24.dp)) {
+    private fun Ideas(app: App, live: Live, suggestions: CommunityHints.Result, go: (String) -> Unit) = LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(top = topInset(), bottom = BarHeight + 24.dp)) {
         val words = text.trim()
         val kept = live.data.list(past).filter { it.contains(words, true) }
         if (inside.isNotEmpty()) item("inside") { Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).animateItem(null, null, Motion.fade())) { Within() } }
@@ -245,6 +234,7 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
         val named = words.removePrefix("/").let { if (it.startsWith("r/", true)) it.drop(2) else it }
         val own = if (inside.isNotEmpty() || named.isEmpty()) emptyList() else live.mine.communities.filter { it.name.contains(named, true) }.sortedBy { !it.name.startsWith(named, true) }.take(3)
         if (words.isNotEmpty() && inside.isEmpty()) {
+            val ideas = suggestions.rows
             // Someone who types u/ or r/ names one place, so it comes first.
             val place = communityName(words)?.takeIf { name -> words.length > 1 && own.none { it.name.equals(name, true) } }
             val person = Regex("/?u/([A-Za-z0-9_-]{2,21})").matchEntire(words)?.groupValues?.get(1) ?: words.takeIf { place == null && Regex("[A-Za-z0-9_-]{3,20}").matches(it) }
@@ -257,6 +247,9 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
                 }
             }
             items(ideas.filterNot { idea -> idea.name.equals(place, true) || own.any { it.name.equals(idea.name, true) } }, { it.id }) { CommunityRow(app, live, it) { live.data.remember(past, "r/${it.name}") } }
+            if (suggestions.failed && !suggestions.blocked) item("retry-hints") {
+                SheetRow("Retry community suggestions", Icons.Reload, action = hints::retry)
+            }
             person?.let { name ->
                 item("people") { Eyebrow("People") }
                 item("person") { ListRow({ visit(app, live, "u/$name") }, lead = { Avatar("", 36.dp, name = name) }) { Label("u/$name", size = 15, weight = FontWeight.Medium, lines = 1); Label("Go to this profile", Modifier.padding(top = 2.dp), 13, colors.quiet) } }

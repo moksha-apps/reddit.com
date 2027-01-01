@@ -18,14 +18,20 @@ Android Layoutlib rendered these earlier previews with the applet's own screens,
 
 Choose **Browse without an account** to start as a guest. Reddit sometimes shows an app prompt or asks you to sign in. While Popular loads or if it has no posts, try **Explore interests** or **Find a community by name** and enter `r/gardening`. **Show me communities** searches Reddit for the interests you select. The separate Popular shortcuts use a fixed list. Reddit decides which posts guests can read.
 
+## Read the article and the replies
+
+An in-app article can keep its post below the page. Tap the comment count or pull up the post title to read and sort comments. Back collapses the discussion. Tap the tucked title to restore the post controls. The page menu shares the current article and the post button shares its Reddit discussion. **Prefer Reader view** opens the text first on supported sites.
+
 ## What stays on the phone
 
 On first use the applet records the main browser profile. If it finds earlier data without a reliable choice, it asks which profile to open. It checks Reddit before showing private content. Switching profiles changes the drafts, history, recent searches, reading preferences and kept feeds you can see. Unmatched data stays closed.
 
 - Search can suggest joined communities locally from the first letter. After two characters it can send what you type to Reddit for suggestions before you submit. Opening Inbox clears the local badge. Activity checks and autoplay start off.
+- **Save on this phone** in a post’s menu keeps a link in **You**, under **Saved** and **This phone**. Each signed-in account can keep 100 links. Opening a post requires a connection. The separate **Save** option changes your Reddit bookmark where supported.
 - History records up to 100 discussions with the counts available when opened. A sudden shutdown can lose a recent visit. A warning identifies a list the phone cannot read.
+- For a one-line plain reply, tap **Post** to check the account, audience and words. Confirm to send. A matching new comment opens through **View**. If the result is unclear, **Review** opens a fresh check of that discussion. Check for duplicates before choosing to post again.
 - Create, replies, edits and messages keep local drafts. **Open Reddit** saves the draft, copies the words and opens the site for you to paste and finish. Select files and tags again there. **Discard** deletes the draft, including previously saved text.
-- Votes, saves, joins, reports and all other changes to Reddit happen on Reddit's page. Even the up arrow opens Reddit for voting. In History the arrow opens the discussion. Check the site before repeating an uncertain action.
+- Votes, saves and following replies use the exact live Reddit control where available. If no bookmark option could be selected for a post, **Check saved status** reads the current state. **Open this post on Reddit** lets you handle it yourself. Returning checks the same post without repeating the action. **Check again** reads the result without sending anything. Review an unresolved change before making another. In History the arrow opens the discussion. Join and Leave check current membership before using the community header. Private access requests and reports open Reddit.
 
 ## Keep a feed or save a picture
 
@@ -45,7 +51,7 @@ The app uses [Moksha](https://github.com/nirvanacp/moksha) to read www.reddit.co
 
 You need JDK 17, Android SDK 37 with `ANDROID_HOME` set to its directory, and a Moksha checkout with `MOKSHA_HOME` set to its directory.
 
-Use a Moksha checkout that includes `Session.observeObjects` from commit `3d0645c3`. Run `npm run setup` on first use in that checkout, then `npm run build:local` before building the applet.
+Use a Moksha checkout with `Session.observeObjects`, `Session.openLink` and `ExpandableLinkPanel.isExpanded`. Run `npm run setup` on first use in that checkout, then `npm run build:local` before building the applet.
 
 From the applet root, check the source before building the default Dev APK.
 

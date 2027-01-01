@@ -4,8 +4,8 @@ The [product guide](SPEC.md) describes what a reader can do. The tables below co
 
 | Scope | Done | Partial | Website | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Screens | 75 | 74 | 65 | 44 | 258 |
-| Flows | 26 | 18 | 36 | 14 | 94 |
+| Screens | 78 | 95 | 47 | 38 | 258 |
+| Flows | 26 | 27 | 28 | 13 | 94 |
 
 - **Done** means the code covers the interaction, including any deliberate differences noted below. It does not certify a phone run or a pixel match.
 - **Partial** identifies the missing behavior or evidence. Check it against the completion criteria below before changing the status.
@@ -14,6 +14,8 @@ The [product guide](SPEC.md) describes what a reader can do. The tables below co
 
 ## Completed in source
 
+- [x] Guest Popular ignores conflicting and off-site permalinks. The [existing fixture](test/reader.test.mjs#L171) passes without changes.
+- [x] A superseded refresh can no longer clear the current list’s loading state. A failed network refresh preserves readable Popular cards.
 - [x] ✅ The applet checks offline eligibility in one reader, recognizes rate limits before reading the body and protects older copies when the list is incomplete or has fewer posts.
 - [x] ✅ Picture reads count failed attempts. Decoding limits the final image to eight million pixels. History opens the discussion from its arrow.
 - [x] ✅ Post to opens over the draft. Joined communities appear while typing. Both have follow-ups below.
@@ -30,17 +32,19 @@ Kotlin file names below are relative to [the Android source](src/main/java/apple
 - [ ] **Exercise the replacement rule.** A failed listing, an incomplete list with an existing copy, a rate limit or fewer kept posts preserves that copy. Fewer pictures also preserve it if a post could not be checked or a picture failed. Size omissions alone allow replacement at equal post count with fewer pictures. If a feed really got shorter, Clear deletes the old copy before a new Download can accept it. In `Offline.kt` and `Images.kt`, verify each case plus a full disk, process death, cancellation, competing Clear, a metered network and an owner change. Check that no interrupted files become visible.
 - [ ] **Check the actual fallback.** With the same owner still proven, verify a first-page network failure on Popular Best shows dated local cards. Check that a refusal, rate limit, later page and other sorts do not substitute those cards. Verify missing pictures stay local, Share and Open on Reddit are deliberate exits, and Clear removes the files even if visible rows persist until reload. See `Lists.kt` and `KeptCard.kt`.
 - [ ] **Check isolation and recovery.** In `Profiles.kt`, `Accounts.kt`, `Account.kt`, `Incoming.kt` and `LocalData.kt`, check a fresh start, missing choice, interrupted addition, cancel, reorder, switch, Undo, expiry, sign-out and restart. With two authorized profiles, verify that links, feeds, drafts, searches, copies, alerts and settings never cross owners. Check damaged files and unmatched data stay closed. With separate removal approval, verify only the active eligible secondary profile can be removed and interrupted cleanup resumes without harming another profile.
+- [ ] **Check plain replies.** In `Reply.kt`, `Comments.kt`, `Actions.kt` and `src/page/replies.ts`, verify one approved submission on a controlled post and one under a comment. Check cancellation, a changed parent, draft edits, a duplicate tap, an interrupted result, review after restart and an account switch. Only a new matching ID can clear the submitted draft. A missing control or a changed owner must never open a second composer automatically.
 - [ ] **Recover writing safely.** In `Writing.kt`, `Drafts.kt`, `Compose.kt`, `Reply.kt` and `Message.kt`, check the first character during restore, a proof check mid-edit, Back, process death, rejected handoff, damaged text and old reply links. Confirm copied text matches the draft, files need reselection, and slow bulk deletion skips changed drafts. Verify Discard removes only the chosen work. Check old uncertain attempts in `Journal.kt` without repeating them.
 
 ### 2. Fix visible defects and finish comparisons
 
-- [ ] **Keep the Post to field still.** In `ComposeParts.kt`, `Compose.kt` and `Sheets.kt`, the field can jump about 64 dp when results arrive. Keep its position and keyboard focus stable with empty, short and long results, including with one, two and three pages retained behind the composer.
+- [ ] **Check Post to with the keyboard open.** The list in `ComposeParts.kt` now reserves the available space before results arrive. Verify the field stays still through empty, short and long results with one, two and three pages behind the composer. Type two queries and then the first again. Only the last reply should supply a destination.
 - [ ] **Finish the third visual comparison wave.** Render and compare the thread, message, photo viewer and every remaining unpaired screen and state below. Include loading, failure, empty, covered, keyboard and sheet states. Recheck the revised drawer, navigation bar, sheets, Explore, suggestions, profile figures, Reply, Storage and buttons in context. Record each difference by screen number and fix it or document why it stays. Start in `Thread.kt`, `Mail.kt`, `Message.kt`, `Viewer.kt`, `Chrome.kt` and `Kit.kt`.
 - [ ] **Check layout and gestures.** At 360 dp, on short and wide displays, at 200% text and with animations off, check all three themes including manual Dark. Verify Welcome artwork and footer, keyboard access, long names, vote and badge contrast, sheet dismissal, rapid Back, interrupted swipes, gallery paging and a theme change under a sheet. With TalkBack, check actions, focus on return and that covered pages are silent. See `Shell.kt`, `Motion.kt`, `Swipes.kt` and `Appearance.kt`.
-- [ ] **Measure the same journeys on a phone.** Separate cold display, account proof and first live posts. Record frame times for Home, drawer, tabs, typing, opening a long thread, its first and later scrolls, viewer and Back. Compare like builds and the [scroll targets](docs/verification.md#speed). Confirm a scroll does not open a post. See `App.kt`, `Lists.kt` and `Thread.kt`.
+- [ ] **Measure the same journeys on a phone.** Separate cold display, account proof and first live posts. Record frame times for Home, drawer, tabs, typing, opening a long thread, its first and later scrolls, viewer and Back. Recheck Home, the first comment count and Back after retaining the covered page display list. Compare like builds and the [scroll targets](docs/verification.md#speed). Confirm a scroll does not open a post. See `App.kt`, `Lists.kt` and `Thread.kt`.
 
 ### 3. Complete the partial screens
 
+- [ ] **Follow links and return.** Check links to one comment from Saved, Inbox and Search. Verify the exact reply and All comments, filters on a linked search or community, Back to the source and a signed-out Inbox. Only a supported view should replace the website.
 - [ ] **Feeds and search.** In `Home.kt`, `Rows.kt`, `Discover.kt` and `src/page/areas/search.ts`, verify position per sort, News grouping across pages, Latest's boundary, all five result types, author and flair searches, removal of scope and suggestions without submission. Confirm exact support before adding Following sorts, custom Best, News topics, regional lists, trending, spelling or missing result fields. Verify stale results never replace a newer query.
 - [ ] **Threads and media.** In `Thread.kt`, `PostCard.kt`, `Viewer.kt`, `Playback.kt` and `Exports.kt`, check warning covers, crossposts, missing parents, folds, search, More, Live pause and oversized discussions. Check captions, quality, buffering, separate audio tracks, focus loss, muted return and the sound startup deadline on Android 11. Verify rapid gallery changes, cancellation, overlapping saves and a failed export never save the wrong item. Check success and failure notices separately.
 - [ ] **Communities and profiles.** Check 05.11 against a live About response. Only split bookmarks and related communities if Reddit distinguishes them. Verify rules, wiki dates, controls after joining, all access notices, moderator roles, restrictions and custom feed privacy. Check hidden activity versus empty profiles, unavailable profiles, karma, trophies versus achievements and stale history. Finish when absent fields stay unknown and each supported case displays the site's own meaning. See `CommunityAbout.kt`, `Community.kt`, `Profile.kt` and `History.kt`.
@@ -49,7 +53,6 @@ Kotlin file names below are relative to [the Android source](src/main/java/apple
 
 ## Decisions for the developer
 
-- [ ] Approve the expectation at [`test/reader.test.mjs:171`](test/reader.test.mjs#L171). The test drops two conflicting links. The reader keeps two clearly separate uncertain rows. Decide whether to accept those rows before changing the test. This is the one failing Node case.
 - [ ] Allow **Open kept posts** after an offline start without current proof? Recommended yes, after an explicit tap and only for independently checked public material. Decide how to avoid disclosing account identity, feed membership or reading history first. There is no such button today.
 - [ ] Decide what may stay on screen during a sign-in re-check. Private content disappears immediately. Keep it hidden whenever proof is missing. Any alternative needs a clear boundary for public content and controls.
 - [ ] Decide whether to add the 09.09 app language picker and which translations to support. The applet is in English. Reddit's language preferences do not translate the applet.
@@ -58,14 +61,14 @@ Kotlin file names below are relative to [the Android source](src/main/java/apple
 
 Sign-in, human checks, account security, billing, deletion, consent, purchases, moderation and community creation stay on the website by design. So do Chat, Answers, report and support forms, profile artwork and social links. A link to the right place does not establish eligibility or guarantee that a control appears there.
 
-- [ ] Keep **all site writes** on Reddit until the exact live markup and outcome for each action have been observed and reviewed, one action at a time. In `Actions.kt`, even the single neutral-to-up trial is disabled. Before considering a change, verify owner, unique target, current state and control, refusal, lost reply, independent reread, account switch and restart. Require a new decision after uncertainty. Do not infer Undo or a second direction from one observed control.
-- [ ] For 03.32 through 03.37, the SDK must allow a native post panel alongside a visited page and report page movement and dismissal. Only then can `Routes.kt` support pulling comments up, tucking them away and recovering the same article. The current return preference opens a separate discussion.
+- [ ] **Verify item controls separately.** In `targets.ts`, `stage.ts` and `Actions.kt`, check one action and direction at a time. Confirm the owner, unique item, live control and result on a fresh server page. Check duplicate taps, refusal, missing controls, interruption, account change and restart. A failed lookup must keep the attempt available for review. A lost result must never send another press.
+- [ ] For 03.32 through 03.37, verify the post panel in `ArticlePanel.kt` on narrow screens, with large text, Reader view, a failed article and after backgrounding. Check that the post remains the target after following another link and that a replacement account sees no old controls.
 - [ ] Keep unavailable fields and forms blocked until Reddit supplies them for the relevant account and mobile layout. Check poll creation, comment attachments, user flair, chat eligibility, report options, moderation approval and insights individually. Lock-screen actions also need safe background delivery and fresh proof of the account and conversation.
 
 ## Remaining verification
 
 - [x] ✅ On the phone at `bcc622c`, signed-in Home opened and scrolled silently without a crash. See [dated evidence](docs/verification.md) for frame counts and earlier runs.
-- [ ] Repeat Search and the attended Download on this build. Neither was part of the Home walk. The checklist above also tracks unverified account, media, accessibility and failure cases. All website writes remain disabled.
+- [ ] Repeat Search and the attended Download on this build. Neither was part of the Home walk. The checklist above also tracks unverified account, media, accessibility and failure cases. Live item actions need separate verification.
 - [ ] Check the default Dev app's launcher icon, browser selection, reconnect, Moksha Settings, offline font notices and dependency licenses. Verify diagnostic recording, timer, Stop, preview and deletion using disposable data. Check first visit and recovery with the second page deferred.
 - [ ] At distribution verification only, repeat guest, recovery, accessibility and diagnostics checks with the shared renderer, including consent and reconnect. Earlier renderer observations do not verify this build.
 
@@ -83,10 +86,10 @@ Each area lists its screens first, then its flows. The file names identify where
 | 01.02 | Reddit sign-in | Done | The reader signs in on the website. |
 | 01.03 | Security check | Blocked | Reddit draws its own human check. The applet only shows that page. |
 | 01.04 | First load | Done | The account picture stays grey until the account is proven. |
-| 01.05 | Reading signed out | Done | Popular and News are available subject to site access. |
+| 01.05 | Reading signed out | Done | Popular skips ambiguous links and signed-in cards. Both Popular and News depend on site access. |
 | 01.06 | Sign in to vote | Done | The sign-in prompt does not retry a vote. |
 | 01.07 | Pick interests | Partial | Chosen topics become a community search. They do not change For you. |
-| 01.08 | Suggested communities | Partial | Join opens Reddit. The count is weekly visitors, as Reddit sends it. |
+| 01.08 | Suggested communities | Partial | Verify the membership control and resulting state on a phone. The count is weekly visitors, as Reddit sends it. |
 | 01.09 | Switch account | Partial | New-activity mark only for the open account. |
 | 01.10 | Switching | Done | Home shows placeholder rows. Undo appears after verification. |
 | 01.11 | Add an account | Partial | The site panel has a header and Close. Cancel is outside the panel. |
@@ -104,7 +107,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | --- | --- | --- | --- |
 | 1.1 | Sign in for the first time | Done |  |
 | 1.2 | Look around without an account | Done |  |
-| 1.3 | Pick interests and first communities | Partial | Picks do not shape feeds, and Join opens Reddit. |
+| 1.3 | Pick interests and first communities | Partial | Picks do not shape feeds. Verify the membership control and resulting state on a phone. |
 | 1.4 | Switch account | Done |  |
 | 1.5 | Add another account | Done |  |
 | 1.6 | Manage or remove an account | Partial | Reorder and removal recovery exist. Actual browser removal needs a phone check. |
@@ -133,21 +136,21 @@ Each area lists its screens first, then its flows. The file names identify where
 | 02.15 | Gallery and crosspost | Done | Swipe pictures or follow the original discussion. |
 | 02.16 | 18+, spoiler, locked | Done | Warnings cover previews. Locked posts close replies. |
 | 02.17 | Ad, removed, archived | Partial | Ad explanations and reports open Reddit. The removed-post note is built but was never seen live. |
-| 02.18 | Upvoted | Website | The upvote trial is disabled. The arrow opens the exact post on Reddit. |
-| 02.19 | Downvoted | Website |  |
+| 02.18 | Upvoted | Partial | A live post and matching arrows are required. Phone voting is unverified. |
+| 02.19 | Downvoted | Partial | Only an unambiguous down arrow and a matching vote state can be used. |
 | 02.20 | Voted in a poll | Website |  |
-| 02.21 | Saved | Website | "Saved" with See saved is native and shows only after a new reading proves the change. |
-| 02.22 | Post menu | Website | Copy and share are local. Changes and the support form open Reddit. |
-| 02.23 | Following a post | Website |  |
+| 02.21 | Saved | Partial | Check saved status reads the current bookmark. A refused post menu offers the exact post and a check on return. Verify saving and removal on a live post. |
+| 02.22 | Post menu | Partial | Copy, share and temporary hiding are local. Save and Follow need matching controls. Other changes open Reddit. |
+| 02.23 | Following a post | Partial | A matching Follow or Unfollow menu item is required. Live results are unverified. |
 | 02.24 | Show fewer | Website | Opens the post on Reddit. |
-| 02.25 | Hidden | Website |  |
+| 02.25 | Hidden | Partial | A local hide keeps a Show post control. Account-wide hiding opens Reddit. |
 | 02.26 | Ad menu | Partial | Ad explanations and reports open Reddit. |
 | 02.27 | Share | Partial | No row of people and no Send in Chat. |
 | 02.28 | Send in Chat | Blocked | No chat reader or sender. Open Chat through Inbox. |
 | 02.29 | Sent | Blocked | Chat has no reader or writer. The share sheet has no Send in Chat row, and Inbox opens Chat separately. |
 | 02.30 | Copied | Partial | Android 13 and later show the system's copy notice instead of ours. |
 | 02.31 | Action refused | Partial | Built, but no live refusal has been seen. |
-| 02.32 | Swipe a post | Partial | Both directions are configurable. Votes and saves open Reddit. |
+| 02.32 | Swipe a post | Partial | Both directions are configurable. The same guarded controls handle swipes and taps. |
 | 02.33 | Report, reason | Blocked | Report opens the post on Reddit. The form remains unverified. |
 | 02.34 | Report, details | Blocked | Report opens the post on Reddit. The form remains unverified. |
 | 02.35 | Report sent | Blocked | Report opens the post on Reddit. The form remains unverified. |
@@ -158,11 +161,11 @@ Each area lists its screens first, then its flows. The file names identify where
 | 2.1 | Change how a feed is sorted | Partial | No sort on Following. Best is not recorded for custom feeds. |
 | 2.2 | See what's popular in one country | Blocked | No verified region request. |
 | 2.3 | Change the view | Done |  |
-| 2.4 | Vote on a post | Website | The upvote trial is disabled. |
+| 2.4 | Vote on a post | Partial | Applies only to a verified current vote, control and post. Vote directions need a live check. |
 | 2.5 | Vote in a poll | Website |  |
-| 2.6 | Save a post | Website |  |
-| 2.7 | Follow a post | Website |  |
-| 2.8 | Hide a post or see fewer like it | Website |  |
+| 2.6 | Save a post | Partial | Confirm the item appears in Saved, remove it and verify the previous state. Also check a refusal and return from the original post. |
+| 2.7 | Follow a post | Partial | Follow and Unfollow need the exact post menu. Live results are unverified. |
+| 2.8 | Hide a post or see fewer like it | Partial | Temporary hiding and Undo work in this feed. Changing Reddit recommendations opens Reddit. |
 | 2.9 | Share a post | Partial | Not to Reddit chat. |
 | 2.10 | Copy a link or text | Done |  |
 | 2.11 | Open a covered post | Done |  |
@@ -186,20 +189,20 @@ Each area lists its screens first, then its flows. The file names identify where
 | 03.07 | Deleted and removed comments | Partial | No verified marker distinguishes comments by blocked authors. |
 | 03.08 | Post deleted | Done | The notice leaves the cause open. Removal, deletion and restricted access can look alike. |
 | 03.09 | Locked post | Done | The applet hides Reply because the post is locked. |
-| 03.10 | Jump between comments | Done | Tap for the next root. Hold for the previous one. |
-| 03.11 | Sort comments | Done | The order picker includes Live. See 03.12 for refresh limits. |
+| 03.10 | Jump between comments | Done | Tap beside the comment field for the next root. Hold for the previous one. At the end, tap to return to the sort bar. |
+| 03.11 | Sort comments | Done | Keeps earlier comments through a sort or refresh. Retry repeats the failed request. Only the last request applies. See 03.12 for Live. |
 | 03.12 | Live comments | Partial | Checks every 30 seconds near the top of a visible full thread. No audience count. |
-| 03.13 | Search comments | Done | Search loaded authors and text. |
-| 03.14 | Thread options | Partial | Follow new comments opens Reddit. |
-| 03.15 | Comment upvoted | Website |  |
-| 03.16 | Comment downvoted | Website |  |
-| 03.17 | Comment menu | Website | Copying and sharing are native. Vote and follow open Reddit. |
-| 03.18 | Your comment's menu | Website |  |
+| 03.13 | Search comments | Done | Search loaded authors and text. Closing search restores the previous comment where possible. |
+| 03.14 | Thread options | Partial | Follow requires live post controls. Other thread options stay local. |
+| 03.15 | Comment upvoted | Partial | Requires a matching comment, post and enabled arrow. Live results are unverified. |
+| 03.16 | Comment downvoted | Partial | The down arrow needs the same checks. Live results are unverified. |
+| 03.17 | Comment menu | Partial | Vote, Save and Follow check a live comment control. Report and other changes open Reddit. |
+| 03.18 | Your comment's menu | Partial | Save checks a live control. Edit and Delete finish on Reddit. |
 | 03.19 | Delete comment | Website |  |
-| 03.20 | Comment | Website | Write locally and paste on Reddit. |
-| 03.21 | Comment, written | Website | The draft remains after handoff. |
-| 03.22 | Comment posted | Website | Reddit handles the outcome. |
-| 03.23 | Comment not sent | Website | Reddit handles the outcome. |
+| 03.20 | Comment | Partial | A matching editor accepts a one-line plain draft. Verify both post and comment parents. |
+| 03.21 | Comment, written | Partial | Post previews the account and words. Formatting and line breaks still open Reddit. |
+| 03.22 | Comment posted | Partial | Require a matching new ID. Check View and draft removal on a controlled submission. |
+| 03.23 | Comment not sent | Partial | Unknown results keep the draft and lock sending. Verify restart and review. |
 | 03.24 | Leave comment | Done | Keep, discard or continue editing. |
 | 03.25 | Edit comment | Website |  |
 | 03.26 | Picture | Done | Tap for controls, double-tap or pinch to zoom. |
@@ -208,27 +211,27 @@ Each area lists its screens first, then its flows. The file names identify where
 | 03.29 | Saved to phone | Partial | Not offered for videos that only stream. |
 | 03.30 | Video | Done | Sound requires a separate press on a stationary video that may have audio. Movement cancels sound. |
 | 03.31 | Video settings | Done | Speed, loop, captions and available qualities. |
-| 03.32 | Link with the post | Blocked | The SDK opens a separate page. It cannot host the post panel. |
-| 03.33 | Comments pulled up | Blocked | Requires the SDK panel in 03.32. |
-| 03.34 | Tucked while reading | Blocked | Requires the SDK panel in 03.32. |
-| 03.35 | Page options | Blocked | Requires the SDK panel in 03.32. |
-| 03.36 | Page won't open | Blocked | Requires the SDK panel in 03.32. |
-| 03.37 | Upvoted from the page | Blocked | Requires the SDK panel in 03.32. |
+| 03.32 | Link with the post | Done | A supported article keeps the original post below the page. |
+| 03.33 | Comments pulled up | Partial | Read, sort and fold in the panel. Search and writing move to the full applet. |
+| 03.34 | Tucked while reading | Done | The title restores the post controls after a scroll. |
+| 03.35 | Page options | Done | The page menu handles the current address. The post controls target its discussion. |
+| 03.36 | Page won't open | Partial | The original post remains available. A retry can fall back to the return header. |
+| 03.37 | Upvoted from the page | Partial | The panel uses the same guarded vote. The live outcome is unverified. |
 
 | Flow | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
-| 3.1 | Read a thread | Done |  |
-| 3.2 | Sort or follow comments live | Partial | Following opens Reddit. Live checks near the top every 30 seconds. |
-| 3.3 | Search inside the comments | Partial | Voting on or answering a found comment opens Reddit. |
+| 3.1 | Read a thread | Done | The comment count opens the discussion. The card opens the post. |
+| 3.2 | Sort or follow comments live | Partial | Follow checks the post menu. Live refresh runs near the top every 30 seconds. |
+| 3.3 | Search inside the comments | Partial | Votes and plain replies require verified controls. Check the exact parent after filtering. |
 | 3.4 | Narrow or tidy a thread | Done |  |
-| 3.5 | Vote on a comment | Website |  |
-| 3.6 | Write a comment or reply | Website |  |
+| 3.5 | Vote on a comment | Partial | A live matching arrow is required. Verify each direction and withdrawal. |
+| 3.6 | Write a comment or reply | Partial | Check one confirmed reply per parent type and a lost response. Formatted replies open Reddit. |
 | 3.7 | Edit your comment | Website |  |
 | 3.8 | Delete your comment | Website |  |
 | 3.9 | Look at a picture and save it | Done |  |
 | 3.10 | Look through a gallery | Done |  |
 | 3.11 | Watch a video | Done |  |
-| 3.12 | Read a linked page alongside its comments | Blocked | The SDK cannot display the native panel beside the page. |
+| 3.12 | Read a linked page alongside its comments | Partial | An isolated article can show the post and comments. Search and replying close the article before text entry. |
 
 ### 4. Explore and search
 
@@ -236,9 +239,9 @@ Each area lists its screens first, then its flows. The file names identify where
 
 | Screen | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
-| 04.01 | Explore communities | Partial | Join and Answers open Reddit. Reddit supplies the group headings. No separate recommendation reasons. |
-| 04.02 | One topic | Partial | Join opens Reddit. |
-| 04.03 | Joined | Website |  |
+| 04.01 | Explore communities | Partial | Answers opens Reddit. Verify Join against an authorized community. Reddit supplies the group headings. No separate recommendation reasons. |
+| 04.02 | One topic | Partial | Verify the membership control and resulting state on a phone. |
+| 04.03 | Joined | Partial | A fresh membership response updates the header and drawer. Verify the signed-in control. |
 | 04.04 | Couldn't load | Done | Offline and failed reads have separate messages. |
 | 04.05 | Ask | Blocked | Reddit Answers has no reader. Explore opens its page. |
 | 04.06 | Working on it | Blocked | Reddit Answers has no reader. Explore opens its page. |
@@ -249,7 +252,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 04.11 | Clear recents | Done | Remove a term or confirm clearing the list. |
 | 04.12 | No recents | Done |  |
 | 04.13 | Posts | Done |  |
-| 04.14 | Communities | Partial | Join opens Reddit. |
+| 04.14 | Communities | Partial | Verify the membership control and resulting state on a phone. |
 | 04.15 | Comments | Done | A verified comment link opens the conversation. |
 | 04.16 | Media | Partial | Search rows lack duration. Post cards use it when available. |
 | 04.17 | People | Partial | No follow button or account age. |
@@ -260,7 +263,7 @@ Each area lists its screens first, then its flows. The file names identify where
 
 | Flow | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
-| 4.1 | Find and join a community | Website |  |
+| 4.1 | Find and join a community | Partial | Check a matching Join button, duplicate tap, refreshed drawer and failed confirmation. |
 | 4.2 | Ask Answers a question | Blocked | No Answers reader or editor. |
 | 4.3 | Reopen or clear past questions | Blocked | No Answers history reader. |
 | 4.4 | Search Reddit | Partial | No trending or spelling suggestions. |
@@ -273,8 +276,8 @@ Each area lists its screens first, then its flows. The file names identify where
 
 | Screen | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
-| 05.01 | Community | Partial | Joined opens Reddit. People here now only when Reddit sends it. |
-| 05.02 | Not joined | Website | Join opens Reddit. |
+| 05.01 | Community | Partial | Verify the Joined button on a phone. People here now only when Reddit sends it. |
+| 05.02 | Not joined | Partial | Join stays in the applet for a matching control. Verify it on a phone. |
 | 05.03 | Highlights | Done | Shows pinned posts. |
 | 05.04 | Wiki | Done |  |
 | 05.05 | Wiki page | Partial | No last-changed date. No recorded answer contains it. |
@@ -290,10 +293,10 @@ Each area lists its screens first, then its flows. The file names identify where
 | 05.15 | Message sent | Website | Reddit handles the outcome. |
 | 05.16 | Your flair | Blocked | The phone layout of the site has no user flair control. |
 | 05.17 | Related | Blocked | The site pages read here do not list related communities. |
-| 05.18 | Community menu | Website |  |
+| 05.18 | Community menu | Partial | Leave, search and copy link stay in the applet. Favorites, mute and moderation open Reddit. |
 | 05.19 | Notifications | Website |  |
 | 05.20 | Favourite | Website |  |
-| 05.21 | Leave | Website |  |
+| 05.21 | Leave | Partial | Leave asks for confirmation. Verify both dismissal and the resulting state. |
 | 05.22 | Muted | Website |  |
 | 05.23 | Private | Partial | Asking and confirming happen on Reddit. |
 | 05.24 | Ask to join | Website |  |
@@ -304,7 +307,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 05.29 | Doesn't exist | Done |  |
 | 05.30 | You can't post here | Partial | The restriction is known. Its end date is unknown. |
 | 05.31 | Communities menu | Partial | The star and Create a community open Reddit. |
-| 05.32 | All joined | Partial | Leave opens Reddit. |
+| 05.32 | All joined | Partial | Verify Leave, cancel and the refreshed drawer. |
 | 05.33 | Custom feeds | Partial | Privacy is not shown. The recorded lists don't contain it. |
 | 05.34 | A custom feed | Partial | Editing opens Reddit. |
 | 05.35 | New feed | Website |  |
@@ -317,9 +320,9 @@ Each area lists its screens first, then its flows. The file names identify where
 
 | Flow | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
-| 5.1 | Browse a community | Partial | Join opens Reddit. |
+| 5.1 | Browse a community | Partial | Verify the membership control and resulting state on a phone. |
 | 5.2 | Show only one flair | Partial | Filters loaded posts. Searching the whole community was not seen live. |
-| 5.3 | Leave a community | Website |  |
+| 5.3 | Leave a community | Partial | Check cancellation, one Leave press, drawer membership and Undo on an authorized account. |
 | 5.4 | Choose how much a community notifies you | Website |  |
 | 5.5 | Favourite a community | Website |  |
 | 5.6 | Set your flair | Blocked | No mobile flair control observed. |
@@ -340,7 +343,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | Screen | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
 | 06.01 | New post | Website | Choose a destination and prepare the draft locally. |
-| 06.02 | Choose community | Partial | Post to opens above the draft. Restrictions appear after selection. The field can jump. |
+| 06.02 | Choose community | Partial | Post to opens above the draft. Restrictions appear after selection. The sheet reserves room for results. Keyboard checks are pending. |
 | 06.03 | Text post | Website | Copy the words and finish on Reddit. |
 | 06.04 | Pictures | Website | Pictures are picked and captioned here and chosen again on Reddit. |
 | 06.05 | Pick pictures | Partial | Uses Android's own picker. |
@@ -436,14 +439,14 @@ Each area lists its screens first, then its flows. The file names identify where
 
 | Screen | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
-| 08.01 | Overview | Done |  |
+| 08.01 | Overview | Done | The owner’s header reserves space for details and Achievements while loading. Tap the name for the full bio. |
 | 08.02 | Posts | Done |  |
 | 08.03 | Comments | Done |  |
-| 08.04 | Saved | Done | Filter all items, posts or comments. |
+| 08.04 | Saved | Done | Filter Reddit items by posts or comments. This phone shows links saved explicitly for the verified account. |
 | 08.05 | History | Done | The up arrow opens the post and never votes. |
 | 08.06 | Clear history | Done | Clears the local list only. |
 | 08.07 | Hidden | Partial | Unhide opens Reddit. |
-| 08.08 | Upvoted | Partial | Taking a vote back opens Reddit. |
+| 08.08 | Upvoted | Partial | Vote withdrawal requires the post’s current arrow and a fresh result. |
 | 08.09 | Downvoted, empty | Done |  |
 | 08.10 | Achievements | Partial | Local artwork accompanies trophy titles. No verified achievement total. |
 | 08.11 | Edit profile | Website |  |
@@ -452,7 +455,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 08.14 | Profile | Partial | Follow and Chat open Reddit. |
 | 08.15 | Posts | Partial | Follow and Chat open Reddit. |
 | 08.16 | Comments | Partial | Follow and Chat open Reddit. |
-| 08.17 | About | Partial | Activity is counted on this phone. Join opens Reddit. |
+| 08.17 | About | Partial | Activity is counted on this phone. Verify the membership control and resulting state on a phone. |
 | 08.18 | Following | Website |  |
 | 08.19 | Person menu | Website |  |
 | 08.20 | Block | Website |  |
@@ -464,7 +467,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | Flow | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
 | 8.1 | Edit your profile | Website |  |
-| 8.2 | Return to something saved or voted on | Partial | Taking a vote back opens Reddit. |
+| 8.2 | Return to something saved or voted on | Partial | Verify Reddit list recovery and reversals. In This phone, check add, open, Back, confirmed removal, profile isolation and a damaged list. |
 | 8.3 | Clear your history | Done |  |
 | 8.4 | Unhide a post | Website |  |
 | 8.5 | See your achievements | Done |  |

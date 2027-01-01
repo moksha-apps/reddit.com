@@ -62,15 +62,16 @@ class Reader(private val session: Session, private val account: Account) {
     }
 
     private suspend fun collect(ask: JSONObject, guest: Boolean, wanted: () -> Boolean, early: ((Answer) -> Unit)?): Answer {
-        val person = account.self?.id
-        val generation = account.guestGeneration
-        fun active() = wanted() && if (guest) account.guestReadable && generation == account.guestGeneration
-            else account.phase == Phase.READY && account.self?.id == person && !account.covered
+        // A browser move can restore the same account under a different proof. Keep every chunk and
+        // continuation in the authorization lifetime that started this read, including partial results.
+        val owner = account.self?.id
+        val proof = account.stand ?: return if (guest) UNAVAILABLE else FAILED
+        if (!guest && (owner == null || account.phase != Phase.READY)) return FAILED
+        fun active() = wanted() && proof == account.stand && owner == account.self?.id && guest == account.guestReadable
         var first: Answer? = null
         val rows = ArrayList<Row>()
         var failures = 0
         while (failures < 3) {
-            if (!guest && withTimeoutOrNull(20_000) { account.proof.first { it > 0 } } == null) return FAILED
             if (!active()) return FAILED
             val preview = early?.takeIf { first == null }?.let { emit -> { part: Answer -> if (active()) emit(part) } }
             val answer = once(if (guest) "guest" else "list", ask.put("nonce", count.incrementAndGet()).toString(), preview)
@@ -88,14 +89,14 @@ class Reader(private val session: Session, private val account: Account) {
             if (!answer.next.startsWith("rest:")) return Answer(start.status, start.head, rows, answer.next)
             ask.put("at", answer.next)
         }
-        return FAILED
+        return CHANNEL
     }
 
     private suspend fun once(feed: String, key: String, early: ((Answer) -> Unit)?): Answer? {
         val query = if (feed == "guest") Query(MAIN, feed, mapOf("feedKey" to key), "memory", emptyList(), "memory")
         else Query(MAIN, feed, mapOf("feedKey" to key), "account", emptyList(), "private")
         return try {
-            withTimeoutOrNull(35_000) {
+            val result = withTimeoutOrNull(35_000) {
                 session.observeObjects(query, Bounds(0, 256)).use { watch ->
                     var told = false
                     watch.states.combine(account.connection) { state, connection ->
@@ -112,9 +113,12 @@ class Reader(private val session: Session, private val account: Account) {
                             is FeedState.Failed, FeedState.Closed -> Read(null, true)
                             FeedState.Loading -> null
                         }
-                    }.flowOn(Dispatchers.Default).filterNotNull().onEach { if (!it.done && it.answer != null) { told = true; early?.invoke(it.answer) } }.first { it.done }.answer
+                    }.flowOn(Dispatchers.Default).filterNotNull().onEach { if (!it.done && it.answer != null) { told = true; early?.invoke(it.answer) } }.first { it.done }
                 }
-            } ?: FAILED
+            } ?: return TIMEOUT
+            // A closed subscription can be replaced under the same proof. Preserve the distinction
+            // between a dropped channel and a slow website so a Retry can recover the correct read.
+            result.answer
         } catch (_: ClientFailure) { null }
     }
 
@@ -122,6 +126,8 @@ class Reader(private val session: Session, private val account: Account) {
 
     companion object {
         val FAILED = Answer("error", JSONObject(), emptyList(), "")
+        private val CHANNEL = Answer("channel", JSONObject(), emptyList(), "")
+        private val TIMEOUT = Answer("timeout", JSONObject(), emptyList(), "")
         val UNAVAILABLE = Answer("unavailable", JSONObject(), emptyList(), "")
     }
 }

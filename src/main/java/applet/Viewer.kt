@@ -156,7 +156,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
                     if (still.link.isNotEmpty()) Label(still.link.removePrefix("https://"), Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { app.follow(still.link) }.padding(vertical = 14.dp), 14, Peach, FontWeight.Bold, 1)
                     if (items.size > 1) Strip(pager.currentPage) { scope.launch { pager.animateScrollToPage(it, animationSpec = Motion.page()) } }
                     else if (post != null) Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(10.dp)) { Doings(app, live, post, true) }
-                    if (post != null) CheckVote(live, post.id, ink = Paper, mark = Peach, side = 0)
+                    if (post != null) CheckChange(live, post.id, ink = Paper, mark = Peach, side = 0)
                 }
             }
         }
@@ -335,7 +335,7 @@ class ViewerScreen(private val items: List<Still> = emptyList(), private val fir
                             Doings(app, live, one, false)
                             Tap(Icons.Share, "Share", tint = Paper, size = 22.dp) { val post = queue[pager.settledPage].first; if (post != null && rests()) app.show { ShareSheet(app, live, post) } }
                         }
-                        CheckVote(live, one.id, ink = Paper, mark = Peach, side = 0)
+                        CheckChange(live, one.id, ink = Paper, mark = Peach, side = 0)
                     }
                     if (playback.failed != name(pager.currentPage)) Scrub(playback, film.seconds * 1000)
                 }

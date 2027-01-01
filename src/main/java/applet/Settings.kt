@@ -138,6 +138,9 @@ private fun preferences(prefs: Prefs = Prefs("preferences")) = SettingsPage("Pre
     Toggle("Fold AutoModerator comments", on = data.read("foldMods") != "false") { data.write("foldMods", it.toString()) }
     Toggle("Open links inside the applet", "When off, other websites open in your browser", data.read("browserLinks") != "true") { data.write("browserLinks", (!it).toString()) }
     Toggle("Ask before opening other websites", on = data.read("askLinks") == "true") { data.write("askLinks", it.toString()) }
+    if (data.read("browserLinks") != "true") {
+        Toggle("Prefer Reader view", "Show the article text first when available", data.read("articleReader") == "true") { data.write("articleReader", it.toString()) }
+    }
     Toggle("Show the discussion after an article", "When you close a page you opened from a feed", data.read("articleThread") == "true") { data.write("articleThread", it.toString()) }
     if (member && prefs.ready) {
         Eyebrow("On reddit.com")

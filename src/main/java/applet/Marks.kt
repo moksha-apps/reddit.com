@@ -1,13 +1,26 @@
 package applet
 
 import androidx.compose.runtime.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
+
+enum class ChangeType(val word: String, val check: String) {
+    VOTE("vote", "Check vote"),
+    SAVE("save this", "Check saved"),
+    FOLLOW("follow replies", "Check following");
+
+    fun kind(id: String) = name.lowercase() + if (id.startsWith("t3_")) "Post" else "Comment"
+    fun target(id: String) = Actions.target(kind(id), id)
+    fun description(value: Int) = when (this) {
+        VOTE -> when (value) { 1 -> "You upvoted this."; -1 -> "You downvoted this."; else -> "You have no vote here." }
+        SAVE -> if (value == 1) "This item is saved." else "This item isn’t saved."
+        FOLLOW -> if (value == 1) "You follow replies here." else "You don’t follow replies here."
+    }
+}
 
 /** What can change about a post or a comment while it is on screen. Every place that shows it reads the same one. */
 @Stable
@@ -16,6 +29,7 @@ class Held(val id: String) {
     var vote by mutableStateOf<Int?>(null)
     var score by mutableLongStateOf(0)
     var saved by mutableStateOf(false)
+    var removedFromSaved by mutableStateOf(false)
     var followed by mutableStateOf(false)
     /** The writer hears about replies to it. */
     var replies by mutableStateOf(false)
@@ -35,8 +49,16 @@ class Held(val id: String) {
     var gone by mutableStateOf(false)
     /** The reader changed the vote here, so its number rolls. */
     var touched by mutableStateOf(false)
-    /** How far the reader's last vote is, or null when none is under way. */
+    /** All copies of the same item share the in-flight state. */
+    var pending by mutableStateOf<ChangeType?>(null)
     var step by mutableStateOf<Step?>(null)
+    /** A refusal or status result stays next to its control until the reader dismisses it. */
+    var notice by mutableStateOf<String?>(null)
+    var checkSaved by mutableStateOf(false)
+    /** A refused bookmark remains actionable only for this owner, post and desired state. */
+    internal class Refusal(val owner: String, val path: String, val wanted: Int)
+    internal var refused by mutableStateOf<Refusal?>(null)
+    internal val originalPost get() = refused?.path
     internal var at = 0L
     /** Its address on Reddit, for what only Reddit's own page can do. */
     internal var path = ""
@@ -44,7 +66,9 @@ class Held(val id: String) {
 
 /** What the reader has with the community or person [id]. A name can pass to somebody else, and then this starts anew. */
 @Stable
-class Tie(val name: String, internal var id: String, private val scope: CoroutineScope) {
+class Tie(val name: String, id: String, private val scope: CoroutineScope) {
+    internal var id by mutableStateOf(id)
+    internal var pending by mutableStateOf(false)
     private data class Facts(val joined: Boolean? = null, val favorite: Boolean? = null, val muted: Boolean? = null, val blocked: Boolean? = null, val level: String = "", val at: Long = 0)
     private var facts by mutableStateOf(Facts())
     private var expiry: Job? = null
@@ -80,18 +104,21 @@ class Tie(val name: String, internal var id: String, private val scope: Coroutin
 
 internal val COMMUNITY_ID = Regex("t5_[a-z0-9]+")
 
-/** The state of everything shown, the vote that can be given here, and the way to Reddit for every other change. */
+/** Live item and membership state shared across lists, search, media and discussion screens. */
 class Marks(private val app: App, private val live: Live) {
     private val held = HashMap<String, Held>()
+    var savedRevision by mutableLongStateOf(0L)
+        private set
     private val ties = HashMap<String, Tie>()
     /** The communities the reader is in, as the last complete answer named them, and when that was. */
     private var member: Pair<Set<String>, Long>? = null
     /** Reads again what the reader went to Reddit to change. */
     private var review: (suspend () -> Unit)? = null
     val asks = Asks(live)
+    internal val memberships = Memberships(app, live)
 
     fun of(id: String) = held.getOrPut(id) { Held(id) }
-    fun community(name: String, id: String = "") = tie("r/${name.lowercase()}", name, id) { one ->
+    fun community(name: String, id: String = "") = tie("r/${name.lowercase()}", name, id.takeIf(COMMUNITY_ID::matches).orEmpty()) { one ->
         member?.takeIf { System.currentTimeMillis() - it.second < 60_000 }?.let { one.take(joined = name.lowercase() in it.first) }
     }
     fun person(name: String, id: String = "") = tie("u/${name.lowercase()}", name, id) {}
@@ -105,26 +132,37 @@ class Marks(private val app: App, private val live: Live) {
     fun clear() { asks.stop(); held.clear(); ties.clear(); member = null; review = null }
 
     /** Takes over what Reddit says now, but not over what the reader changed a moment ago, unless it is [sure] to be newer. */
-    fun take(rows: List<applet.Row>, sure: Boolean = false) {
+    fun take(rows: List<applet.Row>, sure: Boolean = false, savedList: Boolean = false) {
         val now = System.currentTimeMillis()
-        fun fresh(one: Held) = sure || one.step == null && now - one.at > 30_000
+        fun fresh(one: Held) = one.step == null && (sure || now - one.at > 30_000)
         for (row in rows) when (row) {
             is Post -> of(row.id).let {
                 it.path = row.path
+                if (fresh(it) && row.saved) it.removedFromSaved = false
                 it.warned(row.nsfw, row.spoiler, fresh(it))
                 row.cross?.takeIf { first -> first.id.isNotEmpty() }?.let { first -> of(first.id).let { one -> one.warned(first.nsfw, first.spoiler, fresh(one)) } }
                 if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false }
             }
             is Remark -> of(row.id).let { it.path = row.path; if (fresh(it)) { it.vote = row.vote; it.score = row.score; it.saved = row.saved; it.followed = row.followed; it.replies = row.replies; it.touched = false } }
-            is Said -> of(row.id).let { it.path = row.path; if (fresh(it)) { it.vote = row.vote; it.score = row.score } }
-            // Search does not say how the reader stands to a post, so that is not known any more. A known warning stays.
+            is Said -> of(row.id).let {
+                it.path = row.path
+                if (fresh(it)) {
+                    it.vote = row.vote
+                    it.score = row.score
+                    if (savedList) { it.saved = true; it.removedFromSaved = false }
+                }
+            }
+            // Sparse search results carry no vote or bookmark. Never use them to erase a known state.
             is Found -> of(row.id).let {
                 it.path = row.path
                 it.warned(row.nsfw, row.spoiler, fresh(it))
-                if (fresh(it)) { it.vote = null; it.score = row.score; it.saved = false; it.followed = false; it.replies = false; it.touched = false }
+                if (fresh(it)) it.score = row.score
             }
-            is About -> community(row.name, row.id).take(row.joined, row.favorite, row.muted, level = row.level)
-            is Community -> community(row.name, row.id).add(row.joined, row.favorite, row.muted)
+            is About -> {
+                val joined = live.mine.confirmed(row.id) ?: row.joined
+                community(row.name, row.id).take(joined, if (joined == false) false else row.favorite, row.muted, level = if (joined == false) "" else row.level)
+            }
+            is Community -> community(row.name, row.id).add(live.mine.confirmed(row.id) ?: row.joined, row.favorite, row.muted)
             is Profile -> person(row.name, row.id).take(joined = row.followed, blocked = row.blocked)
             else -> Unit
         }
@@ -134,8 +172,8 @@ class Marks(private val app: App, private val live: Live) {
     fun members(all: List<Community>) {
         val names = all.mapTo(HashSet()) { it.name.lowercase() }
         member = names to System.currentTimeMillis()
-        for ((key, tie) in ties) if (key.startsWith("r/") && key.drop(2) !in names) tie.take(joined = false, favorite = false)
-        for (one in all) community(one.name, one.id).take(true, one.favorite)
+        for ((key, tie) in ties) if (key.startsWith("r/") && key.drop(2) !in names) tie.add(false, false, null)
+        for (one in all) community(one.name, one.id).add(true, one.favorite, one.muted)
     }
 
     /** Asks for the warnings of a post on screen that came without them. It stays covered until Reddit tells, or the reader shows it. Nothing is asked while it can't be [seen]. */
@@ -152,121 +190,228 @@ class Marks(private val app: App, private val live: Live) {
     /** Reads one community while its row is on screen. */
     suspend fun about(name: String) { asks.ask("community", name) { take(it.rows) } }
 
-    /**
-     * [way] is 1 for up and -1 for down. An arrow that can't be pressed from here opens the post on Reddit. Only a tap on
-     * the arrow of a card, [tapped], ever can, never a swipe. When the vote is not known, it is read first. After a vote that
-     * Reddit did not confirm a tap only checks it. Which votes those are has to be read first.
-     */
-    fun vote(id: String, way: Int, tapped: Boolean = false) = app.member("vote") {
+    /** All entry points use the same item, proof, receipt and recovery action. */
+    fun vote(id: String, way: Int) = change(id, ChangeType.VOTE, way)
+    fun save(id: String) = change(id, ChangeType.SAVE)
+    fun follow(id: String) = change(id, ChangeType.FOLLOW)
+
+    /** A separate read for someone who wants to know whether an item is saved. No write can follow this read. */
+    fun inspectSaved(id: String) {
+        app.hide()
         val one = of(id)
-        one.step?.let { return@member app.tell(it.said) }
-        if (!POST.matches(id)) return@member item(id, "vote", "Vote on Reddit")
-        val attempt = live.actions.doubt(Actions.target("votePost", id))
-        if (attempt == null && !(tapped && way > 0 && here(id))) return@member item(id, "vote", "Vote on Reddit")
-        if (!live.actions.ready) {
-            val why = if (live.actions.blind) "Couldn’t read your earlier votes on this phone, so nothing was sent. You can vote on Reddit."
-                else "Still checking your last votes, so nothing was sent. Try again in a moment."
-            live.actions.recover()
-            return@member app.tell(why, "Open Reddit") { item(id, "vote", "Vote on Reddit") }
-        }
-        val pass = live.actions.pass() ?: return@member app.tell(UNPROVEN)
-        run(one) {
-            if (attempt != null) return@run check(pass, one, attempt)
-            val seen = one.vote
-            val from = seen ?: standing(pass, one) ?: return@run item(id, "vote", "Vote on Reddit")
-            if (seen == null && from == way) return@run app.tell(if (way > 0) "You already upvoted this" else "You already downvoted this")
-            press(pass, one, Change("votePost", from, if (from == way) 0 else way))
+        val path = one.path
+        if (one.step != null) return
+        if (!validPath(id, path)) { one.notice = "This item has no verified link."; return }
+        val pass = live.actions.pass() ?: return app.tell(UNPROVEN)
+        readSaved(pass, one, returning = false)
+    }
+
+    /** Keep a refused post reachable while a read cannot confirm the requested state. */
+    private fun readSaved(pass: Pass, one: Held, returning: Boolean) {
+        val path = one.path
+        val owner = live.account.owner ?: return app.tell(UNPROVEN)
+        val refused = one.refused?.takeIf { it.owner == pass.owner && it.path == path && one.notice != null }
+        run(one, ChangeType.SAVE) {
+            val status = if (returning) {
+                val value = standing(pass, one, ChangeType.SAVE, path)
+                if (value == null) Ended(Outcome.FAILED, "Couldn’t verify this bookmark. Check its saved status.")
+                else Ended(Outcome.SAME, ChangeType.SAVE.description(value), value)
+            } else live.actions.inspectSaved(pass, one.id, path, one.saved)
+            if (app.live !== live || live.account.owner != owner || !live.actions.holds(pass) ||
+                held[one.id] !== one || one.path != path || refused != null && uncertain(one.id) != null) return@run
+            val visible = live.actions.visible(pass)
+            if (refused != null && (!visible || status.now != refused.wanted)) {
+                one.refused = refused
+                one.checkSaved = true
+                // A navigation interruption cannot publish a result. Leave only a neutral prompt.
+                if (!visible) one.notice = CHECK_BOOKMARK
+            }
+            if (!visible) return@run
+            status.now?.let { apply(one, ChangeType.SAVE, it) }
+            one.notice = status.message
+            if (!returning) app.tell(status.message)
         }
     }
 
-    /** Whether the upvote of the post [id] can be pressed from here. */
-    fun here(id: String) = live.actions.opens(Actions.UPVOTE, id)
+    /** Only the reader can open a refused post. Returning checks the bookmark without pressing a control. */
+    fun openSavedPost(id: String) {
+        val one = held[id] ?: return
+        val refused = one.refused ?: return
+        val path = refused.path
+        val owner = live.account.owner ?: return app.tell(UNPROVEN)
+        val source = app.visits.top
+        fun offered() = app.live === live && live.account.owner == owner && live.account.self?.id == refused.owner &&
+            app.visits.top === source && held[id] === one && one.path == path && uncertain(id) == null &&
+            one.refused === refused && one.step == null && one.notice != null
+        if (!POST.matches(id) || !validPath(id, path) || !offered()) return
+        one.notice = CHECK_BOOKMARK
+        there("check this bookmark", path, "Post on Reddit") {
+            if (!offered()) return@there
+            val pass = live.actions.pass()?.takeIf(live.actions::allowed) ?: return@there
+            readSaved(pass, one, returning = true)
+        }
+    }
 
-    /** One thing at a time for a post, while other posts go on. It shows at once that something is under way. */
-    private fun run(one: Held, act: suspend () -> Unit) {
+    private fun change(id: String, type: ChangeType, way: Int = 0, checkOnly: Boolean = false) {
+        app.hide()
+        app.member(type.word) {
+            val one = of(id)
+            one.step?.let { return@member app.tell(it.said) }
+            if (!live.actions.ready) {
+                val why = if (live.actions.blind) "Couldn’t read earlier changes on this phone." else "Checking earlier changes. Try again in a moment."
+                live.actions.recover()
+                return@member app.tell(why)
+            }
+            if (!validPath(id, one.path)) return@member app.tell("This item has no verified link.")
+            val pass = live.actions.pass() ?: return@member app.tell(UNPROVEN)
+            val pending = uncertain(id)
+            if (pending != null) {
+                val attempt = live.actions.doubt(pending.target(id)) ?: return@member
+                return@member run(one, pending) { review(pass, one, pending, attempt) }
+            }
+
+            if (checkOnly) return@member
+            val from = when (type) {
+                ChangeType.VOTE -> one.vote ?: 0
+                ChangeType.SAVE -> if (one.saved) 1 else 0
+                ChangeType.FOLLOW -> if (one.followed) 1 else 0
+            }
+            val to = if (type == ChangeType.VOTE) (if (from == way) 0 else way) else 1 - from
+            val path = one.path
+            run(one, type) {
+                val ended = live.actions.press(pass, Change(type.kind(id), from, to), id, path) { one.step = it }
+                if (!live.actions.holds(pass)) return@run
+                if (ended.outcome == Outcome.EXPIRED && (!live.actions.visible(pass) || one.path != path)) return@run
+                when (ended.outcome) {
+                    Outcome.DONE -> apply(one, type, to, adjustScore = true)
+                    Outcome.SAME -> apply(one, type, to)
+                    Outcome.CHANGED -> ended.now?.let { apply(one, type, it) }
+                    else -> Unit
+                }
+                when (ended.outcome) {
+                    Outcome.EXPIRED -> one.notice = "The check timed out. Nothing was sent."
+                    Outcome.CHANGED -> one.notice = "The status changed on Reddit. Check the item before choosing again."
+                    Outcome.HELD -> one.notice = ended.message
+                    Outcome.ABSENT -> one.notice = ended.message.ifEmpty { "This control isn’t available." } + " Nothing was sent."
+                    Outcome.FAILED -> one.notice = ended.message.ifEmpty { "Couldn’t make this change. Check the item’s status." }
+                    else -> Unit
+                }
+                one.checkSaved = type == ChangeType.SAVE && one.notice != null
+                if (!live.actions.visible(pass) || one.path != path) return@run
+                when (ended.outcome) {
+                    Outcome.EXPIRED -> app.tell("The check timed out. Nothing was sent.")
+                    Outcome.DONE, Outcome.SAME -> when (type) {
+                        ChangeType.SAVE -> if (one.saved) {
+                            app.tell("Saved", "See saved", Icons.BookmarkFill) {
+                                live.account.self?.let { app.open(ProfileScreen(it.name, Part.SAVED)) }
+                            }
+                        } else app.tell("Removed from saved")
+                        ChangeType.FOLLOW -> app.tell(if (one.followed) "Following replies" else "Stopped following replies")
+                        ChangeType.VOTE -> if (ended.outcome == Outcome.SAME) app.tell(type.description(to))
+                    }
+                    Outcome.CHANGED, Outcome.HELD -> Unit
+                    Outcome.ABSENT, Outcome.FAILED -> if (type == ChangeType.SAVE) {
+                        if (ended.noChoice && POST.matches(id) && uncertain(id) == null)
+                            one.refused = Held.Refusal(pass.owner, path, to)
+                        app.tell("Couldn’t change this bookmark.", "Check status") {
+                            if (live.actions.visible(pass) && one.path == path) inspectSaved(id)
+                        }
+                    } else offer(one, type, "Couldn’t make this change.")
+                    Outcome.UNSURE -> app.tell("Reddit didn’t confirm this change.", "Check again") { check(id) }
+                }
+            }
+        }
+    }
+
+    private fun offer(one: Held, type: ChangeType, message: String) {
+        app.tell(message, "Open Reddit") { item(one.id, type.word, "Reddit") }
+    }
+
+    private fun apply(one: Held, type: ChangeType, value: Int, adjustScore: Boolean = false) {
+        when (type) {
+            ChangeType.VOTE -> {
+                val before = one.vote
+                if (adjustScore && before != null) one.score += value - before
+                one.vote = value
+                one.touched = true
+            }
+            ChangeType.SAVE -> {
+                val saved = value == 1
+                if (one.saved != saved) savedRevision++
+                one.saved = saved
+                one.removedFromSaved = !saved
+            }
+            ChangeType.FOLLOW -> one.followed = value == 1
+        }
+        one.at = System.currentTimeMillis()
+    }
+
+    private fun run(one: Held, type: ChangeType, act: suspend () -> Unit) {
+        one.notice = null
+        one.checkSaved = false
+        one.refused = null
+        one.pending = type
         one.step = Step.READING
-        live.actions.go { try { act() } finally { one.step = null } }
-    }
-
-    /** Whether Reddit did not confirm the last vote on the post [id]. That stays, also after a restart, until the reader checks it. */
-    fun unsure(id: String) = live.actions.doubt(Actions.target("votePost", id)) != null
-
-    fun check(id: String) = app.member("check your vote") {
-        val one = of(id)
-        one.step?.let { return@member app.tell(it.said) }
-        val attempt = live.actions.doubt(Actions.target("votePost", id)) ?: return@member
-        val pass = live.actions.pass() ?: return@member app.tell(UNPROVEN)
-        run(one) { check(pass, one, attempt) }
-    }
-
-    /**
-     * How the post stands for the reader of [pass], as its own page on Reddit says, asked for anew. Null when that page
-     * does not plainly show this post to this person, or when their proof ended meanwhile. What another read left behind is
-     * never taken for the answer.
-     */
-    private suspend fun standing(pass: Pass, one: Held): Int? {
-        val path = one.path.ifEmpty { return null }
-        val answer = live.reader.read("standing", "id" to one.id, "path" to path)
-        val seen = answer.head.optJSONObject("standing") ?: return null
-        if (!answer.good || !live.actions.holds(pass) || seen.optString("id") != one.id || seen.optString("path") != path || seen.optString("owner") != pass.owner) return null
-        val vote = (seen.opt("vote") as? Int)?.takeIf { it in -1..1 } ?: return null
-        one.vote = vote
-        return vote
-    }
-
-    /**
-     * Reads how the post stands after the vote [attempt] that Reddit did not confirm. The reader sees it, and that closes
-     * this attempt alone, as looked at. It does not say which press made it so. As long as the answer is not plain, the
-     * attempt stays. Nothing is pressed again from here.
-     */
-    private suspend fun check(pass: Pass, one: Held, attempt: String) {
-        val target = Actions.target("votePost", one.id)
-        val now = standing(pass, one) ?: return app.tell("Couldn’t read your vote on Reddit, so this stays open", "Open Reddit") { item(one.id, "vote", "Vote on Reddit") }
-        if (!live.actions.checked(pass, target, attempt)) return app.tell("Couldn’t save that you checked it. Try again in a moment.")
-        app.tell("Reddit shows ${when (now) { 1 -> "an upvote"; -1 -> "a downvote"; else -> "no vote" }} from you now. It never confirmed that tap itself.", "Open Reddit") { item(one.id, "vote", "Vote on Reddit") }
-    }
-
-    private suspend fun press(pass: Pass, one: Held, change: Change) {
-        if (!live.actions.opens(change, one.id)) return item(one.id, "vote", "Vote on Reddit")
-        val score = one.score
-        fun show(vote: Int?) { one.vote = vote; one.score = if (vote == change.to) score + change.to - change.from else score; one.at = System.currentTimeMillis() }
-        one.touched = true
-        show(change.to)
-        val ended = try { live.actions.press(pass, change, one.id, one.path) { one.step = it } } catch (stopped: CancellationException) {
-            show(if (one.step == Step.SENT || unsure(one.id)) null else change.from)
-            throw stopped
+        live.actions.go {
+            try { act() } finally { one.step = null; one.pending = null }
         }
-        when (ended.outcome) {
-            Outcome.DONE -> show(change.to)
-            Outcome.SAME -> { show(change.to); one.score = score; app.tell(if (change.to > 0) "You already upvoted this" else "This vote was already taken back") }
-            Outcome.CHANGED -> { show(change.from); one.vote = ended.now; app.tell("Your vote was different on Reddit. Choose again.") }
-            Outcome.HELD -> { show(change.from); app.tell(ended.message, "Open Reddit") { item(one.id, "vote", "Vote on Reddit") } }
-            // Reddit's loaded page doesn't show this post, so there is no arrow of it to press.
-            Outcome.ABSENT -> { show(change.from); item(one.id, "vote", "Vote on Reddit") }
-            Outcome.FAILED -> { show(change.from); app.tell(ended.message.ifEmpty { "Couldn’t vote from here. Nothing was changed." }, "Open Reddit") { item(one.id, "vote", "Vote on Reddit") } }
-            // Nobody knows how it stands, so neither arrow is lit. The post says so until the reader checks it.
-            Outcome.UNSURE -> { show(null); app.tell("Reddit didn’t confirm your vote", "Check vote") { check(one.id) } }
+    }
+
+    fun uncertain(id: String) = ChangeType.entries.firstOrNull { live.actions.doubt(it.target(id)) != null }
+
+    fun check(id: String) {
+        val type = uncertain(id) ?: return
+        change(id, type, checkOnly = true)
+    }
+
+    /** A fresh read of the exact item. A missing or mismatched state cannot settle a change. */
+    private suspend fun standing(pass: Pass, one: Held, type: ChangeType, path: String): Int? {
+        val kind = type.kind(one.id)
+        val reply = live.actions.check(pass) {
+            live.reader.read("standing", "action" to kind, "id" to one.id, "path" to path,
+                wanted = { live.actions.allowed(pass) && one.path == path })
+        } ?: return null
+        if (!reply.good || !live.actions.allowed(pass) || one.path != path) return null
+        val state = reply.head.optJSONObject("standing") ?: return null
+        if (state.optString("owner") != pass.owner || state.optString("id") != one.id ||
+            state.optString("path") != path || state.optString("kind") != kind) return null
+        val value = state.opt("value") as? Int ?: return null
+        return value.takeIf { it in (if (type == ChangeType.VOTE) -1..1 else 0..1) }
+    }
+
+    /** A matching independent state permits review. Only explicit acknowledgement releases a lost attempt. */
+    private suspend fun review(pass: Pass, one: Held, type: ChangeType, attempt: String) {
+        val path = one.path
+        val value = standing(pass, one, type, path)
+        if (!live.actions.visible(pass) || one.path != path || live.actions.doubt(type.target(one.id)) != attempt) return
+        if (!live.actions.allowed(pass)) {
+            one.notice = "The check timed out. Your earlier change still needs review."
+            return
+        }
+        if (value == null) {
+            one.notice = "Couldn’t check the earlier change. It’s still unconfirmed."
+            return
+        }
+        apply(one, type, value)
+        app.ask("Review earlier change?", type.description(value) +
+            " Reddit didn’t confirm the earlier tap. Mark it reviewed to allow a new change. This won’t send anything.",
+            "Mark reviewed", no = "Keep pending") {
+            live.actions.go {
+                if (live.actions.checked(pass, type.target(one.id), attempt)) app.tell("Marked as reviewed")
+                else app.tell("Couldn’t finish reviewing. Check again.")
+            }
         }
     }
 
     /** Opens the post or comment [id] on Reddit, where the reader makes a change themselves. [word] says which, for a guest. */
     fun item(id: String, word: String, title: String) = there(word, of(id).path.ifEmpty { "/comments/${id.removePrefix("t3_")}/" }, title) { reread(id) }
-    /** Only Reddit's own answer afterwards can say that something was saved, and only when it was not saved before. */
-    fun save(id: String) {
-        val one = of(id)
-        val before = one.saved.takeIf { one.vote != null }
-        there("save this", one.path.ifEmpty { "/comments/${id.removePrefix("t3_")}/" }, if (one.saved) "Remove from saved" else "Save on Reddit") {
-            if (!reread(id) || before == null || one.saved == before) return@there
-            if (!one.saved) app.tell("Removed from saved")
-            else app.tell("Saved", "See saved", Icons.BookmarkFill) { live.account.self?.let { app.open(ProfileScreen(it.name, Part.SAVED)) } }
-        }
-    }
     fun place(name: String, word: String, title: String) = there(word, "/r/$name/", title) {
-        community(name).forget()
-        take(live.reader.read("community", "name" to name).rows)
+        val tie = community(name)
+        live.mine.recheck(tie.id)
+        tie.forget()
+        take(live.reader.read("community", "name" to name, "fresh" to true).rows)
         live.mine.stale()
     }
-    fun join(name: String) = place(name, "join r/$name", when (community(name).joined) { true -> "Leave r/$name"; false -> "Join r/$name"; null -> "r/$name" })
     fun newFeed() = there("make a custom feed", "/best/communities/1/", "New custom feed") { live.mine.stale() }
     fun human(name: String, word: String, title: String) = there(word, "/user/$name/", title) {
         person(name).forget()
@@ -287,12 +432,19 @@ class Marks(private val app: App, private val live: Live) {
             return rows.isNotEmpty()
         }
         // Comments are only read with their thread.
-        (app.visits.top as? ThreadScreen)?.reload(live)
+        (app.visits.top as? ThreadScreen)?.reload()
         return false
     }
 
     private companion object {
         val POST = Regex("t3_[a-z0-9]+")
+        fun validPath(id: String, path: String): Boolean {
+            if (readingPath(Site.ORIGIN + path) != path) return false
+            val parts = path.trim('/').split('/')
+            if (parts.size !in 4..6 || parts[0] !in listOf("r", "user") || parts[2] != "comments") return false
+            return if (parts.size == 6) id == "t1_${parts.last()}" else id == "t3_${parts[3]}"
+        }
+        const val CHECK_BOOKMARK = "Check this post’s saved status."
         const val UNPROVEN = "Reddit is still checking who is signed in, so nothing was sent. Try again in a moment."
     }
 }

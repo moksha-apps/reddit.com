@@ -45,18 +45,18 @@ fun Framed(app: App, bar: @Composable ColumnScope.() -> Unit, content: @Composab
     Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(colors.bar))
 }
 
-class HomeScreen : Screen {
-    override val key = "home"
+class HomeScreen(private val entry: Feed? = null, initialSort: Sort = Sort.BEST, initialSpan: Span = Span.DAY) : Screen {
+    override val key = if (entry == null) "home" else "home:$entry:$initialSort:$initialSpan"
     override val address get() = when (feed) {
         Feed.POPULAR -> Site.POPULAR
         Feed.NEWS -> "/news/"
         else -> "/"
     }
-    private var span by mutableStateOf(Span.DAY)
+    private var span by mutableStateOf(initialSpan)
     /** The feed that is shown. Null until the page has been drawn once, which goes by what this account opened with. */
     private var picked by mutableStateOf<Feed?>(null)
     internal val feed get() = picked ?: Feed.FOR_YOU
-    private var sort by mutableStateOf(Sort.BEST)
+    private var sort by mutableStateOf(initialSort)
     /** The newest post of the last visit to Latest. What is older has been offered before. */
     private var met by mutableLongStateOf(0L)
     private val lists = HashMap<String, Pair<Listing, LazyListState>>()
@@ -72,7 +72,7 @@ class HomeScreen : Screen {
     override fun Draw(app: App, live: Live) {
         val guest = live.account.phase == Phase.GUEST
         val choices = remember(guest) { if (guest) listOf(Feed.POPULAR, Feed.NEWS) else Feed.entries.toList() }
-        val first = remember(choices) { choices.find { it.name == live.data.read("opening") } ?: choices.first() }
+        val first = remember(choices) { entry?.takeIf { it in choices } ?: choices.find { it.name == live.data.read("opening") } ?: choices.first() }
         val open = picked ?: first
         LaunchedEffect(Unit) { if (picked == null) picked = first }
         val pager = rememberPagerState(choices.indexOf(open).coerceAtLeast(0)) { choices.size }
@@ -81,7 +81,8 @@ class HomeScreen : Screen {
         LaunchedEffect(pager, choices) { snapshotFlow { pager.settledPage }.drop(1).collect { at -> choices.getOrNull(at)?.let { if (it != (picked ?: first)) { picked = it; app.bars.show() } } } }
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tap(Icons.Menu, "Communities and feeds") { app.drawer = true }
+                if (entry != null) Tap(Icons.Back, "Back") { app.back() }
+                else Tap(Icons.Menu, "Communities and feeds") { app.drawer = true }
                 Label("Home", Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, colors.text, FontWeight.Bold)
                 Tap(Icons.Search, "Search Reddit") { app.open(SearchScreen("")) }
                 val me = live.account.self
@@ -106,7 +107,7 @@ class HomeScreen : Screen {
                 val front = LocalFront.current
                 CompositionLocalProvider(LocalFront provides remember(front, one) { derivedStateOf { front.value && one == (picked ?: first) } },
                     LocalSeen provides remember(front, one, pager) { derivedStateOf { front.value && (one == (picked ?: first) || pager.isScrollInProgress) } }) {
-                    Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), viewKey = viewKey, group = if (one == Feed.NEWS) ::stories else null,
+                    Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), viewKey = viewKey, hideable = true, group = if (one == Feed.NEWS) ::stories else null,
                         empty = when (one) {
                             Feed.FOLLOWING -> Bare("Join a community to fill this", "Posts from places you join show here.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }
                             else -> Bare("Nothing here yet", "Explore communities or try a different feed.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }

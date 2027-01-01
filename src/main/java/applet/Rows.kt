@@ -78,9 +78,11 @@ fun SaidCard(app: App, live: Live, row: Said) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Comment, colors.quiet, Modifier.padding(end = 7.dp), 15.dp)
             Label(listOf(place, row.title).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f), 13, colors.quiet, lines = if (largeText) 3 else 1)
+            if (held.saved || held.pending == ChangeType.SAVE) Bookmark(app, live, held)
         }
         Label(row.text, Modifier.padding(vertical = 4.dp), 15, lines = 3, height = 23f)
         Label(listOf(counted(held.score, "vote"), ago(row.at)).filter { it.isNotEmpty() }.joinToString(" · "), size = 13, color = colors.quiet, lines = if (largeText) 3 else 1)
+        CheckChange(live, row.id, side = 0)
     }
 }
 
@@ -102,8 +104,7 @@ fun FoundCard(app: App, live: Live, row: Found) {
             if (row.image.isNotEmpty()) Shot(app, live, row, held, Modifier.padding(start = 12.dp).size(84.dp, 64.dp).clip(Corner))
         }
         Flags(post, held, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
-        // A search row says too little about the post to vote from it.
-        PostBar(app, live, post, reply = open, here = false) { live.marks.item(row.id, "vote", "Vote on Reddit") }
+        PostBar(app, live, post, reply = { app.open(ThreadScreen(row.id, row.sub, commentsFirst = true)) })
     }
 }
 
@@ -141,12 +142,12 @@ fun CommunityRow(app: App, live: Live, row: Community, star: Boolean = false, se
     val large = largeText
     ListRow({ seen(); app.open(CommunityScreen(row.name)) }, lead = { Avatar(row.icon, 40.dp, name = row.name, square = true) }, trail = {
         if (star) Tap(if (tie.favorite == true) Icons.StarFill else Icons.Star, if (tie.favorite == true) "Remove from favorites on Reddit" else "Add to favorites on Reddit", Modifier.pops(tie.favorite == true), if (tie.favorite == true) colors.accent else colors.quiet, 22.dp) { live.marks.place(row.name, "choose favorites", "Favorites") }
-        else if (!large) JoinButton(tie.joined, Modifier.padding(end = 8.dp), 44.dp, main = true) { live.marks.join(row.name) }
+        else if (!large) JoinButton(live, tie, Modifier.padding(end = 8.dp), main = true)
     }) {
         Label(joined("r/${row.name}"), size = 15, weight = FontWeight.Medium, lines = 2)
         if (row.weekly > 0) Label(counted(row.weekly, "weekly visitor"), Modifier.padding(top = 1.dp), 13, colors.quiet, lines = if (largeText) 2 else 1)
         if (row.text.isNotEmpty()) Label(row.text, Modifier.padding(top = 3.dp), 14, lines = 2)
-        if (large && !star) JoinButton(tie.joined, height = 44.dp, main = true) { live.marks.join(row.name) }
+        if (large && !star) JoinButton(live, tie, main = true)
     }
 }
 

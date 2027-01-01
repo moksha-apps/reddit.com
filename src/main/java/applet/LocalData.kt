@@ -11,6 +11,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal const val PHONE_POSTS = "phonePosts"
+internal const val PHONE_LIMIT = 100
+private val communityName = Regex("[a-zA-Z0-9_-]{1,40}")
+
 /** A separate preferences file per browser profile, and a separate key space per verified owner. */
 class LocalData(private val profiles: Profiles, private val account: Account) {
     private val prefs = profiles.local()
@@ -54,6 +58,40 @@ class LocalData(private val profiles: Profiles, private val account: Account) {
         if (value == null) return emptyList()
         val stored = wholeJson(value) as? JSONArray ?: return null
         return List(stored.length()) { stored.opt(it) as? String ?: return null }
+    }
+
+    /** Deliberate local bookmarks use the history entry format, separately from browsing history. */
+    private fun savedEntries(text: String?): List<Opened>? {
+        val rows = decodeList(text)?.takeIf { it.size <= PHONE_LIMIT } ?: return null
+        return parseHistory(rows)?.takeIf { posts ->
+            posts.all { it.title.length <= 300 && communityName.matches(it.community) }
+        }
+    }
+
+    @Composable
+    internal fun savedOnPhone(): List<Opened>? {
+        val owner = account.owner ?: return null
+        val text = read(PHONE_POSTS)
+        return remember(owner, text) { savedEntries(text) }
+    }
+
+    private val savingPost = Mutex()
+
+    /** Explicit add or remove only. Never evict another saved post, repair damaged data or apply a stale removal. */
+    internal suspend fun changeSavedPost(proof: Any, post: Opened, add: Boolean): Boolean {
+        if (!savingPost.tryLock()) return false
+        try {
+            if (account.owner == null || account.stand != proof || shut) return false
+            val entries = savedEntries(read(PHONE_POSTS)) ?: return false
+            val existing = entries.find { it.id == post.id }
+            if (add) {
+                if (existing != null || entries.size >= PHONE_LIMIT || !communityName.matches(post.community) ||
+                    parseHistory(listOf(post.stored))?.singleOrNull()?.id != post.id) return false
+            } else if (existing?.stored != post.stored) return false
+            val next = if (add) listOf(post) + entries else entries.filterNot { it.id == post.id }
+            if (account.owner == null || account.stand != proof) return false
+            return change(PHONE_POSTS) { next.map { it.stored } }
+        } finally { savingPost.unlock() }
     }
 
     /** The history of [owner] as it was last read from [text]. Its [posts] are null when a part of it can't be read. */

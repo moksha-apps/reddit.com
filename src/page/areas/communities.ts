@@ -34,9 +34,9 @@ export const communities: Area = {
     },
 
     /** The header of a community and what a person may do there. */
-    async community({ name: which }, signal): Promise<Result> {
+    async community({ name: which, fresh }, signal): Promise<Result> {
       try {
-        const { data } = await json(`/r/${name(which)}/about.json`, signal);
+        const { data } = await json(`/r/${name(which)}/about.json`, signal, fresh === true);
         if (!data?.display_name) return { rows: [], status: "gate", extra: { code: 404 } };
         return { rows: [{
           k: "about", id: data.name, name: data.display_name, title: plain(data.title), text: plain(data.public_description), members: data.subscribers ?? 0, here: data.accounts_active ?? data.active_user_count ?? 0, at: (data.created_utc ?? 0) * 1000,

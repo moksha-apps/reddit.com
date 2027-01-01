@@ -348,8 +348,14 @@ class ComposeScreen(sub: String, private val cross: Post? = null, savedKey: Stri
         say("")
         live.scope.launch {
             try {
-                if (!live.desk.open("$form?type=IMAGE")) return@launch say("Couldn’t open Reddit’s form. Try again.")
-                val picked = live.session.pickFiles(listOf(if (kind == Kind.VIDEO) "video/*" else "image/*"), most > 1)
+                val path = "$form?type=IMAGE"
+                val proof = live.account.stand ?: return@launch say("Check your account before picking files.")
+                fun wanted() = app.visits.top === this@ComposeScreen && app.front && !app.away && !app.opening &&
+                    proof == live.account.stand && path == "$form?type=IMAGE"
+                val picked = live.desk.lane.withLock {
+                    if (!live.desk.open(path, ::wanted) || !wanted()) return@launch say("Couldn’t open Reddit’s form. Try again.")
+                    live.session.pickFiles(listOf(if (kind == Kind.VIDEO) "video/*" else "image/*"), most > 1)
+                }
                 val room = if (app.visits.top === this@ComposeScreen) (most - shots.size).coerceAtLeast(0) else 0
                 picked.drop(room).forEach { free(live, Shot(it)) }
                 if (picked.size > room) say("You can add up to $most files here.")

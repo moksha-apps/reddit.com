@@ -75,8 +75,15 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                         val spare = !old && !upper && !under && page !== visits.top
                         // The view behind all pages has this colour already. Only a page that moves over another one paints its own.
                         val paper = colors.ground
-                        // Covered, it cannot be reached. It is still drawn when the page above lets it through.
-                        val covered by remember(under) { derivedStateOf { under && visits.leaving == null && visits.cover.value == 1f } }
+                        // Covering a page should not discard the display list needed by the first frame of Back.
+                        val opaqueTop = !pages.last().clear
+                        val over = index > resting.size
+                        val background by remember(page, upper, over) {
+                            derivedStateOf {
+                                !page.clear && (upper && (visits.leaving != null || visits.cover.value < 1f) ||
+                                    over && visits.held.isNotEmpty())
+                            }
+                        }
                         val front = remember { derivedStateOf { page === visits.top } }
                         Box(Modifier.fillMaxSize().graphicsLayer {
                             if (rests) { aside(); visits.drawn.remove(page); return@graphicsLayer }
@@ -97,12 +104,13 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
                                 if (spare) { x = from.x; y = from.y; solid = if (page in visits.stack) from.alpha else from.alpha * (1f - blend) }
                                 else { x = lerp(from.x, x, blend); y = lerp(from.y, y, blend); solid = lerp(from.alpha, solid, blend) }
                             }
-                            alpha = solid
+                            val covered = under && opaqueTop && visits.leaving == null && cover == 1f && visits.held.isEmpty()
+                            alpha = if (covered) 0f else solid
                             translationX = x
                             translationY = y
                             visits.drawn[page] = Visits.Place(x, y, solid, visits.come(page))
-                        }.drawWithContent { if (!covered || pages.last().clear) drawContent() }.leaves { !visits.ready(page) }
-                            .drawBehind { if (!page.clear && (upper && (visits.leaving != null || visits.cover.value < 1f) || index > resting.size && visits.held.isNotEmpty())) drawRect(paper) }
+                        }.leaves { !visits.ready(page) }
+                            .drawBehind { if (background) drawRect(paper) }
                             .pointerInput(Unit) { detectTapGestures { } }) { CompositionLocalProvider(LocalFront provides front, LocalSeen provides front) { Page(page, app, live) } }
                     }
                 }
@@ -111,11 +119,12 @@ private fun Pages(app: App, live: Live) = BoxWithConstraints(Modifier.fillMaxSiz
         val low = visits.top.low
         val sunk = remember { Animatable(if (low) 1f else 0f) }
         LaunchedEffect(low) { sunk.animateTo(if (low) 1f else 0f, Motion.quick()) }
-        val seen by remember { derivedStateOf { sunk.value < 1f } }
         ToastHost(app)
         // Each of these guards only its own place. A guard on a box that fills the screen would take the touches of the pages below.
         // It slides out below a page that has none, and comes back the same way. What is leaving takes no press.
-        if ((!low || seen) && !wide) BottomBar(app, live, Modifier.align(Alignment.BottomStart).graphicsLayer { translationY = maxOf(app.bars.level, sunk.value) * size.height }.leaves { app.bars.away || app.busy || visits.top.low })
+        if (!wide) BottomBar(app, live, Modifier.align(Alignment.BottomStart).graphicsLayer {
+            if (sunk.value == 1f) aside() else translationY = maxOf(app.bars.level, sunk.value) * size.height
+        }.leaves { app.bars.away || app.busy || visits.top.low })
         val shut = { app.unproven || app.opening }
         DrawerHost(app, live, shut)
         SheetHost(app, shut)

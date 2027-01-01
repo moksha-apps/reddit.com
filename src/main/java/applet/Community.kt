@@ -24,8 +24,9 @@ enum class Span(val label: String, val past: String = label) { HOUR("Past hour")
 private val BannerHeight = 112.dp
 
 /** One community: what it is, and its posts. */
-class CommunityScreen(val name: String) : Screen {
-    override val key = "r/${name.lowercase()}"
+class CommunityScreen(val name: String, initialSort: Sort = Sort.BEST, initialSpan: Span = Span.DAY) : Screen {
+    private val viewKey = "r/${name.lowercase()}"
+    override val key = "$viewKey:$initialSort:$initialSpan"
     override val address = "/r/${encoded(name)}/"
     private enum class Section(val label: String) { POSTS("Posts"), HIGHLIGHTS("Highlights"), WIKI("Wiki"), MEDIA("Media") }
     private var section by mutableStateOf(Section.POSTS)
@@ -40,8 +41,8 @@ class CommunityScreen(val name: String) : Screen {
     private val none get() = listed?.let { about != null && it.loaded && it.rows.isEmpty() || it.closed != null } == true
     /** The community does not open, so its page stands alone, without the bar. */
     override val bare get() = gate.isNotEmpty() || about?.nsfw == true && section != Section.WIKI && none
-    private var sort by mutableStateOf(Sort.BEST)
-    private var span by mutableStateOf(Span.DAY)
+    private var sort by mutableStateOf(initialSort)
+    private var span by mutableStateOf(initialSpan)
     private val lists = HashMap<String, Listing>()
     private val states = HashMap<Section, LazyListState>()
 
@@ -55,8 +56,13 @@ class CommunityScreen(val name: String) : Screen {
         }
     }
 
+    private var headerRequest = 0L
     private suspend fun read(live: Live) {
-        val answer = live.reader.read("community", "name" to name)
+        val request = ++headerRequest
+        val proof = live.account.stand ?: return
+        fun current() = headerRequest == request && live.account.stand == proof
+        val answer = live.reader.read("community", "name" to name, wanted = ::current)
+        if (!current()) return
         (answer.rows.firstOrNull() as? About)?.let { live.marks.take(listOf(it)); about = it; gate = "" }
         if (answer.status == "gate") gate = answer.head.optString("reason").ifEmpty {
             // For somebody who is signed in, Reddit gives a reason with every community that exists.
@@ -80,8 +86,8 @@ class CommunityScreen(val name: String) : Screen {
     override fun Draw(app: App, live: Live) {
         val guest = live.account.phase == Phase.GUEST
         val front = LocalFront.current.value
-        LaunchedEffect(app.returns, app.away, front) {
-            if (front && !app.away && about == null && !(guest && checkedGuest)) {
+        LaunchedEffect(app.returns, app.away, front, live.account.stand) {
+            if (front && !app.away && live.account.stand != null && about == null && !(guest && checkedGuest)) {
                 if (guest) checkedGuest = true
                 read(live)
             }
@@ -95,7 +101,7 @@ class CommunityScreen(val name: String) : Screen {
             TopBar(app, when (gate) { "quarantined" -> "Quarantined"; "banned" -> "Not available"; "", "gated" -> "Adult community"; else -> "r/$name" })
             Blank(gateway(app, live), Modifier.weight(1f))
         } else Box(Modifier.fillMaxSize()) {
-            Rows(app, live, listing, state, topInset(0.dp), empty = nothing(app, live, guest), inside = name, viewKey = key.takeIf { posts }, bones = posts,
+            Rows(app, live, listing, state, topInset(0.dp), empty = nothing(app, live, guest), inside = name, viewKey = viewKey.takeIf { posts }, bones = posts, hideable = section == Section.POSTS,
                 none = when (section) {
                     Section.HIGHLIGHTS -> Bare("Nothing is pinned", "Posts the moderators pin show here.", Art.STILL)
                     Section.MEDIA -> Bare("No pictures yet", "None of the posts loaded so far has a picture or video.", Art.STILL)
@@ -175,7 +181,19 @@ class CommunityScreen(val name: String) : Screen {
                 Label("r/${about?.name ?: name}", Modifier.weight(1f).graphicsLayer { alpha = solid.value }.clearAndSetSemantics { }, 18, colors.text, FontWeight.Bold, 1)
                 Lens(Icons.Search, "Search in r/$name", solid::value) { app.open(SearchScreen("", name, flairs = flairs)) }
                 Lens(Icons.Share, "Share", solid::value) { app.share(address) }
-                Lens(Icons.Dots, "Community options", solid::value) { about.let { found -> if (found != null) app.show { Menu(app, live, found) } else app.reveal(address, "r/$name") } }
+                Lens(Icons.Dots, "Community options", solid::value) {
+                    app.show {
+                        val known = about
+                        if (known != null) Menu(app, live, known)
+                        else {
+                            SheetTitle("r/$name")
+                            SheetRow("Copy link", Icons.Link) { app.hide(); app.copy(Site.ORIGIN + address, "Link") }
+                            SheetRow("Search in r/$name", Icons.Search) { app.open(SearchScreen("", name)) }
+                            SheetRow("Refresh community", Icons.Reload) { app.hide(); check(app, live) }
+                            SheetRow("Open original page", Icons.Globe) { app.reveal(address, "r/$name") }
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(colors.bar))
@@ -190,7 +208,7 @@ class CommunityScreen(val name: String) : Screen {
         val buttons: @Composable () -> Unit = {
             if (about != null) {
                 if (tie.joined == true) Tap(if (tie.level == "OFF" || tie.level.isEmpty()) Icons.Bell else Icons.BellFill, "Notifications", tint = colors.accent) { app.show { Levels(app, live, name) } }
-                JoinButton(tie.joined, height = 44.dp, main = true) { live.marks.join(name) }
+                JoinButton(live, tie, main = true)
             }
         }
         Column(Modifier.fillMaxWidth().background(colors.card).ruled()) {
@@ -232,7 +250,7 @@ class CommunityScreen(val name: String) : Screen {
             Chip("Search all posts", glyph = Icons.Search) { app.open(SearchScreen(flaired(flair), name, flairs = flairs)) }
         }
         else {
-            ViewChip(app, live, key)
+            ViewChip(app, live, viewKey)
             if (flairs.isNotEmpty()) Chip("Flair", more = true) {
                 app.show {
                     SheetTitle("Show only")
@@ -257,7 +275,7 @@ class CommunityScreen(val name: String) : Screen {
         SheetRow("Open original page", Icons.Globe) { app.reveal(address, "r/$name") }
         if (about.moderator) SheetRow("Moderate", Icons.Mod, detail = "Opens on Reddit") { app.reveal("/mod/$name/queue/", "Moderate r/$name") }
         SheetRow(if (tie.muted == true) "Unmute community" else "Mute community", Icons.SoundOff, detail = THERE) { live.marks.place(name, "mute communities", "Mute r/$name") }
-        if (tie.joined == true) SheetRow("Leave", Icons.Leave, colors.danger, THERE) { live.marks.join(name) }
+        if (tie.joined == true) SheetRow("Leave", Icons.Leave, colors.danger) { live.marks.memberships.change(tie, false) }
     }
 
     override suspend fun top(app: App) = state(section).toTop()

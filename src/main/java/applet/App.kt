@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.*
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.WebsiteSheet
+import computer.nirvana.moksha.sdk.BrowserLane
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -60,12 +61,12 @@ class Live(private val app: App, val session: Session, val scope: CoroutineScope
     val account: Account = Account(session, scope, { app.closeWebsite() }, { app.playback.silence(); app.exports.stop(); offline.stop(); app.recording?.invoke() }) { app.forget() }
     val reader = Reader(session, account)
     val journal = Journal(session)
-    val actions = Actions(session, account, journal, scope) { app.tell(it) }
+    val desk = Desk(session, account, scope, actionPage)
+    val actions = Actions(app, session, account, journal, scope, desk) { app.tell(it) }
     val marks = Marks(app, this)
     val mine = Mine(this)
     val alerts = Alerts(app, this)
     val inbox = Unread(this)
-    val desk = Desk(session, account, scope, actionPage)
     val data = LocalData(app.profiles, account)
     val offline: Offline = Offline(app, this)
     val recents = Recents(this, app.profiles.handle == null)
@@ -80,20 +81,24 @@ class Live(private val app: App, val session: Session, val scope: CoroutineScope
 /** The page that opens at real addresses: for a comment, a new post, and Reddit itself. One use at a time. */
 class Desk(private val session: Session, private val account: Account, private val scope: CoroutineScope,
            private val actionPage: Deferred<Boolean>) {
+    /** The picker, signed-in controls and explicit website visits share this one navigable page. */
+    val lane = BrowserLane()
     /** The address the page was last sent to and stands ready at. */
     private var at = ""
 
     /** Opens [path] and proves there that it is still the same person. */
-    suspend fun open(path: String): Boolean {
-        if (!actionPage.await()) return false
-        if (path == at && proven()) return true
+    suspend fun open(path: String, wanted: () -> Boolean): Boolean {
+        if (!wanted() || !actionPage.await() || !wanted()) return false
+        if (path == at && proven()) return wanted()
         left()
         return try {
             // The page that is still open can prove the account too, until the new one takes its place.
             val old = visit(session, "mark", 400) { true }
-            if (!session.loadPath(ACTION, path)) return false
+            if (!wanted() || !session.loadPath(ACTION, path)) return false
             visit(session, "mark", 20_000) { it != old } ?: return false
-            withTimeoutOrNull(20_000) { while (!proven()) delay(200); true }?.also { at = path } ?: false
+            val ready = withTimeoutOrNull(20_000) { while (wanted() && !proven()) delay(200); wanted() } == true
+            if (ready) at = path
+            ready
         } catch (_: ClientFailure) { false }
     }
 
@@ -113,7 +118,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     val images = Images(context.applicationContext, scope)
     val visits: Visits = Visits(scope, { playback.silence() }) { it.close(this) }
     val bars = Bars()
-    val playback: Playback = Playback(context.applicationContext, scope, images::bytes, { front && focused && !away && !busy && !connecting }) { (visits.top as? ViewerScreen)?.plays == true }
+    val playback: Playback = Playback(context.applicationContext, scope, images::bytes, { front && focused && !away && linked == null && !busy && !connecting }) { (visits.top as? ViewerScreen)?.plays == true }
     var live by mutableStateOf<Live?>(null)
     /** How often the reader came back to the applet. A list that failed while they were away tries again once. */
     var returns by mutableIntStateOf(0)
@@ -141,6 +146,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         private set
     /** The website layer is over the applet. */
     var away by mutableStateOf(false)
+    /** Outside pages do not emit the signed-in website signals. The attached panel owns their actions. */
+    internal var linked by mutableStateOf<ArticlePanel?>(null)
     /** The applet itself is in front. */
     var front by mutableStateOf(true)
     /** How often the applet left the screen. What was asked for before that doesn't go on after it. */
@@ -232,6 +239,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     }
 
     fun open(screen: Screen) {
+        linked?.let { it.leave { open(screen) }; return }
         drawer = false
         if (visits.top.key == screen.key) { sheet = null; return }
         sheet = null
@@ -264,7 +272,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** A layer or a page is on its way out. */
     val passing get() = visits.passing || layers > listOf(sheet != null, question != null, drawer).count { it }
     /** Somebody can see [page] and use it: it is in front, nothing covers it, and the applet itself is in front. */
-    fun shows(page: Screen) = visits.ready(page) && !busy && !connecting && front && !away
+    fun shows(page: Screen) = visits.ready(page) && !busy && !connecting && front && !away && linked == null
 
     /** Who could see the pages when a Back gesture began, or null without a gesture. */
     private var began: Any? = null
@@ -322,9 +330,19 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     }
 
     /** A sheet, a question or the drawer covers the button for the sound, so each ends the sound before it opens. */
-    fun show(long: Boolean = false, content: @Composable ColumnScope.() -> Unit) { playback.silence(); sheet = Sheet(long, content) }
-    fun hide() { sheet = null }
-    fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = false, not: () -> Unit = {}, run: () -> Unit) { playback.silence(); sheet = null; question = Question(title, text, yes, no, danger, not, run = run) }
+    fun show(long: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+        playback.silence()
+        val next = Sheet(long, content)
+        val panel = linked
+        if (panel != null) panel.menu = next else sheet = next
+    }
+    fun hide() { linked?.menu = null; sheet = null }
+    fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = false, not: () -> Unit = {}, run: () -> Unit) {
+        linked?.let { it.leave { ask(title, text, yes, no, danger, not, run) }; return }
+        playback.silence()
+        sheet = null
+        question = Question(title, text, yes, no, danger, not, run = run)
+    }
     /** Asks for a few words in [form] before [run]. */
     fun fill(title: String, yes: String, can: () -> Boolean, form: @Composable () -> Unit, run: () -> Unit) { playback.silence(); sheet = null; question = Question(title, "", yes, can = can, form = form, run = run) }
     fun answered() { question = null }
@@ -367,6 +385,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     private fun visitSite(page: String, path: String, title: String, current: Boolean = false, detail: String = "") {
         val live = live ?: return
+        linked?.let { it.leave { visitSite(page, path, title, current, detail) }; return }
         if (opening || away) return
         sheet = null
         playback.stop()
@@ -375,15 +394,22 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
             try {
                 if (!profiles.expose()) { tell("Couldn’t save the account choice."); return@launch }
                 val route = path.removePrefix(Site.ORIGIN).ifEmpty { "/" }
-                val shown = withTimeoutOrNull(10_000) {
-                    // A newly mounted action page is already loading the homepage.
+                val source = visits.top
+                suspend fun show(): Boolean {
+                    if (this@App.live !== live || away || !front || visits.top !== source) return false
                     val firstHome = page == ACTION && route == "/" && !live.actionPage.isCompleted
                     if (page == ACTION) {
                         live.desk.left()
-                        if (!live.actionPage.await()) return@withTimeoutOrNull false
+                        if (!live.actionPage.await()) return false
                     }
-                    (current || firstHome || live.session.loadPath(page, route)) && live.session.showWebsite(page,
+                    if (!current && !firstHome && !live.session.loadPath(page, route)) return false
+                    if (this@App.live !== live || away || !front || visits.top !== source) return false
+                    return live.session.showWebsite(page,
                         WebsiteSheet(title, detail, color = palette.page.argb(), accent = palette.accent.argb()))
+                }
+                val shown = withTimeoutOrNull(10_000) {
+                    if (page == ACTION) live.desk.lane.withLock(BrowserLane.Priority.INTERACTION) { show() }
+                    else show()
                 }
                 if (shown != true) visitFailed()
             } catch (_: ClientFailure) { visitFailed() }
@@ -408,7 +434,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         }
     }
 
-    suspend fun closeWebsite() { if (away) runCatching { live?.session?.showWebsite(MAIN, false) } }
+    suspend fun closeWebsite() { if (away || linked != null) runCatching { live?.session?.showWebsite(MAIN, false) } }
 
     fun share(path: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, if (path.startsWith("http")) path else Site.ORIGIN + path)

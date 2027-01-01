@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
@@ -23,7 +25,7 @@ enum class Part(val label: String, val path: String) {
 
 private val THEIRS = listOf(Part.ALL, Part.POSTS, Part.COMMENTS, Part.ABOUT)
 private val MINE = Part.entries - Part.ABOUT
-private enum class Kept(val label: String) { ALL("All"), POSTS("Posts"), COMMENTS("Comments") }
+private enum class Kept(val label: String) { ALL("All on Reddit"), POSTS("Posts"), COMMENTS("Comments"), PHONE("This phone") }
 
 /** A person on Reddit, and what they posted and wrote. As the [home] of the You tab it has no way back. */
 class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: Boolean = false, private val from: Rect = Rect.Zero) : Screen {
@@ -41,25 +43,38 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     private var span by mutableStateOf(Span.entries.last())
     private var past by mutableStateOf(Past.RECENT)
     private var kept by mutableStateOf(Kept.ALL)
+    private var savedRevision = -1L
     /** History comes from this phone until the reader asks for Reddit's. */
     private var onReddit by mutableStateOf(false)
     private val lists = HashMap<String, Listing>()
     private val states = HashMap<Part, LazyListState>()
 
-    private fun state(of: Part) = states.getOrPut(of) { LazyListState() }
+    private val phoneState = LazyListState()
+    private fun state(of: Part) = if (of == Part.SAVED && kept == Kept.PHONE) phoneState
+        else states.getOrPut(of) { LazyListState() }
     private fun list(live: Live, of: Part): Listing {
         val order = if (of != Part.POSTS) "" else "?sort=${sort.name.lowercase()}" + if (sort == Sort.TOP) "&t=${span.name.lowercase()}" else ""
         return lists.getOrPut("$of$order") { Listing(live, "posts", Site.user(name, of.path) + order) }
     }
 
+    private var headerRequest = 0L
     private suspend fun read(live: Live) {
-        val answer = live.reader.read("person", "name" to name)
-        failed = !answer.good && answer.status != "gate"
+        val proof = live.account.stand ?: return
+        val request = ++headerRequest
+        fun current() = request == headerRequest && live.account.stand == proof
+        val answer = live.reader.read("person", "name" to name, wanted = ::current)
+        if (!current()) return
         if (answer.status == "gate") {
+            failed = false
             person = null
+            trophies = null
+            moderates = emptyList()
             gate = answer.head.optString("reason").ifEmpty { if (answer.code == 404) "missing" else "closed" }
+            return
         }
-        val found = answer.rows.firstOrNull() as? Profile ?: return
+        val found = answer.rows.firstOrNull() as? Profile
+        failed = !answer.good || found == null || !found.name.equals(name, true)
+        if (failed || found == null) return
         gate = null
         live.marks.take(listOf(found))
         person = found
@@ -67,12 +82,14 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     }
 
     /** Reads the person again for what they earned. */
-    private suspend fun earned(live: Live): List<Trophy>? { read(live); return trophies.takeIf { !failed } }
+    private suspend fun earned(live: Live): List<Trophy>? { read(live); return trophies.takeIf { person != null && !failed && gate == null } }
 
     @Composable
     private fun Reads(app: App, live: Live) {
         val front = LocalFront.current.value
-        LaunchedEffect(app.returns, front) { if (front && person == null && !app.away) read(live) }
+        LaunchedEffect(app.returns, app.away, front, live.account.stand) {
+            if (front && person == null && !app.away) read(live)
+        }
     }
 
     @Composable
@@ -81,6 +98,19 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
         val own = name.equals(live.account.self?.name, true)
         val parts = if (own) MINE else THEIRS
         val shown = part.takeIf { it in parts } ?: Part.ALL
+        val phone = own && shown == Part.SAVED && kept == Kept.PHONE
+        if (own && shown == Part.SAVED && !phone) {
+            val listing = list(live, shown)
+            val front = LocalFront.current.value
+            val revision = live.marks.savedRevision
+            LaunchedEffect(listing, front, revision, listing.loading) {
+                if (front && !listing.loading && savedRevision != revision) {
+                    val refresh = savedRevision >= 0L
+                    savedRevision = revision
+                    if (refresh && listing.loaded) listing.refresh()
+                }
+            }
+        }
         val blocked = !own && live.marks.person(name).blocked == true
         val state = state(shown)
         val top: LazyListScope.() -> Unit = {
@@ -122,12 +152,20 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                         item("facts") { Wide { PersonFacts(app, live, name, person, trophies, moderates, active(live), ::earned) } }
                     }
                 }
+                phone -> {
+                    val proof = live.account.stand?.takeIf { live.account.owner != null }
+                    val entries = live.data.savedOnPhone()
+                    Plain(state) { top(); if (proof != null) phonePosts(app, live, proof, entries) }
+                }
                 shown == Part.HISTORY && !onReddit -> Plain(state) { top(); phoneHistory(app, live, past) }
                 else -> Rows(app, live, list(live, shown), state, topInset(), refresh = { live.scope.launch { read(live) } }, empty = empty(app, shown, own), header = top,
                     viewKey = "profile".takeIf { shown == Part.POSTS || shown == Part.ALL },
                     view = when (shown) { Part.SAVED, Part.UPVOTED, Part.DOWNVOTED -> Density.CLASSIC; Part.HISTORY -> Density.COMPACT; else -> null },
-                    include = if (shown != Part.SAVED || kept == Kept.ALL) null else ({ (it is Said) == (kept == Kept.COMMENTS) }),
-                    none = Bare(if (kept == Kept.COMMENTS) "No saved comments" else "No saved posts", "None of what loaded so far is one.")) { row ->
+                    include = if (shown != Part.SAVED) null else ({ row ->
+                        !live.marks.of(row.id).removedFromSaved && (kept == Kept.ALL || (row is Said) == (kept == Kept.COMMENTS))
+                    }),
+                    none = if (kept == Kept.ALL && shown == Part.SAVED) empty(app, shown, own)
+                    else Bare(if (kept == Kept.COMMENTS) "No saved comments" else "No saved posts", "None of what loaded so far is one.")) { row ->
                     when {
                         row is Said -> { SaidCard(app, live, row); true }
                         shown == Part.HIDDEN && row is Post -> { HiddenRow(app, live, row); true }
@@ -150,7 +188,13 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                 SortChip(app, sort, span, listOf(Sort.HOT, Sort.NEW, Sort.TOP)) { to, time -> sort = to; span = time }
                 ViewChip(app, live, "profile")
             })
-            Part.SAVED -> ({ for (one in Kept.entries) Chip(one.label, on = kept == one) { kept = one } })
+            Part.SAVED -> ({
+                for (one in Kept.entries) Chip(one.label, on = kept == one) {
+                    val before = state(shown)
+                    kept = one
+                    state(shown).follow(before, 1)
+                }
+            })
             Part.HISTORY -> ({
                 Chip(if (onReddit) "On Reddit" else "This phone", glyph = Icons.Clock, more = true) {
                     app.show {
@@ -183,7 +227,8 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
         Column(Modifier.fillMaxWidth().background(colors.card).padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(person?.icon.orEmpty().ifEmpty { if (own) live.mine.picture else "" }, if (own) 64.dp else 68.dp, Modifier.padding(end = 14.dp).grows(app, this@ProfileScreen, from), name)
-                Column(Modifier.weight(1f)) {
+                if (own) OwnerDetails(app, live, person, Modifier.weight(1f))
+                else Column(Modifier.weight(1f)) {
                     Label(person?.title?.ifEmpty { null } ?: person?.name ?: name, Modifier.semantics { heading() }, 20, colors.text, FontWeight.Bold, 2, height = 26f)
                     // The bar has no room for a long name in large text.
                     if (largeText) Label(joined("u/$name"), size = 13, color = colors.quiet, lines = 3)
@@ -194,26 +239,74 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
                 }
                 if (own) Pill("Edit", Modifier.padding(start = 8.dp), quiet = true) { app.open(EditProfileScreen(person)) }
             }
-            if (person == null) return@Column
-            if (person.text.isNotEmpty()) Label(person.text, Modifier.padding(top = 10.dp), 15, height = 23f)
+            if (!own && person != null && person.text.isNotEmpty()) Label(person.text, Modifier.padding(top = 10.dp), 15, height = 23f)
             when {
-                own -> Row(Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 48.dp).background(colors.page, colors.box).border(1.dp, colors.edge, colors.box).clickable(role = Role.Button) { app.open(AchievementsScreen(name, trophies, ::earned)) }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Crown, colors.accent, Modifier.padding(end = 10.dp), 18.dp)
-                    val large = largeText
-                    val won = trophies.let { if (it == null) "Didn’t load" else if (it.isEmpty()) "" else "${it.size} unlocked" }
-                    Column(Modifier.weight(1f)) {
-                        Label("Achievements", size = 15, weight = FontWeight.Bold)
-                        if (large && won.isNotEmpty()) Label(won, size = 13, color = colors.quiet)
-                    }
-                    if (!large && won.isNotEmpty()) Label(won, size = 13, color = colors.quiet)
-                    Icon(Icons.Right, colors.quiet, Modifier.padding(start = 8.dp), 17.dp)
-                }
+                own -> Achievements(app, person == null)
+                person == null -> return@Column
                 tie.blocked == true -> Pill("Unblock on Reddit", Modifier.padding(top = 6.dp).fillMaxWidth(), quiet = true, height = 46.dp, wide = true) { live.marks.human(name, "unblock people", "Unblock u/$name") }
                 else -> Beside {
                     if (person.follows || tie.joined == true) Pill(if (tie.joined == true) "Following" else "Follow", it, quiet = tie.joined == true, height = 46.dp, wide = true, glyph = Icons.Link) { live.marks.human(name, "follow people", if (tie.joined == true) "Stop following u/$name" else "Follow u/$name") }
                     if (person.chats) Pill("Chat on Reddit", it, quiet = true, height = 46.dp, wide = true) { app.chat(person) }
                 }
             }
+        }
+    }
+
+    // The owner's tabs are already usable during the profile read. Reserve the same number of
+    // text lines before and after it, including at large font scales. Full details open on tap.
+    @Composable
+    private fun OwnerDetails(app: App, live: Live, person: Profile?, modifier: Modifier) {
+        val large = largeText
+        val lines = if (large) 2 else 1
+        val title = person?.title?.ifEmpty { null } ?: name
+        val karma = person?.let { "${short(it.karma)} karma · ${tenure(it.at)}" }
+        val followers = person?.let { counted(it.followers, "follower") + if (it.admin) " · Reddit staff" else "" }
+        Column(modifier.heightIn(min = 64.dp).clickable(
+            enabled = person != null || failed, role = Role.Button,
+            onClickLabel = if (person != null) "Show profile details" else "Load details again",
+        ) {
+            if (person == null) live.scope.launch { read(live) }
+            else app.show {
+                SheetTitle(title)
+                Label("u/$name", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 14, colors.quiet)
+                if (person.text.isNotEmpty()) Label(person.text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 15, height = 23f)
+                Figure("Karma", person.karma.toString())
+                Figure("Joined", date(person.at))
+                Figure("Followers", person.followers.toString())
+            }
+        }, verticalArrangement = Arrangement.Center) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(title, Modifier.weight(1f).semantics { heading() }, style = style(20, colors.text, FontWeight.Bold),
+                    minLines = lines, maxLines = lines, overflow = TextOverflow.Ellipsis)
+                if (person != null) Icon(Icons.Info, colors.quiet, Modifier.padding(start = 4.dp), 15.dp)
+            }
+            if (large) Label(joined("u/$name"), size = 13, color = colors.quiet, lines = 3)
+            val stat = style(13, colors.quiet)
+            BasicText(karma ?: if (failed) "Load details again" else "Loading profile…", style = stat,
+                minLines = lines, maxLines = lines, overflow = TextOverflow.Ellipsis)
+            BasicText(followers.orEmpty(), style = stat, minLines = lines, maxLines = lines, overflow = TextOverflow.Ellipsis)
+        }
+    }
+
+    @Composable
+    private fun Achievements(app: App, pending: Boolean) {
+        val large = largeText
+        val won = when {
+            pending && failed -> "Try again"
+            pending -> "Loading…"
+            else -> trophies?.let { if (it.isEmpty()) "" else "${it.size} unlocked" } ?: "Didn’t load"
+        }
+        Row(Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 48.dp).background(colors.page, colors.box)
+            .border(1.dp, colors.edge, colors.box).clickable(role = Role.Button) {
+                app.open(AchievementsScreen(name, if (pending) null else trophies, ::earned, loadOnOpen = pending))
+            }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Crown, colors.accent, Modifier.padding(end = 10.dp), 18.dp)
+            Column(Modifier.weight(1f)) {
+                Label("Achievements", size = 15, weight = FontWeight.Bold, lines = if (large) 2 else 1)
+                if (large) Label(won, size = 13, color = colors.quiet, lines = 1)
+            }
+            if (!large) Label(won, size = 13, color = colors.quiet, lines = 1)
+            Icon(Icons.Right, colors.quiet, Modifier.padding(start = 8.dp), 17.dp)
         }
     }
 

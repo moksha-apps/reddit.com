@@ -24,11 +24,11 @@ enum class Swipe(val label: String, val glyph: Glyph) {
     UPVOTE("Upvote", Icons.VoteUp), DOWNVOTE("Downvote", Icons.VoteDown), SAVE("Save", Icons.Bookmark), REPLY("Reply", Icons.Reply), OFF("Nothing", Icons.Close)
 }
 
-/** What a swipe does to [id], and that it leads to Reddit when only Reddit's own page can do it. */
-private fun Swipe.said(id: String, held: Held) = when (this) {
-    Swipe.UPVOTE -> if (id.startsWith("t3_")) label else "$label on Reddit"
-    Swipe.DOWNVOTE -> "$label on Reddit"
-    Swipe.SAVE -> if (held.saved) "Remove from saved on Reddit" else "$label on Reddit"
+/** Describe the actual toggle the reader is about to request. */
+private fun Swipe.said(held: Held) = when (this) {
+    Swipe.UPVOTE -> if (held.vote == 1) "Take back upvote" else label
+    Swipe.DOWNVOTE -> if (held.vote == -1) "Take back downvote" else label
+    Swipe.SAVE -> if (held.saved) "Remove from saved" else label
     else -> label
 }
 
@@ -64,7 +64,7 @@ fun Swipes(app: App, live: Live, id: String, act: (Swipe) -> Unit, content: @Com
             if (right) Arrangement.Start else Arrangement.End, Alignment.CenterVertically) {
             val ink = if (armed) colors.onStrong else colors.text
             Icon(chosen.glyph, ink, Modifier.padding(end = 8.dp), 22.dp)
-            Label(chosen.said(id, live.marks.of(id)), size = 14, color = ink, weight = FontWeight.Bold, lines = 1)
+            Label(chosen.said(live.marks.of(id)), size = 14, color = ink, weight = FontWeight.Bold, lines = 1)
         }
         Box(Modifier.graphicsLayer { translationX = shift.value }.background(colors.card).pointerInput(id, app.unproven) {
             if (app.unproven) return@pointerInput

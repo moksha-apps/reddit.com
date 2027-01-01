@@ -14,13 +14,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 
 /** What a post is made of. [word] is Reddit's own name for it. */
 enum class Kind(val label: String, val glyph: Glyph, val word: String) {
@@ -63,32 +61,33 @@ fun Flairs(flairs: List<Flair>, chosen: (Flair) -> Boolean, needed: Boolean, pic
 /** Where a post can go: the reader's own page, a community they joined, or any other they look for. */
 @Composable
 fun ColumnScope.Picking(app: App, live: Live, title: String, pick: (String) -> Unit) {
-    var filter by remember { mutableStateOf("") }
-    var others by remember { mutableStateOf<List<Community>>(emptyList()) }
-    var looking by remember { mutableStateOf(false) }
-    // The list keeps the most height it had, so the field stays where it is while fewer names match.
-    var tall by remember { mutableStateOf(0.dp) }
-    val density = LocalDensity.current
+    val hints = remember(live) { CommunityHints() }
+    val sheet = remember { app.sheet }
     val focus = LocalFocusManager.current
-    val words = filter.trim()
-    fun choose(name: String) { focus.clearFocus(); pick(name); app.hide() }
-    LaunchedEffect(Unit) { live.mine.start() }
-    LaunchedEffect(words) {
-        if (words.length < 2) { others = emptyList(); looking = false; return@LaunchedEffect }
-        looking = true
-        delay(Motion.typing)
-        live.reader.read("search", "at" to Site.search(words, "communities", "", "", "")).let { if (it.good) others = it.rows.filterIsInstance<Community>() }
-        looking = false
+    val words = hints.text.trim()
+    fun active() = app.front && !app.away && app.sheet === sheet && app.question == null && app.live === live
+    fun choose(name: String) {
+        if (!active() || live.account.stand == null) return
+        focus.clearFocus()
+        pick(name)
+        app.hide()
     }
+    LaunchedEffect(live) { live.mine.start() }
+    val suggestions = hints.suggestions(live, limit = 32, eligible = ::active)
     SheetTitle(title)
-    Field(filter, { filter = it }, "Find a community", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), one = true, glyph = Icons.Search, capitals = false)
+    Field(hints.text, { hints.text = it }, "Find a community", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), one = true, glyph = Icons.Search, capitals = false)
     val mine = live.mine.communities.filter { it.name.contains(words, true) }
-    val rest = others.filter { found -> mine.none { it.id == found.id } }
-    LazyColumn(Modifier.weight(1f, false).heightIn(min = tall).onSizeChanged { with(density) { it.height.toDp() }.let { now -> if (now > tall) tall = now } }) {
+    val rest = suggestions.rows.filter { found -> mine.none { it.id == found.id } }
+    // Reserve the available space from the first layout. The keyboard and field stay above the same list.
+    LazyColumn(Modifier.weight(1f)) {
         if (words.isEmpty()) live.account.self?.let { self -> item("self") { Place("u/${self.name}", "Your profile", live.mine.picture, false) { choose("u_${self.name}") } } }
-        items(mine, { it.id }) { one -> Place("r/${one.name}", "Joined", one.icon, true, Modifier.animateItem()) { choose(one.name) } }
-        items(rest, { it.id }) { one -> Place("r/${one.name}", one.text, one.icon, true, Modifier.animateItem()) { choose(one.name) } }
-        if (looking || !live.mine.loaded && !live.mine.failed) item("wait") { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Ring() } }
+        items(mine, { it.id }) { one -> Place("r/${one.name}", "Joined", one.icon, true) { choose(one.name) } }
+        items(rest, { it.id }) { one -> Place("r/${one.name}", one.text, one.icon, true) { choose(one.name) } }
+        if (suggestions.loading || !live.mine.loaded && !live.mine.failed) item("wait") { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Ring() } }
+        else if (suggestions.failed) item("failed") {
+            if (suggestions.blocked) Label("Community search is unavailable. You can still pick a joined community.", Modifier.padding(16.dp), 15, colors.quiet)
+            else SheetRow("Retry community search", Icons.Reload, action = hints::retry)
+        }
         else if (words.length > 1 && mine.isEmpty() && rest.isEmpty()) item("none") { Blank("No community by that name", "Check the spelling, or try fewer letters.", art = Art.DUNES) }
     }
 }

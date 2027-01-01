@@ -2,7 +2,6 @@ package applet
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,7 +20,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
@@ -30,7 +28,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -40,8 +37,16 @@ enum class Order(val label: String, val detail: String = "") {
 }
 
 /** A post with its conversation. [comment] shows only one comment and what is under it. */
-class ThreadScreen(val id: String, sub: String = "", private val comment: String = "", start: Post? = null) : Screen {
-    override val key = "thread:$id:$comment"
+class ThreadScreen(
+    val id: String,
+    sub: String = "",
+    private val comment: String = "",
+    start: Post? = null,
+    private val commentsFirst: Boolean = false,
+    private val article: Boolean = false,
+    private val initialOrder: Order? = null,
+) : Screen {
+    override val key = "thread:$id:$comment:$initialOrder"
     override val address get() = post?.path.orEmpty()
     override val bare = true
 
@@ -53,15 +58,26 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private val taking = mutableStateMapOf<String, Boolean>()
     private var search by mutableStateOf(false)
     private var query by mutableStateOf("")
+    private data class Anchor(val key: Any, val index: Int, val offset: Int)
+    private var beforeSearch: Anchor? = null
     private var authorOnly by mutableStateOf(false)
     private var autoFold by mutableStateOf(false)
     private var initialized = false
     /** This visit is in the history, or was kept out of it. */
     private var noted = false
     private var order by mutableStateOf<Order?>(null)
+    private data class Request(val sort: Order?, val reloadPost: Boolean)
+    private var pending by mutableStateOf<Request?>(null)
+    private val pendingOrder get() = pending?.sort
+    // Retry needs both the selected order and the reader's request to refresh the post.
+    private var failedRequest by mutableStateOf<Request?>(null)
+    private val failed get() = failedRequest != null
+    private var attempt = 0L
+    private var revision by mutableLongStateOf(0L)
+    private var refreshed = 0L
+    private var complete = false
     private var loading by mutableStateOf(false)
     private var loaded by mutableStateOf(false)
-    private var failed by mutableStateOf(false)
     private var missing by mutableStateOf(false)
     /** The reader wants the comments of a post its author took down. */
     private var anyway by mutableStateOf(false)
@@ -73,62 +89,101 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     private val branches = mutableSetOf<Job>()
     /** The next screen of comments is built between frames, before the first slide needs it, and those just left stay built. */
     @OptIn(ExperimentalFoundationApi::class)
-    private val state = LazyListState(cacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = .3f))
+    private val state = LazyListState(cacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = .3f)).apply {
+        // Anchor at the sort bar from the first layout. A later network response must never move a reader back there.
+        if (commentsFirst) requestScrollToItem(1)
+    }
     /**
      * Works out the next list away from the main thread, one change after another, and shows it in one step together with
      * what [also] does. Null changes nothing.
      */
-    private suspend fun change(also: () -> Unit = {}, next: Talk.() -> Talk?) = lane.withLock {
+    private suspend fun change(also: () -> Unit = {}, current: () -> Boolean = { true }, next: Talk.() -> Talk?) = lane.withLock {
+        if (!current()) return@withLock
         val made = withContext(Dispatchers.Default) { talk.next() } ?: return@withLock
-        Snapshot.withMutableSnapshot { talk = made; also() }
+        if (current()) Snapshot.withMutableSnapshot { talk = made; also() }
     }
 
-    private fun load(live: Live, again: Boolean = false): Job {
+    /** Keep the accepted conversation through refresh and sort. Only the latest request may change it or end loading. */
+    private fun load(live: Live, again: Boolean = false, sort: Order? = pendingOrder ?: order): Job {
+        val request = ++attempt
+        val desired = Request(sort, again || pending?.reloadPost == true || revision != refreshed)
+        pending = desired
+        val version = revision
+        val proof = live.account.stand
+        fun current() = request == attempt && version == revision && proof != null && live.account.stand == proof
         job?.cancel()
         drop()
         return live.scope.launch {
             loading = true
+            failedRequest = null
             missing = false
-            failed = false
             try {
                 coroutineScope {
                     val whole = async {
-                        if (post?.body != null && !again) return@async true
-                        val answer = live.reader.read("post", "id" to id)
+                        if (article || post?.body != null && !desired.reloadPost && version == refreshed) return@async
+                        val answer = live.reader.read("post", "id" to id, wanted = ::current)
                         val found = answer.rows.firstOrNull { it.id == id } as? Post
                         live.rest()
+                        if (!current()) return@async
                         Snapshot.withMutableSnapshot {
-                            if (found != null) { live.marks.take(listOf(found)); hold { post = found; sub = found.sub } } else if (post == null) { if (answer.good || answer.status == "gate") missing = true else failed = true }
+                            if (found != null) {
+                                live.marks.take(listOf(found))
+                                hold { post = found; sub = found.sub }
+                            } else if (post == null) {
+                                if (answer.good || answer.status == "gate") missing = true else failedRequest = desired
+                            }
                             asked = true
                         }
-                        found != null
                     }
                     if (sub.isEmpty()) whole.await()
+                    if (!current()) return@coroutineScope
                     if (sub.isEmpty()) {
-                        // Without its community the comments have no address here. The foot offers another try, or Reddit.
-                        if (post != null) failed = true
+                        if (post != null) failedRequest = desired
                         return@coroutineScope
                     }
+                    val url = if (comment.isEmpty()) Site.thread(sub, id, sort?.name.orEmpty()) else Site.branch(sub, id, comment)
                     var first: Job? = null
-                    val answer = live.reader.read("thread", "at" to if (comment.isEmpty()) Site.thread(sub, id, order?.name.orEmpty()) else Site.branch(sub, id, comment)) { part ->
-                        first = launch { live.rest(); if (!loaded || again) put(live, part) }
+                    val preview: ((Answer) -> Unit)? = if (loaded) null else { part ->
+                        if (part.good && current()) first = launch {
+                            live.rest()
+                            if (!loaded) put(live, part, sort, ::current)
+                        }
                     }
+                    val answer = live.reader.read("thread", "at" to url, wanted = ::current, early = preview)
                     live.rest()
-                    first?.cancel()
-                    if (answer.good) put(live, answer) else if (answer.status == "gate" || answer.code == 404) {
-                        if (post == null) missing = true else failed = true
-                    } else failed = true
+                    first?.cancelAndJoin()
+                    if (!current()) return@coroutineScope
+                    if (answer.good) {
+                        put(live, answer, sort, ::current)
+                        if (current()) complete = true
+                    } else if (post == null && (answer.status == "gate" || answer.code == 404)) missing = true
+                    else failedRequest = desired
                 }
-            } finally { loading = false }
+            } finally {
+                if (request == attempt) {
+                    if (current() && isActive) {
+                        refreshed = version
+                        pending = null
+                    }
+                    loading = false
+                    if (!current() && !loaded && !live.account.covered) failedRequest = desired
+                }
+            }
         }.also { job = it }
     }
 
+    private fun retry(live: Live) {
+        val request = failedRequest ?: return
+        load(live, request.reloadPost, request.sort)
+    }
+
     /** How many rows of the list come before the first comment. */
-    private fun above() = if (search || comment.isNotEmpty()) 1 else if (post == null) 0 else 2
+    private val hasHeader get() = post != null || commentsFirst && !failed && !missing
+    private fun above() = if (article || search || comment.isNotEmpty()) 1 else if (hasHeader) 2 else 0
 
     /** The place in the list of the comment, the sort bar or the foot with this [key], or -1. */
     private fun place(key: Any): Int = when (key) {
-        "sort" -> if (search || post == null || comment.isNotEmpty()) -1 else above() - 1
+        "sort" -> if (search || !hasHeader || comment.isNotEmpty()) -1 else above() - 1
         "foot" -> above() + talk.shown.size
         else -> talk.shown.indexOfFirst { it.row.id == key }.let { if (it < 0) -1 else it + above() }
     }
@@ -149,14 +204,14 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         if (kept !== seen.first() || at != kept.index) state.requestScrollToItem(at, -kept.offset)
     }
 
-    private suspend fun put(live: Live, answer: Answer) {
+    private suspend fun put(live: Live, answer: Answer, sort: Order?, current: () -> Boolean) {
         var fresh = emptyList<Branch>()
         change({
             live.marks.take(fresh)
-            if (order == null) order = Order.entries.find { it.name == answer.head.optString("sort").uppercase() }
+            order = sort ?: Order.entries.find { it.name == answer.head.optString("sort").uppercase() }
             closed = answer.head.optBoolean("closed")
             loaded = true
-        }) {
+        }, current) {
             fresh = answer.rows.filterIsInstance<Branch>().distinctBy { it.id }
             val shut = fresh.filter { it is Remark && (it.folded || autoFold && it.mod) && it.id !in folded }
             with(rows = fresh, folded = folded + shut.associate { it.id to true })
@@ -165,20 +220,27 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
 
     private fun take(app: App, live: Live, more: More) {
         if (taking[more.id] == true) return
+        if (loading) { app.tell("Wait for the comments to finish loading."); return }
+        val proof = live.account.stand ?: return
+        val request = attempt
+        fun current() = request == attempt && live.account.stand == proof
         taking[more.id] = true
         val branch = live.scope.launch {
-            val answer = live.reader.read("more", "at" to more.at, "post" to id, "form" to JSONObject(more.form))
-            taking.remove(more.id)
-            if (!answer.good) { app.tell("Couldn’t load more replies"); return@launch }
-            var fresh = emptyList<Branch>()
-            change({ live.marks.take(fresh) }) {
-                val at = rows.indexOfFirst { it.id == more.id }
-                // Another load may have put a newer row with the same id here.
-                if ((rows.getOrNull(at) as? More)?.at != more.at) return@change null
-                val known = rows.mapTo(HashSet()) { it.id }.apply { remove(more.id) }
-                fresh = answer.rows.filterIsInstance<Branch>().distinctBy { it.id }.map { if (it is More && it.id in known || it is More && it.id == more.id) it.copy(id = "${it.id}:${more.id}") else it }.filter { known.add(it.id) }
-                with(rows = rows.subList(0, at) + fresh + rows.subList(at + 1, rows.size))
-            }
+            try {
+                val answer = live.reader.read("more", "at" to more.at, "post" to id, "form" to JSONObject(more.form), wanted = ::current)
+                if (!current()) return@launch
+                if (!answer.good) { app.tell("Couldn’t load more replies"); return@launch }
+                var fresh = emptyList<Branch>()
+                change({ live.marks.take(fresh) }, ::current) {
+                    val at = rows.indexOfFirst { it === more }
+                    if (at < 0) return@change null
+                    val known = rows.mapTo(HashSet()) { it.id }
+                    fresh = answer.rows.filterIsInstance<Branch>().distinctBy { it.id }.map {
+                        if (it is More && it.id in known) it.copy(id = "${it.id}:${more.id}") else it
+                    }.filter { known.add(it.id) }
+                    with(rows = rows.subList(0, at) + fresh + rows.subList(at + 1, rows.size))
+                }
+            } finally { if (request == attempt) taking.remove(more.id) }
         }
         branches += branch
         branch.invokeOnCompletion { branches -= branch }
@@ -190,7 +252,26 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         taking.clear()
     }
 
-    override fun close(app: App) { job?.cancel(); drop() }
+    private fun pause() {
+        attempt++
+        job?.cancel()
+        drop()
+        // The accepted order still describes the visible rows. Keep the interrupted choice for return.
+        loading = false
+    }
+
+    override fun close(app: App) = pause()
+
+    /** A comment search has its own position. Close it to return to the same comment or its nearest surviving neighbor. */
+    internal fun searchComments() {
+        if (search) return
+        beforeSearch = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == state.firstVisibleItemIndex }?.let {
+            Anchor(it.key, it.index, state.firstVisibleItemScrollOffset)
+        }
+        authorOnly = false
+        search = true
+        state.requestScrollToItem(0)
+    }
 
     override val steady get() = search
     override fun back(app: App): Boolean {
@@ -200,32 +281,47 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         return true
     }
 
-    /** Reads everything again after the reader was on Reddit, where they may have voted or written. */
-    fun reload(live: Live) = load(live, true)
+    /** A reply can invalidate several visits. Each reads once when it next comes to the front. */
+    fun reload() { revision++ }
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        LaunchedEffect(Unit) {
+        val visible = LocalFront.current.value && app.front && !app.away && !live.account.covered &&
+            article == (app.linked != null)
+        val proof = live.account.stand
+        LaunchedEffect(visible, proof, revision) {
+            if (!visible || proof == null) { pause(); return@LaunchedEffect }
             if (!initialized) {
                 initialized = true
                 autoFold = live.data.read("foldMods") != "false"
-                if (comment.isEmpty()) order = applet.Order.entries.find { it.name == live.data.read("commentOrder") }
+                if (comment.isEmpty()) order = initialOrder ?: applet.Order.entries.find { it.name == live.data.read("commentOrder") }
             }
-            if (!loaded && !loading) load(live)
+            val interrupted = pending
+            when {
+                interrupted != null -> load(live, interrupted.reloadPost, interrupted.sort)
+                revision != refreshed -> load(live, true)
+                !complete && !loading && !failed && !missing -> load(live)
+                else -> Unit
+            }
         }
-        val visible = LocalFront.current.value && app.front && !app.away && !live.account.covered
-        // It counts as opened once its title can be read in front with nothing over it. Back only shows it from below, and a
-        // later clear is not undone by coming back to it.
+        // A visit begins with either the visible post or an explicit request to read this discussion.
         val open by remember { derivedStateOf { app.shows(this@ThreadScreen) } }
-        // One thread of comments and a search stand without the post, so nobody has read it there.
         val headed by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.any { it.key == "post" } } }
-        val readable = open && headed && !missing && post?.let { asked || live.marks.of(it.id).known } == true
+        val reading = headed || commentsFirst && loaded && !search && !taken
+        val readable = open && reading && !missing && post?.let { asked || live.marks.of(it.id).known } == true
         LaunchedEffect(readable) {
             if (readable && !noted) post?.let { noted = true; live.scope.launch(start = CoroutineStart.UNDISPATCHED) { live.data.opened(it, live.marks.of(it.id)) } }
         }
-        LaunchedEffect(query, authorOnly) {
-            val term = query.trim()
-            change { if (this.term == term && writer == authorOnly) null else with(term = term, writer = authorOnly) }
+        LaunchedEffect(query, authorOnly, search) {
+            val word = query.trim()
+            val only = authorOnly
+            change { if (term == word && writer == only) null else with(term = word, writer = only) }
+            if (search) state.requestScrollToItem(0)
+            else beforeSearch?.let { kept ->
+                beforeSearch = null
+                val index = place(kept.key).takeIf { it >= 0 } ?: kept.index
+                state.requestScrollToItem(index.coerceAtMost(above() + talk.shown.size), kept.offset)
+            }
         }
         LaunchedEffect(order, visible, failed) {
             if (visible && !failed && order == applet.Order.LIVE && comment.isEmpty()) {
@@ -235,40 +331,45 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                 }
             }
         }
-        LaunchedEffect(post?.waits == true, visible) {
+        LaunchedEffect(post?.waits == true, visible, proof) {
             var left = 20
-            while (visible && post?.waits == true && left-- > 0) {
+            while (visible && proof != null && post?.waits == true && left-- > 0) {
                 delay(6_000)
-                if (app.visits.top !== this@ThreadScreen || !app.front || app.away || live.account.covered) break
-                val found = live.reader.read("post", "id" to id).rows.firstOrNull() as? Post ?: continue
-                if (!found.waits) { live.marks.take(listOf(found)); post = found }
+                val waiting = post
+                val request = attempt
+                fun current() = app.visits.top === this@ThreadScreen && app.front && !app.away &&
+                    request == attempt && waiting === post && live.account.stand == proof
+                if (!current()) break
+                if (loading) continue
+                val found = live.reader.read("post", "id" to id, wanted = ::current).rows.firstOrNull { it.id == id } as? Post ?: continue
+                if (current() && !found.waits) { live.marks.take(listOf(found)); post = found }
             }
         }
-        val scope = rememberCoroutineScope()
+        val matching = talk.term == query.trim() && talk.writer == authorOnly
         val pull = rememberPull(app) { load(live, true).join() }
         val reels = remember { Reels() }
         reels.Watch(app, state)
-        val top = topInset()
+        val top = if (article) 0.dp else topInset()
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).nestedScroll(pull)) {
                 CompositionLocalProvider(LocalReels provides reels) {
-                    LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         val post = post
                         if (missing) item { Blank("This post isn’t here", "It may have been deleted, or it is in a community you can’t see.", art = Art.STRATA, action = "Go back") { app.back() } }
                         else if (taken) item { Blank(Bare("Reddit doesn’t show this post", post?.removed.orEmpty().trim().trimEnd('.').ifEmpty { "What was here can’t be seen" } + ". The comments may still open.", Art.STRATA, other = "See comments", also = { anyway = true })) }
-                        else if (post == null && !failed && comment.isEmpty()) item { Bones(count = 1, pictures = false) }
+                        else if (post == null && !failed && !search && comment.isEmpty()) item("post", "post") { Bones(count = 1, pictures = false) }
                         if (search) item("found") {
-                            Wide { if (query.isNotBlank()) Eyebrow(counted(talk.shown.size.toLong(), "comment")) else Label("Type a word to find it in the comments that are loaded.", Modifier.padding(16.dp), 15, colors.quiet) }
+                            Wide { if (!matching) Ring(Modifier.padding(16.dp)) else if (query.isNotBlank()) Eyebrow(counted(talk.shown.size.toLong(), "comment")) else Label("Type a word to find it in the comments that are loaded.", Modifier.padding(16.dp), 15, colors.quiet) }
                         } else if (!taken) {
                             // One thread stands without its post, which is a tap away under All comments.
                             if (comment.isNotEmpty()) { if (!missing) item("single") { Wide { Banner("You’re looking at one thread.", glyph = Icons.Comment, action = "All comments") { app.open(ThreadScreen(id, sub, start = this@ThreadScreen.post)) } } } }
-                            else if (post != null) {
-                                item("post", "post") { Wide { Head(app, live, post) } }
+                            else if (hasHeader) {
+                                if (!article && post != null) item("post", "post") { Wide { Head(app, live, post) } }
                                 item("sort", "sort") { Wide { Order(app, live, post) } }
                             }
                         }
-                        if (!taken && (!search || talk.term.isNotEmpty())) items(talk.shown, { it.row.id }, { it.row.javaClass }) { one ->
-                            Box((if (LocalSeen.current.value) Modifier.animateItem(Motion.fade(), Motion.grow(), Motion.press()) else Modifier).widthIn(max = 720.dp).fillMaxWidth()) {
+                        if (matching && !taken && (!search || talk.term.isNotEmpty())) items(talk.shown, { it.row.id }, { it.row.javaClass }) { one ->
+                            Box(Modifier.animateItem(null, Motion.grow(), Motion.press()).widthIn(max = 720.dp).fillMaxWidth()) {
                                 when (val row = one.row) {
                                     is Remark -> Comment(app, live, row, one)
                                     is More -> if (row.at.isEmpty()) Link(row, "More replies on Reddit") { app.reveal(address.ifEmpty { "/comments/${id.removePrefix("t3_")}/" }, "Reddit") } else Link(row, if (taking[row.id] == true) "Loading…" else if (row.count > 0) "${row.count} more ${if (row.count == 1) "reply" else "replies"}" else "More replies") { take(app, live, row) }
@@ -277,10 +378,10 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                                 }
                             }
                         }
-                        if (!taken && (post != null || failed || comment.isNotEmpty() && !missing) && !(search && query.isBlank())) item("foot", "foot") {
+                        if (matching && !taken && (hasHeader || failed || comment.isNotEmpty() && !missing) && !(search && query.isBlank())) item("foot", "foot") {
                             when {
-                                failed -> Failure("The comments didn’t load", "Check your connection, then try again.", open = if (address.isEmpty()) null else ({ app.reveal(address, "Reddit") })) { load(live) }
-                                !loaded -> Bones(count = 2, posts = false)
+                                failed && (!loaded || comment.isNotEmpty() || !hasHeader) -> Failure("The comments didn’t load", "Check your connection, then try again.", open = if (address.isEmpty()) null else ({ app.reveal(address, "Reddit") })) { retry(live) }
+                                !loaded -> Bones(if (commentsFirst) Modifier.fillParentMaxHeight() else Modifier, count = 2, posts = false)
                                 talk.shown.isEmpty() && (talk.writer || talk.term.isNotEmpty()) -> Blank("No comments match", "Only comments that are already loaded are searched.", art = Art.STRATA, action = "Show all comments") { authorOnly = false; query = ""; search = false }
                                 talk.rows.isEmpty() -> Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 26.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
                                     Label("No comments yet", size = 17, weight = FontWeight.Bold)
@@ -291,31 +392,10 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                     }
                 }
                 PullRing(pull, top)
-                // It comes while the end of the post still shows, as long as there is another comment to go to.
-                val past by remember { derivedStateOf { state.firstVisibleItemIndex.let { at -> (at > 0 || state.firstVisibleItemScrollOffset > 0) && talk.tops > if (at > above() - 1) 1 else 0 } } }
-                if (live.data.read("jump") != "false") {
-                    val touch = LocalHapticFeedback.current
-                    val shown = past && !search
-                    // Out of sight it is built and drawn once the comments are there and nothing moves, so the first scroll only shows it.
-                    var built by remember { mutableStateOf(false) }
-                    LaunchedEffect(Unit) {
-                        snapshotFlow { open && talk.tops > 1 }.first { it }
-                        repeat(2) { withFrameNanos { } }
-                        app.visits.rest()
-                        built = true
-                    }
-                    if (shown || built) {
-                        val here = animateFloatAsState(if (shown) 1f else 0f, if (shown) Motion.quick() else Motion.press(), label = "next")
-                        Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).graphicsLayer {
-                            if (here.value == 0f && !shown) aside() else { alpha = here.value; scaleX = .85f + .15f * here.value; scaleY = scaleX }
-                        }.leaves { !shown }.size(52.dp).clip(colors.button).background(Brush.verticalGradient(0f to colors.gold[0], .48f to colors.gold[1], 1f to colors.gold[2])).border(1.dp, colors.goldEdge, colors.button)
-                            .combinedClickable(role = Role.Button, onClickLabel = "Next top comment", onLongClickLabel = "Previous top comment", onLongClick = { touch.performHapticFeedback(HapticFeedbackType.LongPress); scope.launch { next(-1) } }) { scope.launch { next(1) } }
-                            .semantics { contentDescription = "Next top comment" }, Alignment.Center) { Icon(Icons.Down, colors.onChip) }
-                    }
-                }
             }
             if (!search && !taken) Bar(app, live)
         }
+        if (article) return
         AnimatedContent(search, transitionSpec = { Motion.swap() }, label = "bar") { on ->
             // The bar on its way out takes nothing any more, and gives the cursor back at once.
             val out = Modifier.leaves { on != search }
@@ -348,7 +428,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         if (talk.folded.any { it.value }) SheetRow("Open all replies", Icons.Plus) { live.scope.launch { change { with(folded = folded.mapValues { false }) } }; app.hide() }
         if (post != null && !post.gone) SheetRow(if (authorOnly) "Show everyone’s comments" else "Show only u/${post.author}’s comments", Icons.Person) { authorOnly = !authorOnly; app.hide() }
         val held = live.marks.of(id)
-        SheetRow(if (held.followed) "Stop following new comments" else "Follow new comments", if (held.followed) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(id, "follow this", "Follow post") }
+        SheetRow(if (held.followed) "Stop following new comments" else "Follow new comments", if (held.followed) Icons.BellOff else Icons.Bell) { live.marks.follow(id) }
         SheetRow("Reload comments", Icons.Reload) { app.hide(); load(live, true) }
         if (address.isNotEmpty()) SheetRow("Open original page", Icons.Globe) { app.reveal(address, "Reddit") }
     }
@@ -356,16 +436,44 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     @Composable
     private fun Wide(content: @Composable () -> Unit) = Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { content() }
 
-    /** Moves to the next comment that answers the post itself, or back to the one before. */
-    private suspend fun next(way: Int) {
+    /** Keep the jump target beside the composer so it cannot intercept a vote, Search or Thread options. */
+    @Composable
+    private fun Jump() {
+        val scope = rememberCoroutineScope()
+        val touch = LocalHapticFeedback.current
+        val direction by remember { derivedStateOf {
+            val last = talk.roots.lastOrNull()
+            when {
+                last == null -> 0
+                state.canScrollForward && state.firstVisibleItemIndex < last + above() -> 1
+                state.canScrollBackward -> -1
+                else -> 0
+            }
+        } }
+        if (direction == 0) return
+        val down = direction > 0
+        val label = if (down) "Next top comment" else "Back to the start of comments"
+        Box(Modifier.padding(start = 12.dp).size(48.dp).clip(colors.button)
+            .background(Brush.verticalGradient(0f to colors.gold[0], .48f to colors.gold[1], 1f to colors.gold[2]))
+            .border(1.dp, colors.goldEdge, colors.button)
+            .combinedClickable(role = Role.Button, onClickLabel = label, onLongClickLabel = "Previous top comment",
+                onLongClick = { touch.performHapticFeedback(HapticFeedbackType.LongPress); scope.launch { jump(previous = true) } },
+                onClick = { scope.launch { jump(previous = false) } })
+            .semantics { contentDescription = label }, Alignment.Center) {
+            Icon(if (down) Icons.Down else Icons.Up, colors.onChip)
+        }
+    }
+
+    private suspend fun jump(previous: Boolean) {
         val before = above()
-        // The first row under the bar is where the reader is now.
-        val now = state.layoutInfo.visibleItemsInfo.firstOrNull { it.offset + it.size > 4 }
-        val index = now?.index ?: 0
-        val shown = talk.shown
-        val tops = shown.indices.filter { shown[it].row.let { row -> row is Remark && row.depth == 0 } }.map { it + before }
-        val at = if (way > 0) tops.firstOrNull { it > index } else tops.lastOrNull { it < index || it == index && (now?.offset ?: 0) < -4 }
-        if (at != null) state.animateScrollToItem(at) else if (way < 0) state.animateScrollToItem(before - 1)
+        val index = state.firstVisibleItemIndex - before
+        val roots = talk.roots
+        val target = when {
+            previous -> roots.lastOrNull { it < index || it == index && state.firstVisibleItemScrollOffset > 4 }
+            state.canScrollForward -> roots.firstOrNull { it > index }
+            else -> null
+        }
+        state.animateScrollToItem((before + (target ?: -1)).coerceAtLeast(0))
     }
 
     /** Folds or opens a comment. One that starts above the screen comes into view, so the reader sees what closed. */
@@ -388,7 +496,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
             if (covered) {
                 if (post.media == null && !post.bare) Cover(app, held, Modifier.padding(horizontal = 16.dp)) { app.bare[id] = Unit }
             }
-            else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = app::follow, show = app.lifting()) }
+            else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = { app.article(post, it) }, show = app.lifting()) }
             else if (post.text.isNotEmpty()) Label(post.text, Modifier.padding(horizontal = 16.dp), 16, height = 23f)
             // The rest of the post and its buttons come together, so what the reader is about to press does not move away.
             if (post.body == null && !asked) { Coming(!covered && post.text.isNotEmpty()); return@Column }
@@ -408,17 +516,30 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
     }
 
     @Composable
-    private fun Order(app: App, live: Live, post: Post) = Column {
+    private fun Order(app: App, live: Live, post: Post?) = Column {
         Row(Modifier.fillMaxWidth().background(colors.unread).ruled().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val now = order ?: applet.Order.CONFIDENCE
             Chip(now.label, glyph = Icons.Sort, more = true) {
-                app.show { SheetTitle("Sort comments"); for (one in applet.Order.entries) SheetChoice(one.label, one == now, detail = one.detail) { app.hide(); if (order != one) { order = one; loaded = false; live.scope.launch { change { with(rows = emptyList()) }; load(live) } } } }
+                app.show {
+                    SheetTitle("Sort comments")
+                    for (one in applet.Order.entries) SheetChoice(one.label, one == (pendingOrder ?: now), detail = one.detail) {
+                        app.hide()
+                        if ((pendingOrder ?: order) != one || failed) load(live, sort = one)
+                    }
+                }
             }
+            if (loading && loaded) Ring(Modifier.padding(start = 10.dp), size = 18.dp)
             Spacer(Modifier.weight(1f))
-            Tap(Icons.Search, "Search comments", tint = colors.quiet) { authorOnly = false; search = true }
+            if (article) Tap(Icons.Full, "Open full discussion", tint = colors.quiet) { app.linked?.full() }
+            Tap(Icons.Search, "Search comments", tint = colors.quiet) {
+                if (article) app.linked?.full(search = true) else searchComments()
+            }
             Tap(Icons.Dots, "Thread options", tint = colors.quiet) { options(app, live) }
         }
-        if (authorOnly) Banner("Only u/${post.author}’s comments", glyph = Icons.Person, action = "Show all") { authorOnly = false }
+        if (failed && loaded) Banner("Couldn’t refresh. Showing earlier comments.", glyph = Icons.Warn, action = "Retry") {
+            retry(live)
+        }
+        if (authorOnly && post != null) Banner("Only u/${post.author}’s comments", glyph = Icons.Person, action = "Show all") { authorOnly = false }
         if (order == applet.Order.LIVE) Row(Modifier.fillMaxWidth().background(colors.unread).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(9.dp).background(colors.danger, CircleShape))
             Label("Live · refreshes every 30 seconds while you’re at the top", Modifier.padding(start = 8.dp), 14, weight = FontWeight.Bold)
@@ -521,6 +642,7 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
                                 }
                                 Votes(held, row.hidden, { app.vote(live, row.id, it, post?.archived == true) }, height = 36.dp, shut = post?.archived == true)
                             }
+                            if (!gone) CheckChange(live, row.id, side = 0)
                         }
                     }
                     // Only a comment that was folded or opened here needs something to move. The rest are built without it.
@@ -556,11 +678,16 @@ class ThreadScreen(val id: String, sub: String = "", private val comment: String
         val post = post ?: return
         val shut = when { post.locked -> "Moderators have locked this post. No new comments."; post.archived || closed -> "This post is archived. No new comments."; else -> null }
         val edge = colors.line
-        Row(Modifier.fillMaxWidth().background(colors.page).drawBehind { drawRect(edge, size = Size(size.width, 1.dp.toPx())) }.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 44.dp)
-            .then(if (shut != null) Modifier else Modifier.clip(colors.box).background(colors.card).border(1.dp, colors.edge, colors.box).clickable(role = Role.Button) { answer(app) }.padding(horizontal = 12.dp)), verticalAlignment = Alignment.CenterVertically) {
-            if (shut != null) Icon(Icons.Lock, colors.quiet, Modifier.padding(end = 9.dp), 19.dp)
-            else Avatar(live.mine.picture, 26.dp, Modifier.padding(end = 10.dp), live.account.self?.name.orEmpty())
-            Label(shut ?: "Add a comment", size = 15, color = colors.quiet)
+        Row(Modifier.fillMaxWidth().background(colors.page).drawBehind { drawRect(edge, size = Size(size.width, 1.dp.toPx())) }
+            .then(if (article) Modifier else Modifier.navigationBarsPadding()).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val compose = Modifier.clip(colors.box).background(colors.card).border(1.dp, colors.edge, colors.box)
+                .clickable(role = Role.Button) { answer(app) }.padding(horizontal = 12.dp)
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).then(if (shut == null) compose else Modifier), verticalAlignment = Alignment.CenterVertically) {
+                if (shut != null) Icon(Icons.Lock, colors.quiet, Modifier.padding(end = 9.dp), 19.dp)
+                else Avatar(live.mine.picture, 26.dp, Modifier.padding(end = 10.dp), live.account.self?.name.orEmpty())
+                Label(shut ?: "Add a comment", size = 15, color = colors.quiet)
+            }
+            if (!article && live.data.read("jump") != "false") Jump()
         }
     }
 
@@ -576,8 +703,8 @@ private class Shown(val row: Branch, val under: Int = 0, val shut: Boolean = fal
 private class Talk(val rows: List<Branch> = emptyList(), val folded: Map<String, Boolean> = emptyMap(), val term: String = "", val writer: Boolean = false) {
     val parents = rows.filterIsInstance<Remark>().associateBy { it.id }
     val shown = if (term.isNotEmpty() || writer) found() else open()
-    /** How many of the lines answer the post itself. */
-    val tops = shown.count { it.row is Remark && it.row.depth == 0 }
+    /** Row indices for jump navigation, computed once when the visible conversation changes. */
+    val roots = shown.indices.filter { shown[it].row.let { row -> row is Remark && row.depth == 0 } }
 
     fun with(rows: List<Branch> = this.rows, folded: Map<String, Boolean> = this.folded, term: String = this.term, writer: Boolean = this.writer) = Talk(rows, folded, term, writer)
 
@@ -626,13 +753,14 @@ private fun RemarkSheet(app: App, live: Live, row: Remark, sub: String, postId: 
         SheetRow(if (held.replies) "Turn off reply notifications" else "Turn on reply notifications", if (held.replies) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(row.id, "change this", "Reply notifications") }
     }
     SheetRow("Share", Icons.Share) { act { app.share(row.path) } }
-    SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark, detail = THERE) { app.save(live, row.id) }
+    SheetRow(if (held.saved) "Remove from saved" else "Save", if (held.saved) Icons.BookmarkFill else Icons.Bookmark) { app.save(live, row.id) }
+    if (live.account.owner != null) SheetRow("Check saved status", Icons.Reload, detail = "Read only") { live.marks.inspectSaved(row.id) }
     SheetRow("Copy text", Icons.Copy) { act { app.copy(plain(row.body), "Text") } }
     SheetRow("Copy link", Icons.Link) { act { app.copy(Site.ORIGIN + row.path, "Link") } }
     SheetRow(if (shut) "Open thread" else "Fold thread", if (shut) Icons.Plus else Icons.Minus) { act(fold) }
     if (own) SheetRow("Delete", Icons.Trash, colors.danger, THERE) { live.marks.item(row.id, "delete this", "Delete comment") }
     else {
-        SheetRow(if (held.followed) "Stop following replies" else "Follow replies", if (held.followed) Icons.BellOff else Icons.Bell, detail = THERE) { live.marks.item(row.id, "follow this", "Follow comment") }
+        SheetRow(if (held.followed) "Stop following replies" else "Follow replies", if (held.followed) Icons.BellOff else Icons.Bell) { live.marks.follow(row.id) }
         SheetRow("See profile", Icons.Person) { app.open(ProfileScreen(row.author)) }
         SheetRow("Report on Reddit", Icons.Flag, colors.danger) { app.reveal(row.path, "Report this comment") }
     }

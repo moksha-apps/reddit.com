@@ -23,6 +23,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 
+/** Available only on ordinary feeds. Profile lists, search and conversations always retain access. */
+internal val LocalHideableFeed = staticCompositionLocalOf<Listing?> { null }
+
 /** One list Reddit gives in parts. It lives in its screen, so it is still there when the reader comes back. [arrange] may add headings to one part, or leave rows out. */
 @Stable
 class Listing(private val live: Live, private val kind: String, private val at: String, private vararg val fields: Pair<String, Any>,
@@ -72,6 +75,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
     /** The rows are the copy on this phone. */
     private var copied = false
     private var job: Job? = null
+    private var request = 0L
     private var lastRequest by mutableStateOf("")
     private var reconnect = false
     /** The last read ended because the account was not proven, not because of Reddit. It says nothing about the list, so it is done again. */
@@ -80,6 +84,23 @@ class Listing(private val live: Live, private val kind: String, private val at: 
     private val owner = live.account.ownerScope
     private val guest = live.account.phase == Phase.GUEST
     private fun sameOwner() = live.account.ownerScope == owner && guest == (live.account.phase == Phase.GUEST)
+
+    // Keep the row and its position. Never treat a temporary choice as deletion or a Reddit preference.
+    private val hidden = mutableStateMapOf<String, Any>()
+    fun hidden(id: String) = hidden[id]
+
+    fun hide(app: App, id: String) {
+        if (app.live !== live || !sameOwner() || id in hidden) return
+        if (live.account.stand == null) return app.tell("Couldn’t verify access to this feed. Try again in a moment.")
+        if (app.playback.current == id && !app.playback.stop()) return app.tell("Pause the video before hiding this post.")
+        val mark = Any()
+        hidden[id] = mark
+        app.tell("Post hidden in this feed", "Undo") { if (app.live === live) restore(id, mark) }
+    }
+
+    fun restore(id: String, mark: Any) {
+        if (sameOwner() && hidden[id] === mark) hidden.remove(id)
+    }
 
     fun start() { if (!failed && !loaded && !interrupted && job?.isActive != true) load("") }
     /** The next part. After an interruption the read that was cut short comes first, so nothing takes its place. */
@@ -106,36 +127,51 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         }
     }
     suspend fun refresh(): Boolean {
-        job?.cancelAndJoin()
+        if (!sameOwner()) return true
         if (popular) live.account.openPopular(refresh = true)
         load("")
-        job?.join()
-        return !failed
+        val refreshing = job
+        refreshing?.join()
+        // Only the current pull owns the error message.
+        return job !== refreshing || !failed
     }
     /** Reddit's first part is only a few posts, so the second is on its way before anybody scrolls. */
     fun fill() { if (!interrupted && lastRequest.isEmpty() && rows.size < 8 && !failed) more() }
     fun drop(id: String) { rows.removeAll { it.id == id } }
 
     private fun load(from: String) {
+        // A pull, a returning tab and a bookmark change can all request the first page together.
+        // Invalidate the old continuation before cancelling it, including its loading and retry flags.
+        val turn = ++request
+        job?.cancel()
         lastRequest = from
         interrupted = false
         job = live.scope.launch {
             loading = true
             try {
                 if (!sameOwner()) return@launch
-                var answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields)
+                val proof = live.account.stand
+                fun current() = turn == request && sameOwner() && (guest || proof != null && proof == live.account.stand)
+                fun interruptedRead(): Boolean {
+                    if (current()) return false
+                    if (turn == request) interrupted = !guest && sameOwner()
+                    return true
+                }
+                if (interruptedRead()) return@launch
+                var answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields, wanted = ::current)
+                if (interruptedRead()) return@launch
                 // One slow or dropped answer is common on a phone. The reader hears about it only when it happens twice.
                 if (!guest && answer.status == "error" && answer.code >= 500) {
                     delay(800)
-                    if (!sameOwner()) return@launch
-                    answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields)
+                    if (interruptedRead()) return@launch
+                    answer = live.reader.read(kind, "at" to from.ifEmpty { at }, *fields, wanted = ::current)
+                    if (interruptedRead()) return@launch
                 }
-                if (!guest && answer === Reader.FAILED && live.account.owner == null) { interrupted = sameOwner(); return@launch }
                 // Reddit can't be reached, which is not the same as Reddit refusing. Posts that are already here are newer than any copy.
                 val away = !answer.good && answer.status != "gate" && answer.code !in 400..499
-                val copy = if (feed != null && away && from.isEmpty() && (popular || copied || rows.isEmpty())) live.offline.open(feed) else null
+                val copy = if (feed != null && away && from.isEmpty() && (copied || rows.isEmpty())) live.offline.open(feed) else null
                 if (from.isEmpty()) live.rest()
-                if (!sameOwner()) return@launch
+                if (interruptedRead()) return@launch
                 Snapshot.withMutableSnapshot {
                     val notice = if (guestPage != null) guestRefusal(answer.status, answer.code) else null
                     refused = notice != null
@@ -143,7 +179,8 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                         else refused || !answer.good && answer.status != "gate"
                     closed = if (answer.status == "gate") answer.head.optString("text").ifEmpty { "closed" } else null
                     if (failed) {
-                        if (popular) {
+                        if (popular && !away) {
+                            // A network failure can keep the accepted list. A restriction cannot.
                             loaded = false
                             head = answer.head
                             ids.clear()
@@ -159,6 +196,10 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                             kind == "explore" && !strange -> "Communities didn’t load"
                             strange -> "This page couldn’t be read"
                             answer.code == 429 -> "Slow down a little"
+                            answer.status == "channel" -> "The reader disconnected"
+                            answer.status == "timeout" -> "Reddit took too long"
+                            answer.code == 404 -> "Reddit couldn’t find this page"
+                            answer === Reader.FAILED -> "The account check changed"
                             else -> "Reddit didn’t answer"
                         }
                         problem = when {
@@ -171,6 +212,11 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                             answer.code == 401 -> "Your sign-in expired. Sign in again on Reddit."
                             answer.code == 403 -> "Reddit restricted access. Open the original page for details."
                             answer.status == "stale" -> "The page changed. Refresh to load a new copy."
+                            answer.status == "channel" -> "Try again to reconnect this list."
+                            answer.status == "timeout" -> "Try again to load this list."
+                            answer === Reader.FAILED -> "Try again once your profile has loaded."
+                            answer.code == 404 -> "Try again or open the original page."
+                            answer.code in 400..499 -> "Reddit declined this request. Try again later."
                             kind == "explore" -> "Pull down or try again."
                             answer.code >= 500 -> "Your connection is fine. This is usually short."
                             else -> "Check your connection or try again in a moment."
@@ -187,14 +233,15 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                         return@withMutableSnapshot
                     }
                     if (from.isEmpty()) { ids.clear(); rows.clear(); head = answer.head; loaded = true; copied = false; came = System.currentTimeMillis() }
-                    live.marks.take(answer.rows)
+                    val saved = !guest && live.account.self?.name?.let { at.equals(Site.user(it, "saved"), true) } == true
+                    live.marks.take(answer.rows, savedList = saved)
                     val fresh = arrange(answer.rows).filter { ids.add(it.id) }
                     // A row with clear links takes the place of its unclear copy, on whichever page either one came.
                     rows.removeAll { it is Stray && it.of in ids }
                     rows += fresh.filterNot { it is Stray && it.of in ids }
                     next = answer.next.takeIf { it != from } ?: ""
                 }
-            } finally { loading = false }
+            } finally { if (turn == request) loading = false }
         }
     }
 }
@@ -296,7 +343,7 @@ private fun InFront(app: App, listing: Listing) {
  */
 @Composable
 fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp = 0.dp, bottom: Dp = BarHeight, empty: Bare = Bare("Nothing here yet"), inside: String = "",
-         refresh: (suspend () -> Unit)? = null, bones: Boolean = true, none: Bare = Bare("No matching posts", "Try another filter or change your hidden words in Settings.", Art.STRATA), viewKey: String? = null, view: Density? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, group: ((List<applet.Row>) -> List<applet.Row>)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
+         refresh: (suspend () -> Unit)? = null, bones: Boolean = true, hideable: Boolean = false, none: Bare = Bare("No matching posts", "Try another filter or change your hidden words in Settings.", Art.STRATA), viewKey: String? = null, view: Density? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, group: ((List<applet.Row>) -> List<applet.Row>)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
     val seen = LocalSeen.current
     LaunchedEffect(listing) {
         if (!listing.failed && !listing.loaded) listing.tried = app.returns
@@ -346,14 +393,20 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
         snapshotFlow { front.value && whole && state.layoutInfo.totalItemsCount >= shown.size && (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 && (grouped || state.layoutInfo.totalItemsCount >= listing.rows.size) && listing.next.isNotEmpty() && !listing.loading }
             .distinctUntilChanged().collect { if (it) listing.more() }
     }
-    SideEffect { reels.films = { shown.filterIsInstance<Post>().map { it.filled }.filter { it.media is Video && !app.covers(live, it) } } }
+    val feed = listing.takeIf { hideable }
+    SideEffect {
+        reels.films = {
+            shown.asSequence().filterIsInstance<Post>().filter { feed?.hidden(it.id) == null }
+                .map { it.filled }.filter { it.media is Video && !app.covers(live, it) }.toList()
+        }
+    }
     reels.Watch(app, state)
     val density = LocalDensity.current
     val room by remember(state, density) { derivedStateOf { with(density) { state.layoutInfo.run { viewportSize.height - beforeContentPadding - afterContentPadding }.coerceAtLeast(0).toDp() } } }
     Box(Modifier.fillMaxSize().nestedScroll(pull)) {
         val chosen by remember(live, viewKey) { derivedStateOf { viewKey?.let { key -> live.data.read("view.$key") } } }
         val seen = view ?: chosen?.let { name -> Density.entries.find { it.name == name } }
-        CompositionLocalProvider(LocalReels provides reels, LocalView provides seen) {
+        CompositionLocalProvider(LocalReels provides reels, LocalView provides seen, LocalHideableFeed provides feed) {
             LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = bottom + inset + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 header?.invoke(this)
                 // Its place is there from the start, so it opens in view when the reader is at the top.
@@ -368,8 +421,8 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
                     Banner("Your hidden words couldn’t be read, so no post is hidden by them.", glyph = Icons.Warn, action = "Details") { app.open(HiddenWordsScreen()) }
                 }
                 itemsIndexed(if (whole) shown else shown.take(built), { _, one -> one.id }, { _, one -> one.javaClass }) { _, one ->
-                    // New ones just appear, so scrolling stays calm.
-                    Box(glides().widthIn(max = 720.dp).fillMaxWidth()) {
+                    // Keep the same item modifier while another page covers the feed. Only actual row moves animate.
+                    Box(Modifier.animateItem(null, Motion.grow(), Motion.fade()).widthIn(max = 720.dp).fillMaxWidth()) {
                         if (row?.invoke(one) != true) RowView(app, live, one, inside)
                     }
                 }

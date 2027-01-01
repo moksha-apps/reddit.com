@@ -3,7 +3,8 @@ import { sessionPhase, viewer } from "./identity.ts";
 import { isPopular, popularNotice } from "./popular.ts";
 import { quiet } from "./quiet.ts";
 import { guest, run } from "./read.ts";
-import { prepare, settle } from "./stage.ts";
+import { prepare } from "./stage.ts";
+import { enableReplies } from "./replies.ts";
 import { ahead } from "./transport.ts";
 
 const ORIGIN = "https://www.reddit.com";
@@ -23,6 +24,7 @@ export const feeds = {
   guest: feed({ shape: "list", keyed: true, max: ROWS_MAX, load: guest }),
   /** One of Reddit's controls, made ready for one press. */
   stage: feed({ shape: "value", keyed: true, load: prepare }),
+  desk: feed({ shape: "value", keyed: true, load: prepare }),
 };
 
 /** Runs once per document. */
@@ -34,10 +36,10 @@ export function start(page: PageRuntime) {
   // The form for a new post keeps them, because it measures each picture before it uploads it, and a block holds
   // back even a picture that never leaves the page.
   if (!signing) {
+    enableReplies(page);
     page.net.block({ types: page.location.pathname.includes("/submit") ? ["font"] : ["image", "font"] });
     page.net.holdMedia(true);
   }
-  page.net.tap(["/svc/shreddit/graphql"], settle, { requestBody: true });
   // The account is proven only once this page has drawn itself, which takes seconds. The posts come in that time.
   let requested = false;
   let phase = "";

@@ -6,9 +6,48 @@ Problem: Build a new Reddit applet from scratch on the Moksha platform
 
 Spirit animal: 🦝 Raccoon
 
-## Current source and limits
+## January 1, 2027
 
-The default Dev build, applet check and strict TypeScript check passed for the code at `bcc622c`. The existing Node suite passed 17 of 18 cases. [The guest Popular test](../test/reader.test.mjs#L171) expects conflicting destinations to disappear. The current reader returns two additional uncertain rows. The expectation awaits developer approval.
+The default Dev APK at `b2d5626` passed the applet check, TypeScript, lint and all 18 existing reader tests. The Kotlin quiet-hours and incoming-route check also passed. Guest Popular now skips mismatched destinations. The account-loss and cancellation cases use fixtures. The signed-in phone session remained in place.
+
+On a Samsung SM-M307F, open Home, tap the first post's comment count, then press Back. On `bb46d84`, the count opened the beginning of the post and the gold jump button could cover Thread options. On `b2d5626`, the count opened at the sort bar and Back restored the same Home card. In a separate pass Thread options opened at the first tap. The gold button occupied its own space beside the composer.
+
+| Default Dev build | Open discussion | Back | Round trip |
+| --- | --- | --- | --- |
+| `bb46d84` | 59 of 60 | 29 of 38 | 88 of 98 |
+| `b2d5626` | 49 of 72 | 26 of 30 | 75 of 102 |
+
+The table gives changes in Android gfxinfo janky frame counters divided by total frame changes. Each build had one pass through a changing live feed. No reset separated the snapshots. These samples cover drawing during navigation. They do not measure first live content, isolate a single cause or establish a sustained frame rate. Both runs still had frequent late frames. The native Reddit app was unavailable for comparison.
+
+On the same phone, a single Save tap on a public post at `de4d387` showed a pending bookmark. The button returned to Save. The item did not appear among the visible entries in Saved, including after a refresh. No second change was sent. The result does not establish a successful save or explain which check refused it. The follow-up build adds a persistent result and a separate read-only check.
+
+At `567fe9a` the same post's **Check saved status** returned an unsaved item and an unavailable menu. The check issued no write. Saved returned a connection message on this run, including after retry and returning from a discussion. Earlier builds showed the list. At `25eb1a8` the first Saved read passed the four-second slow notice, then showed entries after a tab switch. It retained the selection and rows after a read-only item check. The original post had left Home. A different unsaved post had a visible menu control the adapter could not identify. This run established list recovery and a readable state only. Neither bookmark direction has a confirmed live result.
+
+At `bf0949f`, two public Home posts each returned an unsaved state and an unfamiliar menu label. These read-only checks did not open the menu or press Save. The same label issue remained at `19ba649`. On a settled post in the original page, the ellipsis beside Join was named “Open user actions”. It revealed Follow post, Save, Hide and Report. No menu item was pressed. The reader now accepts that label only on a unique button inside the matched post’s overflow component. At `f8df94d` a public Home post returned an unsaved state without the menu warning. This read-only check verified the trigger and left the bookmark unchanged. A separate Save attempt reported failure. A subsequent status check still showed the post as unsaved, and its original menu still offered Save. The applet now prepares bookmarks on the same verified post page used for the status check and distinguishes an unavailable menu from a missing choice or a refused action.
+
+At `b9fa7b1` a fresh post showed an unsaved state and a matching opener. One Save tap reached the menu step. No matching choice appeared. A separate check showed the post was still unsaved.
+
+At `163bf0f` the applet waits for the registered post menu and sends one touch gesture to the verified opener. The choice still needs an exact match and separate confirmation. A known refusal now offers the original post and an independent read on return. Neither bookmark direction has a confirmed live result on this build.
+
+At `19ba649` the same Home, comment count and Back sequence opened a 21-comment discussion. Replies and Next top comment were visible. Back restored the same card. Android counted 64 late frames out of 79 for this pass. The reported median was 24 ms and the 95th percentile was 150 ms. The post and sample size differed from the earlier runs, so the frame counts do not establish a speed improvement.
+
+The Samsung also showed a moving tap target in You. With the account already verified, the Saved tab was visible before profile details arrived. A tap at that position opened Achievements when the row appeared. The revised owner header reserves the same space for the name, statistics and Achievements before and after loading. Recheck an early Saved tap, an early Achievements tap and larger text.
+
+### Feed menu lookups
+
+A local Node measurement compared `91f6c22` with the single-scan reader. Each median covers 15 samples of 100 synchronous reads after 100 warm-ups. Synthetic cards had one menu per card and alternating bookmarks. Both readers returned the same row and bookmark counts. The fixture used an in-memory selector. These numbers exclude the browser, network, Android drawing and user input.
+
+| Cards | Scans before | Scans after | Median before | Median after |
+| --- | --- | --- | --- | --- |
+| 1 | 1 | 1 | 0.0042 ms | 0.0025 ms |
+| 20 | 20 | 1 | 0.0752 ms | 0.0310 ms |
+| 40 | 40 | 1 | 0.2346 ms | 0.0476 ms |
+
+Only the feed read shares these lookups. A live change still checks the current page and rejects duplicate menus.
+
+## Earlier checks
+
+At `bcc622c`, 17 of 18 reader tests passed. The guest Popular case was the failure.
 
 A host run passed 51 page samples. A separate set covering History, navigation, Post to and suggestions passed 49 checks and failed three. Each failure reproduced the same roughly 64 dp field movement with a different number of retained pages. These checks do not establish touch behavior, rendering or storage safety on Android.
 

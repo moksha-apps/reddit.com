@@ -80,8 +80,11 @@ async function early(address: string): Promise<string | null> {
   return found.current() ? text : null;
 }
 
-export const html = async (address: string, signal: AbortSignal, form?: Record<string, string>): Promise<Document> =>
-  new DOMParser().parseFromString((form || strangers.has(signal) ? null : await early(address)) ?? await request(address, signal, PARTIAL, form), "text/html");
+export const html = async (address: string, signal: AbortSignal, form?: Record<string, string>): Promise<Document> => {
+  const fresh = /^\/user\/[a-z0-9_-]+\/(saved|hidden|upvoted|downvoted|history)\/(?:\?|$)/i.test(address);
+  const before = form || fresh || strangers.has(signal) ? null : await early(address);
+  return new DOMParser().parseFromString(before ?? await request(address, signal, PARTIAL, form, fresh), "text/html");
+};
 
 /** A whole page as Reddit gives it to the person who is signed in right now. No earlier copy of it is ever used. */
 export const wholeHtml = async (address: string, signal: AbortSignal): Promise<Document> =>
@@ -97,8 +100,8 @@ export async function publicHtml(address: string, signal: AbortSignal): Promise<
   return new DOMParser().parseFromString(body, "text/html");
 }
 
-export const json = async (address: string, signal: AbortSignal): Promise<any> =>
-  JSON.parse(await request(address, signal, "application/json"));
+export const json = async (address: string, signal: AbortSignal, fresh = false): Promise<any> =>
+  JSON.parse(await request(address, signal, "application/json", undefined, fresh));
 
 /** The page's own form token. It stays inside the page. */
 export const token = (): string => /(?:^|; )csrf_token=([^;]*)/.exec(document.cookie)?.[1] ?? "";

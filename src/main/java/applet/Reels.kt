@@ -14,6 +14,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import computer.nirvana.moksha.sdk.PlaybackChoice
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -33,29 +34,58 @@ class Reels {
     private val boxes = HashMap<String, LayoutCoordinates>()
     /** The videos of the whole list, in order. */
     var films: () -> List<Post> = { emptyList() }
-    private var count by mutableIntStateOf(0)
+    private val choice = PlaybackChoice<String>(start = START, retain = KEEP)
+    private var revision by mutableLongStateOf(0L)
 
-    fun place(id: String, at: LayoutCoordinates) { if (boxes.put(id, at) == null) count++ }
-    fun gone(id: String) { if (boxes.remove(id) != null) count-- }
+    fun place(id: String, at: LayoutCoordinates) { if (boxes.put(id, at) == null) revision++ }
+    fun gone(id: String) { if (boxes.remove(id) != null) revision++ }
 
     private fun share(id: String): Float = boxes[id]?.takeIf { it.isAttached && it.size.height > 0 }?.let { it.boundsInWindow().height / it.size.height } ?: 0f
 
+    private sealed interface Position
+    private enum class Pause : Position { WAIT, STOP }
+    private data class Rest(val revision: Long, val first: Int, val offset: Int) : Position
+
     @Composable
     fun Watch(app: App, state: LazyListState) {
-        val front = LocalFront.current.value
-        LaunchedEffect(front, state, app.appearance.plays) {
-            if (!front || !app.appearance.plays) return@LaunchedEffect
-            snapshotFlow { listOf(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, count, app.playback.held, app.visits.moving, app.away || !app.front, app.sheet != null) }.collectLatest {
-                val playback = app.playback
-                if (playback.held || app.visits.moving || app.away || !app.front) return@collectLatest
-                if (playback.current in boxes && share(playback.current) < .4f) playback.stop()
+        val front = LocalFront.current
+        LaunchedEffect(this@Reels, front, state, app.appearance.plays) {
+            if (!app.appearance.plays) return@LaunchedEffect
+            val playback = app.playback
+            fun ready() = front.value && app.focused && !app.visits.moving && app.shows(app.visits.top) && !playback.held && app.appearance.plays
+            snapshotFlow<Position> {
+                if (!ready()) return@snapshotFlow Pause.WAIT
+                // Register a placement change even when one card immediately replaces another.
+                val version = revision
+                if (boxes.isEmpty()) return@snapshotFlow Pause.WAIT
+                val current = playback.current
+                when {
+                    current in boxes && state.layoutInfo.viewportSize.height > 0 && share(current) < KEEP -> Pause.STOP
+                    state.isScrollInProgress -> Pause.WAIT
+                    else -> Rest(version, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+                }
+            }.collectLatest { position ->
+                if (position == Pause.STOP && ready()) playback.stop()
+                if (position !is Rest) return@collectLatest
+                val live = app.live ?: return@collectLatest
+                val proof = live.account.stand ?: return@collectLatest
                 delay(250)
-                // Things may have changed while this waited.
-                if (app.sheet != null || playback.held || app.visits.moving || app.away || !app.front || !app.appearance.plays || app.live?.account?.covered != false) return@collectLatest
-                val best = boxes.keys.maxByOrNull(::share) ?: return@collectLatest
-                if (share(best) >= .65f && best != playback.current && share(playback.current) < .65f) playback.want(best)
+                if (!ready() || app.live !== live || proof != live.account.stand || state.isScrollInProgress ||
+                    position.revision != revision || position.first != state.firstVisibleItemIndex ||
+                    position.offset != state.firstVisibleItemScrollOffset) return@collectLatest
+                val current = playback.current
+                val visible = boxes.keys.filterNot { it == playback.failed }.map { it to share(it) }
+                // Keep an established picture when two clips are fully visible. Preserve an explicit pause.
+                val playing = visible.any { it.first == current && it.second >= START }
+                val next = choice.choose(visible, { it == current }, autoplay = !playing)
+                if (next != null && next != current) playback.want(next, rests = true)
             }
         }
+    }
+
+    private companion object {
+        const val START = .65f
+        const val KEEP = .4f
     }
 }
 
@@ -63,7 +93,7 @@ class Reels {
 @Composable
 fun Modifier.reel(id: String): Modifier {
     val reels = LocalReels.current ?: return this
-    DisposableEffect(id) { onDispose { reels.gone(id) } }
+    DisposableEffect(reels, id) { onDispose { reels.gone(id) } }
     return onGloballyPositioned { reels.place(id, it) }
 }
 
