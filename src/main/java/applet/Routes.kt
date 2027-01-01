@@ -9,22 +9,77 @@ import kotlinx.coroutines.launch
 
 private val HOSTS = setOf("reddit.com", "www.reddit.com", "old.reddit.com", "new.reddit.com", "np.reddit.com", "sh.reddit.com", "m.reddit.com")
 
-/** The screen that shows a path of Reddit, or null when the applet does not draw it. */
+private val itemId = Regex("[a-z0-9]+")
+private val profile = Regex("[a-zA-Z0-9_-]{1,50}")
+
+/** Match only destinations this reader can represent. A link never initiates an action. */
 fun screenAt(path: String, query: (String) -> String? = { null }): Screen? {
-    val parts = path.trim('/').split('/').filter { it.isNotEmpty() }
+    if (path.length > 4096) return null
+    val parts = path.trim('/').let { if (it.isEmpty()) emptyList() else it.split('/') }
+    if (parts.any { it.isEmpty() || it == "." || it == ".." }) return null
     fun at(index: Int) = parts.getOrNull(index).orEmpty()
     val kind = at(0).lowercase()
+    val sub = communityName(at(1))
+    fun period(fallback: Span) = Span.entries.find { it.name.equals(query("t"), true) } ?: fallback
+    fun search(inside: String): Screen? {
+        val type = query("type")?.lowercase().orEmpty()
+        val find = when (type) {
+            "", "link" -> Find.POSTS
+            "sr" -> Find.COMMUNITIES
+            "comment" -> Find.COMMENTS
+            "user" -> Find.PEOPLE
+            else -> Find.entries.find { it.name.equals(type, true) } ?: return null
+        }
+        val rank = Rank.entries.find { it.name.equals(query("sort"), true) } ?: Rank.RELEVANCE
+        val initial = if (find == Find.COMMENTS && rank in setOf(Rank.COMMENTS, Rank.HOT)) Rank.RELEVANCE else rank
+        val text = query("q").orEmpty()
+        if (text.length > 2_000) return null
+        return SearchScreen(text, inside, find, initialRank = initial, initialSpan = period(Span.ALL))
+    }
+    // Both /comments/id/title/comment and /r/name/comments/id/comment/comment carry a specific target.
+    fun thread(start: Int, community: String = ""): Screen? {
+        val id = at(start)
+        if (!itemId.matches(id) || parts.size > start + 3) return null
+        val segment = at(start + 2)
+        val reference = query("comment").orEmpty().removePrefix("t1_")
+        if (segment.isNotEmpty() && reference.isNotEmpty() && segment != reference) return null
+        val comment = segment.ifEmpty { reference }
+        if (comment.isNotEmpty() && !itemId.matches(comment)) return null
+        val sort = query("sort")
+        val order = if (sort.equals("best", true)) Order.CONFIDENCE else Order.entries.find { it.name.equals(sort, true) }
+        return ThreadScreen("t3_$id", community, comment, initialOrder = order.takeIf { comment.isEmpty() })
+    }
     return when {
-        parts.isEmpty() -> null
-        kind == "search" -> query("q")?.let { SearchScreen(it) }
-        kind == "comments" && parts.size > 1 -> ThreadScreen("t3_${at(1)}")
-        kind == "r" && parts.size == 2 && at(1).lowercase() !in setOf("popular", "all", "mod", "random") -> CommunityScreen(at(1))
-        kind == "r" && at(2) == "comments" && parts.size > 3 -> thread(at(1), at(3), at(4), at(5))
-        kind == "r" && at(2) == "wiki" && at(3) != "revisions" && query("show_source") == null -> WikiScreen(at(1), parts.drop(3).joinToString("/").ifEmpty { "index" })
-        kind == "message" && at(1) == "compose" -> query("to")?.let { MessageScreen(if (it.contains('/')) it.trim('/') else "u/$it", query("subject").orEmpty()) }
-        kind == "r" && at(2) == "search" -> query("q")?.let { SearchScreen(it, at(1)) }
-        kind == "u" || kind == "user" -> when {
-            at(2) == "comments" && parts.size > 3 -> thread("u_${at(1)}", at(3), at(4), at(5))
+        parts.isEmpty() || kind == "r" && parts.size == 2 && at(1).equals("all", true) -> HomeScreen(Feed.FOR_YOU)
+        kind == "news" && parts.size == 1 -> HomeScreen(Feed.NEWS)
+        kind == "explore" && parts.size == 1 || parts == listOf("best", "communities", "1") -> DiscoverScreen(linked = true)
+        kind == "notifications" && parts.size == 1 -> InboxScreen("notifications")
+        kind == "message" && parts.size == 2 && at(1) in setOf("inbox", "messages", "unread", "sent") -> InboxScreen(at(1))
+        kind == "search" && parts.size == 1 -> search("")
+        kind == "comments" -> thread(1)
+        kind == "r" && parts.size in 2..3 && (sub != null || at(1).equals("popular", true)) &&
+            (at(2).isEmpty() || Sort.entries.any { it.name.equals(at(2), true) }) -> {
+            val order = at(2).ifEmpty { query("sort").orEmpty() }
+            val sort = if (order.isEmpty()) Sort.BEST else Sort.entries.find { it.name.equals(order, true) } ?: return null
+            val time = if (sort == Sort.TOP) period(Span.DAY) else Span.DAY
+            if (sub == null) HomeScreen(Feed.POPULAR, sort, time) else CommunityScreen(sub, sort, time)
+        }
+        kind == "r" && sub != null && at(2) == "comments" -> thread(3, sub)
+        kind == "r" && sub != null && at(2) == "wiki" && at(3) != "revisions" && query("show_source") == null -> WikiScreen(sub, parts.drop(3).joinToString("/").ifEmpty { "index" })
+        kind == "message" && parts.size == 2 && at(1) == "compose" -> {
+            val to = query("to")?.trim('/').orEmpty()
+            val recipient = when {
+                to.isEmpty() -> ""
+                to.startsWith("u/") && profile.matches(to.drop(2)) -> to
+                to.startsWith("r/") && communityName(to) != null -> to
+                profile.matches(to) -> "u/$to"
+                else -> return null
+            }
+            MessageScreen(recipient, query("subject").orEmpty())
+        }
+        kind == "r" && sub != null && at(2) == "search" && parts.size == 3 -> search(sub)
+        (kind == "u" || kind == "user") && profile.matches(at(1)) -> when {
+            at(2) == "comments" && parts.size > 3 -> thread(3, "u_${at(1)}")
             parts.size == 2 || parts.size == 3 && at(2) in Part.entries.map { it.path } -> ProfileScreen(at(1), Part.entries.find { it.path == at(2) } ?: Part.ALL)
             at(2) == "m" && parts.size == 4 -> CustomScreen("/user/${at(1)}/m/${at(3)}/", at(3))
             else -> null
@@ -33,13 +88,10 @@ fun screenAt(path: String, query: (String) -> String? = { null }): Screen? {
     }
 }
 
-// The slug of a title comes before the comment. New links say "comment" in its place.
-private fun thread(sub: String, id: String, slug: String, comment: String) = ThreadScreen("t3_$id", sub, comment.takeIf { slug.isNotEmpty() && Regex("[a-z0-9]+").matches(it) }.orEmpty())
-
 /** Where a link really leads. Reddit shows its own pictures on a page whose address holds theirs, and that could be any other. */
 fun destination(link: String): Uri {
     val uri = Uri.parse(if (link.startsWith("/")) Site.ORIGIN + link else link)
-    val inner = if (uri.host?.lowercase() in HOSTS && uri.path == "/media") uri.getQueryParameter("url") else null
+    val inner = if (uri.host?.lowercase() in HOSTS && uri.userInfo == null && uri.port == -1 && uri.path == "/media") uri.getQueryParameter("url") else null
     return inner?.let(Uri::parse)?.takeIf { it.isHierarchical && it.path != "/media" } ?: uri
 }
 
@@ -58,13 +110,14 @@ private fun App.route(link: String, post: Post?, unsure: Boolean = false) {
     val path = uri.path.orEmpty()
     when {
         uri.scheme != "https" && uri.scheme != "http" -> tell("This link can’t be opened here")
-        host in HOSTS -> {
-            val screen = screenAt(path, uri::getQueryParameter)
+        host.isEmpty() || uri.userInfo != null -> tell("This web address is invalid")
+        host in HOSTS && uri.port == -1 -> {
+            val screen = if (path.trim('/') == "saved") live?.account?.self?.let { ProfileScreen(it.name, Part.SAVED) }
+                else screenAt(path, uri::getQueryParameter)
             if (screen != null) open(screen) else reveal(path + (uri.encodedQuery?.let { "?$it" } ?: ""), "Reddit")
         }
-        host == "redd.it" && path.length > 1 -> open(ThreadScreen("t3_${path.trim('/')}"))
+        host == "redd.it" && uri.port == -1 && itemId.matches(path.trim('/')) -> open(ThreadScreen("t3_${path.trim('/')}"))
         (host == "i.redd.it" || host == "preview.redd.it") -> open(ViewerScreen(listOf(Still(uri.toString(), "", uri.toString(), 0, 0))))
-        host.isEmpty() || uri.userInfo != null -> tell("This web address is invalid")
         unsure || live?.data?.read("askLinks") == "true" -> ask("Open an outside link?", "Continue to $host", "Open") { away(uri.toString(), post) }
         else -> away(uri.toString(), post)
     }

@@ -44,8 +44,9 @@ class ThreadScreen(
     start: Post? = null,
     private val commentsFirst: Boolean = false,
     private val article: Boolean = false,
+    private val initialOrder: Order? = null,
 ) : Screen {
-    override val key = "thread:$id:$comment"
+    override val key = "thread:$id:$comment:$initialOrder"
     override val address get() = post?.path.orEmpty()
     override val bare = true
 
@@ -278,7 +279,7 @@ class ThreadScreen(
             if (!initialized) {
                 initialized = true
                 autoFold = live.data.read("foldMods") != "false"
-                if (comment.isEmpty()) order = applet.Order.entries.find { it.name == live.data.read("commentOrder") }
+                if (comment.isEmpty()) order = initialOrder ?: applet.Order.entries.find { it.name == live.data.read("commentOrder") }
             }
             if (!complete && !loading && !failed && !missing) load(live)
         }

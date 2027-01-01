@@ -9,13 +9,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** What happened to the reader's posts and comments, and the messages they got. */
-class InboxScreen : Screen {
-    override val key = "inbox"
-    override val address = "/notifications"
+class InboxScreen(private val entry: String? = null) : Screen {
+    override val key = if (entry == null) "inbox" else "inbox:$entry"
+    override val address get() = if (side == Side.NOTICES) "/notifications" else "/message/${folder.route}/"
     private enum class Side(val label: String) { NOTICES("Notifications"), MESSAGES("Messages"), CHAT("Chat") }
-    private var side by mutableStateOf(Side.NOTICES)
+    private var side by mutableStateOf(if (entry == null || entry == "notifications") Side.NOTICES else Side.MESSAGES)
     private enum class Folder(val label: String, val route: String) { ALL("All messages", "messages"), UNREAD("Unread", "unread"), SENT("Sent", "sent") }
-    private var folder by mutableStateOf(Folder.ALL)
+    private var folder by mutableStateOf(Folder.entries.find { it.route == entry } ?: Folder.ALL)
     private val lists = HashMap<String, Pair<Listing, LazyListState>>()
 
     private fun held(live: Live) = lists.getOrPut(if (side == Side.NOTICES) "notices" else folder.route) {
@@ -36,14 +36,17 @@ class InboxScreen : Screen {
     @Composable
     override fun Draw(app: App, live: Live) {
         if (live.account.phase == Phase.GUEST) {
-            Blank("Sign in to see your inbox", "Replies to your posts and comments show up here.", Modifier.statusBarsPadding().padding(top = 24.dp), action = "Sign in") { app.signIn() }
+            Column(if (entry == null) Modifier.statusBarsPadding() else Modifier) {
+                if (entry != null) TopBar(app, "Inbox")
+                Blank("Sign in to see your inbox", "Replies to your posts and comments show up here.", Modifier.padding(top = 24.dp), action = "Sign in") { app.signIn() }
+            }
             return
         }
         val (listing, state) = held(live)
         val notices = side == Side.NOTICES
         Seen(live)
         Framed(app, {
-            Crown(app, "Inbox", lead = { Tap(Icons.Menu, "Your communities") { app.drawer = true } }) {
+            Crown(app, "Inbox", lead = if (entry == null) ({ Tap(Icons.Menu, "Your communities") { app.drawer = true } }) else null) {
                 Tap(Icons.Edit, "New message") { app.open(MessageScreen()) }
                 Tap(Icons.Dots, "More options") { app.show { Menu(app, live, listing) } }
             }

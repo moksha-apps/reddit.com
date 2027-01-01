@@ -8,6 +8,8 @@ Signed-in readers can vote, save or follow replies when Reddit supplies an exact
 
 Home, Explore, Inbox and You each remember their own pages while the session lasts. Create opens over the current page. Select another tab to switch stacks. Tap the selected tab again to return to its first page. At the root, tap Home to scroll up, then again to refresh. Explore opens Search when already at the top.
 
+Links within the applet can open Home, News, Popular, Explore, sorted community feeds, Inbox folders and the signed-in reader’s Saved list. Back returns to the page that held the link. Search links preserve the community, result type, order and time window where supported. A link to one comment opens that branch. A discussion link can select its own order without changing the default.
+
 - Use the menu button to slide open Communities. The drawer lists favorites, custom feeds and joined communities, with links to the full lists, creation and Settings. Drag left, tap outside or use Back to close it. There is no edge gesture to open it.
 - Scroll a list to move the bars out of the way. Pull down at the top to refresh. Near the end, lists with a continuation load more. A failed next page leaves earlier rows available. New replies can arrive above the first visible comment. The applet tries to keep that comment in place. Changing the query, sort or owner separates the results.
 - New pages slide in, tabs fade and sheets rise over a dimmed page. A sheet marks the current choice where known. Scroll a long sheet to its top before dragging it down. Tap outside or press Back to dismiss it. A confirmation asks before a destructive choice. A brief notice can offer a follow-up such as Undo.

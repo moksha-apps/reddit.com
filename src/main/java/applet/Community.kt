@@ -24,8 +24,9 @@ enum class Span(val label: String, val past: String = label) { HOUR("Past hour")
 private val BannerHeight = 112.dp
 
 /** One community: what it is, and its posts. */
-class CommunityScreen(val name: String) : Screen {
-    override val key = "r/${name.lowercase()}"
+class CommunityScreen(val name: String, initialSort: Sort = Sort.BEST, initialSpan: Span = Span.DAY) : Screen {
+    private val viewKey = "r/${name.lowercase()}"
+    override val key = "$viewKey:$initialSort:$initialSpan"
     override val address = "/r/${encoded(name)}/"
     private enum class Section(val label: String) { POSTS("Posts"), HIGHLIGHTS("Highlights"), WIKI("Wiki"), MEDIA("Media") }
     private var section by mutableStateOf(Section.POSTS)
@@ -40,8 +41,8 @@ class CommunityScreen(val name: String) : Screen {
     private val none get() = listed?.let { about != null && it.loaded && it.rows.isEmpty() || it.closed != null } == true
     /** The community does not open, so its page stands alone, without the bar. */
     override val bare get() = gate.isNotEmpty() || about?.nsfw == true && section != Section.WIKI && none
-    private var sort by mutableStateOf(Sort.BEST)
-    private var span by mutableStateOf(Span.DAY)
+    private var sort by mutableStateOf(initialSort)
+    private var span by mutableStateOf(initialSpan)
     private val lists = HashMap<String, Listing>()
     private val states = HashMap<Section, LazyListState>()
 
@@ -100,7 +101,7 @@ class CommunityScreen(val name: String) : Screen {
             TopBar(app, when (gate) { "quarantined" -> "Quarantined"; "banned" -> "Not available"; "", "gated" -> "Adult community"; else -> "r/$name" })
             Blank(gateway(app, live), Modifier.weight(1f))
         } else Box(Modifier.fillMaxSize()) {
-            Rows(app, live, listing, state, topInset(0.dp), empty = nothing(app, live, guest), inside = name, viewKey = key.takeIf { posts }, bones = posts,
+            Rows(app, live, listing, state, topInset(0.dp), empty = nothing(app, live, guest), inside = name, viewKey = viewKey.takeIf { posts }, bones = posts,
                 none = when (section) {
                     Section.HIGHLIGHTS -> Bare("Nothing is pinned", "Posts the moderators pin show here.", Art.STILL)
                     Section.MEDIA -> Bare("No pictures yet", "None of the posts loaded so far has a picture or video.", Art.STILL)
@@ -249,7 +250,7 @@ class CommunityScreen(val name: String) : Screen {
             Chip("Search all posts", glyph = Icons.Search) { app.open(SearchScreen(flaired(flair), name, flairs = flairs)) }
         }
         else {
-            ViewChip(app, live, key)
+            ViewChip(app, live, viewKey)
             if (flairs.isNotEmpty()) Chip("Flair", more = true) {
                 app.show {
                     SheetTitle("Show only")

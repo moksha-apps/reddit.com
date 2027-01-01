@@ -20,8 +20,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /** Communities worth a look, and the way into search. */
-class DiscoverScreen : Screen {
-    override val key = "discover"
+class DiscoverScreen(private val linked: Boolean = false) : Screen {
+    override val key = if (linked) "discover:link" else "discover"
     override val address = "/explore/"
     private var listing: Listing? = null
     private var topics by mutableStateOf<List<Topic>>(emptyList())
@@ -36,7 +36,8 @@ class DiscoverScreen : Screen {
         val missing = listing.failed && listing.rows.isEmpty()
         Framed(app, {
             Row(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tap(Icons.Menu, "Communities and feeds") { app.drawer = true }
+                if (linked) Tap(Icons.Back, "Back") { app.back() }
+                else Tap(Icons.Menu, "Communities and feeds") { app.drawer = true }
                 Label("Explore", Modifier.padding(start = 4.dp).weight(1f).semantics { heading() }, 18, colors.text, FontWeight.Bold)
                 if (!missing) Tap(Icons.Chat, "Reddit Answers, on Reddit’s own page") { app.reveal("/answers/", "Reddit Answers") }
             }
@@ -118,9 +119,12 @@ enum class Rank(val label: String) { RELEVANCE("Relevance"), HOT("Hot"), TOP("To
 fun flaired(name: String) = "flair:\"${name.replace("\"", "")}\""
 
 /** Search in all of Reddit, or only [inside] one community, which may bring the [flairs] of its posts. */
-class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS, private val flairs: List<String> = emptyList()) : Screen {
+class SearchScreen(
+    text: String, inside: String = "", initial: Find = Find.POSTS, private val flairs: List<String> = emptyList(),
+    initialRank: Rank = Rank.RELEVANCE, initialSpan: Span = Span.ALL,
+) : Screen {
     private var inside by mutableStateOf(inside)
-    override val key = "search:$inside:$initial:$text"
+    override val key = "search:$inside:$initial:$initialRank:$initialSpan:$text"
     override val low get() = writing
     override val address get() = if (writing || asked.isEmpty()) "/search/" else resultsPath.removePrefix("/svc/shreddit")
     private val hints = CommunityHints(text)
@@ -130,8 +134,8 @@ class SearchScreen(text: String, inside: String = "", initial: Find = Find.POSTS
     /** The words the results on screen are for. */
     private var asked by mutableStateOf(text.trim())
     private var find by mutableStateOf(initial)
-    private var rank by mutableStateOf(Rank.RELEVANCE)
-    private var span by mutableStateOf(Span.ALL)
+    private var rank by mutableStateOf(initialRank)
+    private var span by mutableStateOf(initialSpan)
     private var writing by mutableStateOf(text.isBlank())
     private val lists = HashMap<String, Pair<Listing, LazyListState>>()
     private val field = FocusRequester()
