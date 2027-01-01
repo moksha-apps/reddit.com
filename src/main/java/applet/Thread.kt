@@ -69,6 +69,8 @@ class ThreadScreen(
     private var pendingOrder by mutableStateOf<Order?>(null)
     private var failedOrder by mutableStateOf<Order?>(null)
     private var attempt = 0L
+    private var revision by mutableLongStateOf(0L)
+    private var refreshed = 0L
     private var complete = false
     private var loading by mutableStateOf(false)
     private var loaded by mutableStateOf(false)
@@ -101,8 +103,9 @@ class ThreadScreen(
     /** Keep the accepted conversation through refresh and sort. Only the latest request may change it or end loading. */
     private fun load(live: Live, again: Boolean = false, sort: Order? = order): Job {
         val request = ++attempt
+        val version = revision
         val proof = live.account.stand
-        fun current() = request == attempt && proof != null && live.account.stand == proof
+        fun current() = request == attempt && version == revision && proof != null && live.account.stand == proof
         job?.cancel()
         drop()
         return live.scope.launch {
@@ -114,7 +117,7 @@ class ThreadScreen(
             try {
                 coroutineScope {
                     val whole = async {
-                        if (article || post?.body != null && !again) return@async
+                        if (article || post?.body != null && !again && version == refreshed) return@async
                         val answer = live.reader.read("post", "id" to id, wanted = ::current)
                         val found = answer.rows.firstOrNull { it.id == id } as? Post
                         live.rest()
@@ -155,6 +158,7 @@ class ThreadScreen(
                 }
             } finally {
                 if (request == attempt) {
+                    if (current() && isActive) refreshed = version
                     loading = false
                     pendingOrder = null
                     if (!current() && !loaded && !live.account.covered) failed = true
@@ -267,21 +271,23 @@ class ThreadScreen(
         return true
     }
 
-    /** Reads everything again after the reader was on Reddit, where they may have voted or written. */
-    fun reload(live: Live) = load(live, true)
+    /** A reply can invalidate several visits. Each reads once when it next comes to the front. */
+    fun reload() { revision++ }
 
     @Composable
     override fun Draw(app: App, live: Live) {
         val visible = LocalFront.current.value && app.front && !app.away && !live.account.covered &&
             article == (app.linked != null)
-        LaunchedEffect(visible) {
-            if (!visible) { pause(); return@LaunchedEffect }
+        val proof = live.account.stand
+        LaunchedEffect(visible, proof, revision) {
+            if (!visible || proof == null) { pause(); return@LaunchedEffect }
             if (!initialized) {
                 initialized = true
                 autoFold = live.data.read("foldMods") != "false"
                 if (comment.isEmpty()) order = initialOrder ?: applet.Order.entries.find { it.name == live.data.read("commentOrder") }
             }
-            if (!complete && !loading && !failed && !missing) load(live)
+            if (revision != refreshed) load(live, true)
+            else if (!complete && !loading && !failed && !missing) load(live)
         }
         // A visit begins with either the visible post or an explicit request to read this discussion.
         val open by remember { derivedStateOf { app.shows(this@ThreadScreen) } }
@@ -310,13 +316,18 @@ class ThreadScreen(
                 }
             }
         }
-        LaunchedEffect(post?.waits == true, visible) {
+        LaunchedEffect(post?.waits == true, visible, proof) {
             var left = 20
-            while (visible && post?.waits == true && left-- > 0) {
+            while (visible && proof != null && post?.waits == true && left-- > 0) {
                 delay(6_000)
-                if (app.visits.top !== this@ThreadScreen || !app.front || app.away || live.account.covered) break
-                val found = live.reader.read("post", "id" to id).rows.firstOrNull() as? Post ?: continue
-                if (!found.waits) { live.marks.take(listOf(found)); post = found }
+                val waiting = post
+                val request = attempt
+                fun current() = app.visits.top === this@ThreadScreen && app.front && !app.away &&
+                    request == attempt && waiting === post && live.account.stand == proof
+                if (!current()) break
+                if (loading) continue
+                val found = live.reader.read("post", "id" to id, wanted = ::current).rows.firstOrNull { it.id == id } as? Post ?: continue
+                if (current() && !found.waits) { live.marks.take(listOf(found)); post = found }
             }
         }
         val matching = talk.term == query.trim() && talk.writer == authorOnly

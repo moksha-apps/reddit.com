@@ -365,7 +365,7 @@ class Marks(private val app: App, private val live: Live) {
             return rows.isNotEmpty()
         }
         // Comments are only read with their thread.
-        (app.visits.top as? ThreadScreen)?.reload(live)
+        (app.visits.top as? ThreadScreen)?.reload()
         return false
     }
 

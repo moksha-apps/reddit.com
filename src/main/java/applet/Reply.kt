@@ -257,5 +257,8 @@ class EditScreen(private val id: String, private val sub: String, private val li
     }
 }
 
-/** Reads the discussion of the post [id] again wherever it is open, after the reader was on Reddit to write there. */
-private fun App.reread(live: Live, id: String) = visits.stack.filterIsInstance<ThreadScreen>().filter { it.id == id }.forEach { it.reload(live) }
+/** A reply or edit can affect the same post in several stacks. Never transfer it to another owner. */
+private fun App.reread(live: Live, id: String) {
+    if (this.live !== live) return
+    visits.all.filterIsInstance<ThreadScreen>().filter { it.id == id }.forEach { it.reload() }
+}
