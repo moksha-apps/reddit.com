@@ -66,7 +66,9 @@ class ThreadScreen(
     /** This visit is in the history, or was kept out of it. */
     private var noted = false
     private var order by mutableStateOf<Order?>(null)
-    private var pendingOrder by mutableStateOf<Order?>(null)
+    private data class Request(val sort: Order?, val reloadPost: Boolean)
+    private var pending by mutableStateOf<Request?>(null)
+    private val pendingOrder get() = pending?.sort
     private var failedOrder by mutableStateOf<Order?>(null)
     private var attempt = 0L
     private var revision by mutableLongStateOf(0L)
@@ -101,8 +103,10 @@ class ThreadScreen(
     }
 
     /** Keep the accepted conversation through refresh and sort. Only the latest request may change it or end loading. */
-    private fun load(live: Live, again: Boolean = false, sort: Order? = order): Job {
+    private fun load(live: Live, again: Boolean = false, sort: Order? = pendingOrder ?: order): Job {
         val request = ++attempt
+        val desired = Request(sort, again || pending?.reloadPost == true)
+        pending = desired
         val version = revision
         val proof = live.account.stand
         fun current() = request == attempt && version == revision && proof != null && live.account.stand == proof
@@ -110,14 +114,13 @@ class ThreadScreen(
         drop()
         return live.scope.launch {
             loading = true
-            pendingOrder = sort
             failedOrder = null
             missing = false
             failed = false
             try {
                 coroutineScope {
                     val whole = async {
-                        if (article || post?.body != null && !again && version == refreshed) return@async
+                        if (article || post?.body != null && !desired.reloadPost && version == refreshed) return@async
                         val answer = live.reader.read("post", "id" to id, wanted = ::current)
                         val found = answer.rows.firstOrNull { it.id == id } as? Post
                         live.rest()
@@ -158,9 +161,11 @@ class ThreadScreen(
                 }
             } finally {
                 if (request == attempt) {
-                    if (current() && isActive) refreshed = version
+                    if (current() && isActive) {
+                        refreshed = version
+                        pending = null
+                    }
                     loading = false
-                    pendingOrder = null
                     if (!current() && !loaded && !live.account.covered) failed = true
                 }
             }
@@ -246,7 +251,7 @@ class ThreadScreen(
         attempt++
         job?.cancel()
         drop()
-        pendingOrder = null
+        // The accepted order still describes the visible rows. Keep the interrupted choice for return.
         loading = false
     }
 
@@ -286,8 +291,13 @@ class ThreadScreen(
                 autoFold = live.data.read("foldMods") != "false"
                 if (comment.isEmpty()) order = initialOrder ?: applet.Order.entries.find { it.name == live.data.read("commentOrder") }
             }
-            if (revision != refreshed) load(live, true)
-            else if (!complete && !loading && !failed && !missing) load(live)
+            val interrupted = pending
+            when {
+                interrupted != null -> load(live, interrupted.reloadPost, interrupted.sort)
+                revision != refreshed -> load(live, true)
+                !complete && !loading && !failed && !missing -> load(live)
+                else -> Unit
+            }
         }
         // A visit begins with either the visible post or an explicit request to read this discussion.
         val open by remember { derivedStateOf { app.shows(this@ThreadScreen) } }

@@ -25,6 +25,8 @@ At `567fe9a` the same post's **Check saved status** returned an unsaved item and
 
 At `bf0949f`, two public Home posts each returned an unsaved state and an unfamiliar menu label. These read-only checks did not open the menu or press Save. The next adapter checks the exact title when the menu button names its post and supports a named overflow glyph beside a menu label. A different label remains unavailable. Neither control path has been verified on a phone yet.
 
+At `19ba649` the same Home, comment count and Back sequence opened a 21-comment discussion. Replies and Next top comment were visible. Back restored the same card. Android counted 64 late frames out of 79 for this pass. The reported median was 24 ms and the 95th percentile was 150 ms. The post and sample size differed from the earlier runs, so the frame counts do not establish a speed improvement.
+
 ## Earlier checks
 
 At `bcc622c`, 17 of 18 reader tests passed. The guest Popular case was the failure.
