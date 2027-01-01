@@ -69,14 +69,15 @@ class ThreadScreen(
     private data class Request(val sort: Order?, val reloadPost: Boolean)
     private var pending by mutableStateOf<Request?>(null)
     private val pendingOrder get() = pending?.sort
-    private var failedOrder by mutableStateOf<Order?>(null)
+    // Retry needs both the selected order and the reader's request to refresh the post.
+    private var failedRequest by mutableStateOf<Request?>(null)
+    private val failed get() = failedRequest != null
     private var attempt = 0L
     private var revision by mutableLongStateOf(0L)
     private var refreshed = 0L
     private var complete = false
     private var loading by mutableStateOf(false)
     private var loaded by mutableStateOf(false)
-    private var failed by mutableStateOf(false)
     private var missing by mutableStateOf(false)
     /** The reader wants the comments of a post its author took down. */
     private var anyway by mutableStateOf(false)
@@ -105,7 +106,7 @@ class ThreadScreen(
     /** Keep the accepted conversation through refresh and sort. Only the latest request may change it or end loading. */
     private fun load(live: Live, again: Boolean = false, sort: Order? = pendingOrder ?: order): Job {
         val request = ++attempt
-        val desired = Request(sort, again || pending?.reloadPost == true)
+        val desired = Request(sort, again || pending?.reloadPost == true || revision != refreshed)
         pending = desired
         val version = revision
         val proof = live.account.stand
@@ -114,9 +115,8 @@ class ThreadScreen(
         drop()
         return live.scope.launch {
             loading = true
-            failedOrder = null
+            failedRequest = null
             missing = false
-            failed = false
             try {
                 coroutineScope {
                     val whole = async {
@@ -130,7 +130,7 @@ class ThreadScreen(
                                 live.marks.take(listOf(found))
                                 hold { post = found; sub = found.sub }
                             } else if (post == null) {
-                                if (answer.good || answer.status == "gate") missing = true else failed = true
+                                if (answer.good || answer.status == "gate") missing = true else failedRequest = desired
                             }
                             asked = true
                         }
@@ -138,7 +138,7 @@ class ThreadScreen(
                     if (sub.isEmpty()) whole.await()
                     if (!current()) return@coroutineScope
                     if (sub.isEmpty()) {
-                        if (post != null) failed = true
+                        if (post != null) failedRequest = desired
                         return@coroutineScope
                     }
                     val url = if (comment.isEmpty()) Site.thread(sub, id, sort?.name.orEmpty()) else Site.branch(sub, id, comment)
@@ -157,7 +157,7 @@ class ThreadScreen(
                         put(live, answer, sort, ::current)
                         if (current()) complete = true
                     } else if (post == null && (answer.status == "gate" || answer.code == 404)) missing = true
-                    else { failedOrder = sort; failed = true }
+                    else failedRequest = desired
                 }
             } finally {
                 if (request == attempt) {
@@ -166,10 +166,15 @@ class ThreadScreen(
                         pending = null
                     }
                     loading = false
-                    if (!current() && !loaded && !live.account.covered) failed = true
+                    if (!current() && !loaded && !live.account.covered) failedRequest = desired
                 }
             }
         }.also { job = it }
+    }
+
+    private fun retry(live: Live) {
+        val request = failedRequest ?: return
+        load(live, request.reloadPost, request.sort)
     }
 
     /** How many rows of the list come before the first comment. */
@@ -375,7 +380,7 @@ class ThreadScreen(
                         }
                         if (matching && !taken && (hasHeader || failed || comment.isNotEmpty() && !missing) && !(search && query.isBlank())) item("foot", "foot") {
                             when {
-                                failed && (!loaded || comment.isNotEmpty() || !hasHeader) -> Failure("The comments didn’t load", "Check your connection, then try again.", open = if (address.isEmpty()) null else ({ app.reveal(address, "Reddit") })) { load(live, sort = failedOrder ?: order) }
+                                failed && (!loaded || comment.isNotEmpty() || !hasHeader) -> Failure("The comments didn’t load", "Check your connection, then try again.", open = if (address.isEmpty()) null else ({ app.reveal(address, "Reddit") })) { retry(live) }
                                 !loaded -> Bones(if (commentsFirst) Modifier.fillParentMaxHeight() else Modifier, count = 2, posts = false)
                                 talk.shown.isEmpty() && (talk.writer || talk.term.isNotEmpty()) -> Blank("No comments match", "Only comments that are already loaded are searched.", art = Art.STRATA, action = "Show all comments") { authorOnly = false; query = ""; search = false }
                                 talk.rows.isEmpty() -> Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 26.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
@@ -532,7 +537,7 @@ class ThreadScreen(
             Tap(Icons.Dots, "Thread options", tint = colors.quiet) { options(app, live) }
         }
         if (failed && loaded) Banner("Couldn’t refresh. Showing earlier comments.", glyph = Icons.Warn, action = "Retry") {
-            load(live, sort = failedOrder ?: order)
+            retry(live)
         }
         if (authorOnly && post != null) Banner("Only u/${post.author}’s comments", glyph = Icons.Person, action = "Show all") { authorOnly = false }
         if (order == applet.Order.LIVE) Row(Modifier.fillMaxWidth().background(colors.unread).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
