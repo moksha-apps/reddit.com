@@ -36,7 +36,8 @@ export function popularRows(doc: Document): Row[] {
     if (!match) continue;
     const title = attr(node, "post-title").trim() || words(node.querySelector('[slot="title"], h2'));
     if (!title) continue;
-    const row = post(node);
+    // Public rows discard private flags. Skip looking for account menus on a guest page.
+    const row = post(node, false, null);
     if (!row) continue;
     seen.add(id);
     rows.push({ ...general(row), path, title, sub: row.sub || match[1], vote: 0, joined: false,

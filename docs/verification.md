@@ -27,6 +27,18 @@ At `bf0949f`, two public Home posts each returned an unsaved state and an unfami
 
 At `19ba649` the same Home, comment count and Back sequence opened a 21-comment discussion. Replies and Next top comment were visible. Back restored the same card. Android counted 64 late frames out of 79 for this pass. The reported median was 24 ms and the 95th percentile was 150 ms. The post and sample size differed from the earlier runs, so the frame counts do not establish a speed improvement.
 
+### Feed menu lookups
+
+A local Node measurement compared `91f6c22` with the single-scan reader. Each median covers 15 samples of 100 synchronous reads after 100 warm-ups. Synthetic cards had one menu per card and alternating bookmarks. Both readers returned the same row and bookmark counts. The fixture used an in-memory selector. These numbers exclude the browser, network, Android drawing and user input.
+
+| Cards | Scans before | Scans after | Median before | Median after |
+| --- | --- | --- | --- | --- |
+| 1 | 1 | 1 | 0.0042 ms | 0.0025 ms |
+| 20 | 20 | 1 | 0.0752 ms | 0.0310 ms |
+| 40 | 40 | 1 | 0.2346 ms | 0.0476 ms |
+
+Only the feed read shares these lookups. A live change still checks the current page and rejects duplicate menus.
+
 ## Earlier checks
 
 At `bcc622c`, 17 of 18 reader tests passed. The guest Popular case was the failure.

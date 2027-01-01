@@ -176,13 +176,18 @@ export function postActions(node: Element): HTMLElement | null {
   const id = attr(node, "id");
   if (!/^t3_[a-z0-9]+$/.test(id)) return null;
   const matches = node.ownerDocument?.querySelectorAll<HTMLElement>('shreddit-post-overflow-menu[post-id="' + id + '"]');
-  const menu = matches?.length === 1 ? matches[0] : null;
-  if (!menu || menu.closest("shreddit-ad-post") || menu.closest("shreddit-post") && menu.closest("shreddit-post") !== node) return null;
+  return matchingMenu(node, matches?.length === 1 ? matches[0] : null);
+}
+
+function matchingMenu(node: Element, menu: HTMLElement | null | undefined): HTMLElement | null {
+  if (!menu || menu.closest("shreddit-ad-post")) return null;
+  const parent = menu.closest("shreddit-post");
+  if (parent && parent !== node) return null;
   return menu.hasAttribute("permalink") && route(attr(menu, "permalink")) !== route(attr(node, "permalink")) ? null : menu;
 }
 
 /** A post from its `shreddit-post` element. A whole one also has its body, which a list leaves out. */
-export function post(node: Element, whole = false): Row | null {
+export function post(node: Element, whole = false, lookup: typeof postActions | null = postActions): Row | null {
   const id = attr(node, "id");
   const permalink = attr(node, "permalink");
   if (!/^t3_[a-z0-9]+$/.test(id) || permalink && !leads(permalink, id)) return null;
@@ -192,7 +197,7 @@ export function post(node: Element, whole = false): Row | null {
   const text = [...node.querySelectorAll('[slot="text-body"]')].find(one => !crossed || one.closest("shreddit-post") === node && !one.closest('[slot="post-media-container"]')) ?? null;
   const content = text?.querySelector('[id$="-post-rtjson-content"], .md') ?? text;
   const flair = node.querySelector("shreddit-post-flair");
-  const menu = postActions(node);
+  const menu = lookup?.(node);
   const body = whole ? rich(content) : null;
   return {
     k: "post", id, type,
@@ -238,7 +243,14 @@ function cross(outer: Element): Record<string, unknown> {
 }
 
 /** Every post of a page in its order, once each. Advertising is left out. */
-export function posts(root: ParentNode): Row[] {
+export function posts(root: Document): Row[] {
+  // Only this synchronous read shares a menu index. Every live action checks the current document again.
+  const menus = new Map<string, HTMLElement | null>();
+  for (const menu of root.querySelectorAll<HTMLElement>("shreddit-post-overflow-menu[post-id]")) {
+    const id = attr(menu, "post-id");
+    menus.set(id, menus.has(id) ? null : menu);
+  }
+  const lookup = (node: Element) => matchingMenu(node, menus.get(attr(node, "id")));
   const rows: Row[] = [];
   for (const node of root.querySelectorAll("shreddit-post, shreddit-profile-comment")) {
     // A crosspost holds the first post inside itself.
@@ -248,7 +260,7 @@ export function posts(root: ParentNode): Row[] {
     if (!(whole ? /^t3_[a-z0-9]+$/ : /^t1_[a-z0-9]+$/).test(id)) continue;
     // One malformed item must not turn every post and comment in Saved into a connection failure.
     let row: Row | null = null;
-    try { row = whole ? post(node) : profileComment(node); } catch { /* Keep only its own verified link. */ }
+    try { row = whole ? post(node, false, lookup) : profileComment(node); } catch { /* Keep only its own verified link. */ }
     rows.push(row ?? stray(whole ? "post" : "comment", id, [attr(node, whole ? "permalink" : "href")]));
   }
   return once(rows);
