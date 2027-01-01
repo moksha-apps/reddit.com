@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.client.Codec
 import computer.nirvana.moksha.client.WorkLedger
@@ -28,10 +29,12 @@ object Json : Codec<JSONObject> {
 }
 
 /** DONE requires a fresh read of the desired state. SAME and CHANGED describe the live control before input. */
-enum class Outcome { DONE, SAME, CHANGED, HELD, ABSENT, FAILED, UNSURE }
+enum class Outcome { DONE, SAME, CHANGED, HELD, ABSENT, FAILED, UNSURE, EXPIRED }
 
 /** Who the reader was when they tapped, and the proof of it that held then. It ends with that proof, and a later one does not renew it. */
-class Pass(val owner: String, val proof: Long, val current: () -> Boolean)
+class Pass(val owner: String, val proof: Long, private val expires: Long, val visible: () -> Boolean) {
+    val remaining get() = (expires - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+}
 
 /** How far a change is that has not ended. [said] tells it to a reader who asks for another one meanwhile. */
 enum class Step(val word: String, val state: String, val said: String) {
@@ -91,25 +94,25 @@ class Actions(
         fun leave() { if (waiting) { waiting = false; unsent-- } }
         return try {
             at(Step.WAITING)
-            desk.lane.withLock(BrowserLane.Priority.INTERACTION) {
-                if (!allowed(pass)) return@withLock Ended(Outcome.FAILED)
-                recall(pass, target)?.let { return@withLock Ended(Outcome.HELD, it) }
-                if (!allowed(pass)) return@withLock Ended(Outcome.FAILED)
+            interaction(pass, { waiting }) {
+                if (!allowed(pass)) return@interaction Ended(Outcome.FAILED)
+                recall(pass, target)?.let { return@interaction Ended(Outcome.HELD, it) }
+                if (!allowed(pass)) return@interaction Ended(Outcome.FAILED)
                 at(Step.READING)
                 // A card already drawn on Home needs no navigation. Only a failed, read-only
                 // preparation may move to the item's own page. Never retry a submission.
                 if (id.startsWith("t3_")) {
                     val home = prepare(MAIN, pass, change, id, path, ::leave, at)
                     if (home.outcome != Outcome.ABSENT && home.outcome != Outcome.SAME &&
-                        home.outcome != Outcome.CHANGED) return@withLock home
+                        home.outcome != Outcome.CHANGED) return@interaction home
                 }
-                if (!allowed(pass)) return@withLock Ended(Outcome.FAILED)
+                if (!allowed(pass)) return@interaction Ended(Outcome.FAILED)
                 // A previously opened document can still carry the state before an earlier change.
                 desk.left()
                 val opened = withTimeoutOrNull(12_000) { desk.open(path) { allowed(pass) } } == true
-                if (!opened || !allowed(pass)) return@withLock unavailable("page")
+                if (!opened || !allowed(pass)) return@interaction unavailable("page")
                 prepare(ACTION, pass, change, id, path, ::leave, at)
-            }
+            } ?: Ended(Outcome.EXPIRED)
         } catch (_: ClientFailure) {
             Ended(if (waiting) Outcome.FAILED else Outcome.UNSURE)
         } finally { leave() }
@@ -132,15 +135,15 @@ class Actions(
         fun leave() { if (waiting) { waiting = false; unsent-- } }
         fun wanted() = allowed(pass) && current()
         return try {
-            desk.lane.withLock(BrowserLane.Priority.INTERACTION) {
-                if (!wanted()) return@withLock stopped
-                if (recall(pass, target) != null) return@withLock CommentResult(Outcome.HELD)
-                if (!wanted()) return@withLock stopped
+            interaction(pass, { waiting }) {
+                if (!wanted()) return@interaction stopped
+                if (recall(pass, target) != null) return@interaction CommentResult(Outcome.HELD)
+                if (!wanted()) return@interaction stopped
                 comments[target] = Step.READING
                 desk.left()
                 val opened = withTimeoutOrNull(12_000) { desk.open(reply.path, ::wanted) } == true
-                if (!wanted()) return@withLock stopped
-                if (!opened) return@withLock CommentResult(Outcome.ABSENT)
+                if (!wanted()) return@interaction stopped
+                if (!opened) return@interaction CommentResult(Outcome.ABSENT)
                 val key = reply.request().put("kind", "comment").put("desk", true).put("nonce", count.incrementAndGet()).toString()
                 watch(ACTION, key) { _, result, states ->
                     if (!wanted()) return@watch stopped
@@ -170,7 +173,7 @@ class Actions(
                         if (!resolved) keep(sent.identity)
                     }
                 }
-            }
+            } ?: CommentResult(Outcome.EXPIRED)
         } catch (_: ClientFailure) {
             if (waiting) stopped else CommentResult(Outcome.UNSURE)
         } finally {
@@ -181,16 +184,16 @@ class Actions(
 
     /** Check only the current saved state. The reader returns before command registration or input. */
     suspend fun inspectSaved(pass: Pass, id: String, path: String, saved: Boolean): Ended = try {
-        desk.lane.withLock(BrowserLane.Priority.INTERACTION) {
-            if (!allowed(pass)) return@withLock unavailable("changed")
+        interaction(pass) {
+            if (!allowed(pass)) return@interaction unavailable("changed")
             desk.left()
             val opened = withTimeoutOrNull(12_000) { desk.open(path) { allowed(pass) } } == true
-            if (!opened || !allowed(pass)) return@withLock unavailable("page")
+            if (!opened || !allowed(pass)) return@interaction unavailable("page")
             val from = if (saved) 1 else 0
             val ready = observe(ACTION, Change(ChangeType.SAVE.kind(id), from, 1 - from), id, path, inspect = true) { _, status, _ -> status }
             val value = ready?.opt("now") as? Int
             if (!allowed(pass) || ready?.optString("phase") != "inspected" || value == null || value !in 0..1)
-                return@withLock unavailable(ready?.optString("reason"))
+                return@interaction unavailable(ready?.optString("reason"))
             val note = if (ready.optBoolean("available")) "" else when (ready.optString("reason")) {
                 "missing" -> " Reddit didn’t load a menu button."
                 "hidden" -> " Reddit’s menu button is hidden or disabled."
@@ -202,7 +205,7 @@ class Actions(
                 else -> " Reddit didn’t return the menu status."
             }
             Ended(Outcome.SAME, ChangeType.SAVE.description(value) + note, value)
-        }
+        } ?: Ended(Outcome.EXPIRED, "The saved status check timed out. Check again when you’re ready.")
     } catch (_: ClientFailure) { unavailable("page") }
 
     private fun unavailable(reason: String?) = Ended(Outcome.ABSENT, when (reason) {
@@ -313,14 +316,43 @@ class Actions(
         val stops = app.stops
         val admitted = work.admission()
         val expires = SystemClock.elapsedRealtime() + 20_000L
-        return Pass(owner, account.proof.value) {
+        return Pass(owner, account.proof.value, expires) {
             admitted() && app.visits.top === page && app.live?.account === account && app.front &&
                 app.linked === article && article?.active() != false && app.focused && !app.away && !app.opening && !app.profiles.switching &&
-                app.stops == stops && SystemClock.elapsedRealtime() < expires
+                app.stops == stops
         }.takeIf { account.owner != null && it.proof > 0 }
     }
 
-    fun allowed(pass: Pass) = !frozen && holds(pass) && pass.current()
+    /** Showing a result on the same page can outlive permission to start a new change. */
+    fun visible(pass: Pass) = !frozen && holds(pass) && pass.visible()
+    fun allowed(pass: Pass) = visible(pass) && pass.remaining > 0L
+
+    /** Release a queued lease or a stale read promptly. After dispatch only the receipt can settle the result. */
+    private suspend fun <T : Any> prepareUntil(
+        pass: Pass, waiting: () -> Boolean, work: suspend () -> T,
+    ): T? = coroutineScope {
+        if (!allowed(pass)) return@coroutineScope null
+        val task = async(start = CoroutineStart.LAZY) { work() }
+        val expiry = launch {
+            withTimeoutOrNull(pass.remaining) { snapshotFlow { visible(pass) }.first { !it } }
+            if (waiting()) task.cancel()
+        }
+        try {
+            val result = task.await()
+            result.takeIf { !waiting() || allowed(pass) }
+        } catch (cancelled: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            if (!waiting()) throw cancelled
+            null
+        } finally {
+            expiry.cancel()
+        }
+    }
+
+    internal suspend fun check(pass: Pass, read: suspend () -> Answer) = prepareUntil(pass, { true }, read)
+
+    private suspend fun <T : Any> interaction(pass: Pass, waiting: () -> Boolean = { true }, work: suspend () -> T) =
+        prepareUntil(pass, waiting) { desk.lane.withLock(BrowserLane.Priority.INTERACTION) { work() } }
 
     private suspend fun verified(pass: Pass, context: String): Boolean {
         val owner = account.owner ?: return false

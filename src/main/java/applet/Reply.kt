@@ -153,6 +153,7 @@ class ReplyScreen(private val id: String, private val post: String, private val 
                                         app.open(ThreadScreen(post, reply.sub, result.created.removePrefix("t1_")))
                                 }
                             }
+                            Outcome.EXPIRED -> notice = "The check timed out. Nothing was sent. Your draft is still here."
                             Outcome.ABSENT -> unavailable = revision
                             Outcome.UNSURE, Outcome.HELD -> notice = "Check your comment before posting again."
                             else -> notice = "Couldn’t send this comment. Your draft is still here."

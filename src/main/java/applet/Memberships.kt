@@ -37,8 +37,15 @@ internal class Memberships(private val app: App, private val live: Live) {
     private suspend fun confirm(pass: Pass, tie: Tie, name: String, join: Boolean, reviewing: Boolean) {
         val id = tie.id
         fun current() = live.actions.allowed(pass) && live.marks.community(name) === tie
-        val answer = live.reader.read("community", "name" to name, "fresh" to true, wanted = ::current)
-        if (!current()) return
+        fun timeout() {
+            if (!live.actions.visible(pass) || live.marks.community(name) !== tie) return
+            app.tell(if (reviewing || unresolved(tie)) "The membership check timed out. Your earlier change still needs review."
+                else "The membership check timed out. Nothing was sent.")
+        }
+        val answer = live.actions.check(pass) {
+            live.reader.read("community", "name" to name, "fresh" to true, wanted = ::current)
+        } ?: return timeout()
+        if (!current()) return timeout()
         val about = answer.rows.singleOrNull() as? About
         if (!answer.good || about == null || !about.name.equals(name, true) || !COMMUNITY_ID.matches(about.id) ||
             id.isNotEmpty() && id != about.id || tie.id.isNotEmpty() && tie.id != about.id || about.joined == null) {
@@ -50,8 +57,11 @@ internal class Memberships(private val app: App, private val live: Live) {
         tie.id = about.id
         val attempt = live.actions.doubt(target)
         if (attempt != null) {
-            val review = live.reader.read("standing", "action" to "membership", "id" to about.id, "path" to path, wanted = ::current)
-            if (!current() || live.actions.doubt(target) != attempt) return
+            val review = live.actions.check(pass) {
+                live.reader.read("standing", "action" to "membership", "id" to about.id, "path" to path, wanted = ::current)
+            } ?: return timeout()
+            if (!current()) return timeout()
+            if (live.actions.doubt(target) != attempt) return
             val state = review.head.optJSONObject("standing")
             if (!review.good || state?.optString("owner") != pass.owner || state.optString("id") != about.id ||
                 state.optString("path") != path || state.optString("kind") != "membership" ||
@@ -85,8 +95,9 @@ internal class Memberships(private val app: App, private val live: Live) {
         if (!live.actions.holds(pass) || live.marks.community(name) !== tie || tie.id != about.id) return
         // Only the fresh account-specific membership read can establish that the change worked.
         if (result.outcome == Outcome.DONE) record(tie, about, join)
-        if (!pass.current()) return
+        if (!live.actions.visible(pass)) return
         when (result.outcome) {
+            Outcome.EXPIRED -> timeout()
             Outcome.DONE -> app.tell(if (join) "Joined r/$name" else "Left r/$name", "Undo") {
                 if (live.actions.holds(pass) && tie.joined == join && tie.id == about.id) change(tie, !join)
             }

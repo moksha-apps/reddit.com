@@ -201,10 +201,10 @@ class Marks(private val app: App, private val live: Live) {
         val pass = live.actions.pass() ?: return app.tell(UNPROVEN)
         run(one, ChangeType.SAVE) {
             val status = live.actions.inspectSaved(pass, id, path, one.saved)
-            if (!live.actions.holds(pass) || path != one.path) return@run
+            if (!live.actions.visible(pass) || path != one.path) return@run
             status.now?.let { apply(one, ChangeType.SAVE, it) }
             one.notice = status.message
-            if (pass.current()) app.tell(status.message)
+            app.tell(status.message)
         }
     }
 
@@ -237,6 +237,7 @@ class Marks(private val app: App, private val live: Live) {
             run(one, type) {
                 val ended = live.actions.press(pass, Change(type.kind(id), from, to), id, path) { one.step = it }
                 if (!live.actions.holds(pass)) return@run
+                if (ended.outcome == Outcome.EXPIRED && (!live.actions.visible(pass) || one.path != path)) return@run
                 when (ended.outcome) {
                     Outcome.DONE -> apply(one, type, to, adjustScore = true)
                     Outcome.SAME -> apply(one, type, to)
@@ -244,6 +245,7 @@ class Marks(private val app: App, private val live: Live) {
                     else -> Unit
                 }
                 when (ended.outcome) {
+                    Outcome.EXPIRED -> one.notice = "The check timed out. Nothing was sent."
                     Outcome.CHANGED -> one.notice = "The status changed on Reddit. Check the item before choosing again."
                     Outcome.HELD -> one.notice = ended.message
                     Outcome.ABSENT -> one.notice = ended.message.ifEmpty { "This control isn’t available." } + " Nothing was sent."
@@ -251,8 +253,9 @@ class Marks(private val app: App, private val live: Live) {
                     else -> Unit
                 }
                 one.checkSaved = type == ChangeType.SAVE && one.notice != null
-                if (!pass.current()) return@run
+                if (!live.actions.visible(pass) || one.path != path) return@run
                 when (ended.outcome) {
+                    Outcome.EXPIRED -> app.tell("The check timed out. Nothing was sent.")
                     Outcome.DONE, Outcome.SAME -> when (type) {
                         ChangeType.SAVE -> if (one.saved) {
                             app.tell("Saved", "See saved", Icons.BookmarkFill) {
@@ -314,9 +317,15 @@ class Marks(private val app: App, private val live: Live) {
     private suspend fun review(pass: Pass, one: Held, type: ChangeType, attempt: String) {
         val path = one.path
         val kind = type.kind(one.id)
-        val reply = live.reader.read("standing", "action" to kind, "id" to one.id, "path" to path,
-            wanted = { live.actions.allowed(pass) })
-        if (!live.actions.allowed(pass) || one.path != path || live.actions.doubt(type.target(one.id)) != attempt) return
+        val reply = live.actions.check(pass) {
+            live.reader.read("standing", "action" to kind, "id" to one.id, "path" to path,
+                wanted = { live.actions.allowed(pass) && one.path == path })
+        }
+        if (!live.actions.visible(pass) || one.path != path || live.actions.doubt(type.target(one.id)) != attempt) return
+        if (reply == null || !live.actions.allowed(pass)) {
+            one.notice = "The check timed out. Your earlier change still needs review."
+            return
+        }
         val state = reply.head.optJSONObject("standing")
         val value = state?.opt("value") as? Int
         if (!reply.good || state == null || state.optString("owner") != pass.owner ||
