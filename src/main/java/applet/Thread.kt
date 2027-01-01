@@ -43,6 +43,7 @@ class ThreadScreen(
     private val comment: String = "",
     start: Post? = null,
     private val commentsFirst: Boolean = false,
+    private val article: Boolean = false,
 ) : Screen {
     override val key = "thread:$id:$comment"
     override val address get() = post?.path.orEmpty()
@@ -112,7 +113,7 @@ class ThreadScreen(
             try {
                 coroutineScope {
                     val whole = async {
-                        if (post?.body != null && !again) return@async
+                        if (article || post?.body != null && !again) return@async
                         val answer = live.reader.read("post", "id" to id, wanted = ::current)
                         val found = answer.rows.firstOrNull { it.id == id } as? Post
                         live.rest()
@@ -163,7 +164,7 @@ class ThreadScreen(
 
     /** How many rows of the list come before the first comment. */
     private val hasHeader get() = post != null || commentsFirst && !failed && !missing
-    private fun above() = if (search || comment.isNotEmpty()) 1 else if (hasHeader) 2 else 0
+    private fun above() = if (article || search || comment.isNotEmpty()) 1 else if (hasHeader) 2 else 0
 
     /** The place in the list of the comment, the sort bar or the foot with this [key], or -1. */
     private fun place(key: Any): Int = when (key) {
@@ -270,7 +271,8 @@ class ThreadScreen(
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        val visible = LocalFront.current.value && app.front && !app.away && !live.account.covered
+        val visible = LocalFront.current.value && app.front && !app.away && !live.account.covered &&
+            article == (app.linked != null)
         LaunchedEffect(visible) {
             if (!visible) { pause(); return@LaunchedEffect }
             if (!initialized) {
@@ -320,7 +322,7 @@ class ThreadScreen(
         val pull = rememberPull(app) { load(live, true).join() }
         val reels = remember { Reels() }
         reels.Watch(app, state)
-        val top = topInset()
+        val top = if (article) 0.dp else topInset()
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).nestedScroll(pull)) {
                 CompositionLocalProvider(LocalReels provides reels) {
@@ -335,7 +337,7 @@ class ThreadScreen(
                             // One thread stands without its post, which is a tap away under All comments.
                             if (comment.isNotEmpty()) { if (!missing) item("single") { Wide { Banner("You’re looking at one thread.", glyph = Icons.Comment, action = "All comments") { app.open(ThreadScreen(id, sub, start = this@ThreadScreen.post)) } } } }
                             else if (hasHeader) {
-                                if (post != null) item("post", "post") { Wide { Head(app, live, post) } }
+                                if (!article && post != null) item("post", "post") { Wide { Head(app, live, post) } }
                                 item("sort", "sort") { Wide { Order(app, live, post) } }
                             }
                         }
@@ -366,6 +368,7 @@ class ThreadScreen(
             }
             if (!search && !taken) Bar(app, live)
         }
+        if (article) return
         AnimatedContent(search, transitionSpec = { Motion.swap() }, label = "bar") { on ->
             // The bar on its way out takes nothing any more, and gives the cursor back at once.
             val out = Modifier.leaves { on != search }
@@ -466,7 +469,7 @@ class ThreadScreen(
             if (covered) {
                 if (post.media == null && !post.bare) Cover(app, held, Modifier.padding(horizontal = 16.dp)) { app.bare[id] = Unit }
             }
-            else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = app::follow, show = app.lifting()) }
+            else if (post.body != null) { if (post.body.isNotEmpty()) Prose(post.body, Modifier.padding(horizontal = 16.dp).padding(top = if (post.media != null) 12.dp else 0.dp, bottom = 8.dp), open = { app.article(post, it) }, show = app.lifting()) }
             else if (post.text.isNotEmpty()) Label(post.text, Modifier.padding(horizontal = 16.dp), 16, height = 23f)
             // The rest of the post and its buttons come together, so what the reader is about to press does not move away.
             if (post.body == null && !asked) { Coming(!covered && post.text.isNotEmpty()); return@Column }
@@ -500,7 +503,10 @@ class ThreadScreen(
             }
             if (loading && loaded) Ring(Modifier.padding(start = 10.dp), size = 18.dp)
             Spacer(Modifier.weight(1f))
-            Tap(Icons.Search, "Search comments", tint = colors.quiet) { searchComments() }
+            if (article) Tap(Icons.Full, "Open full discussion", tint = colors.quiet) { app.linked?.full() }
+            Tap(Icons.Search, "Search comments", tint = colors.quiet) {
+                if (article) app.linked?.full(search = true) else searchComments()
+            }
             Tap(Icons.Dots, "Thread options", tint = colors.quiet) { options(app, live) }
         }
         if (failed && loaded) Banner("Couldn’t refresh. Showing earlier comments.", glyph = Icons.Warn, action = "Retry") {
@@ -646,7 +652,7 @@ class ThreadScreen(
         val shut = when { post.locked -> "Moderators have locked this post. No new comments."; post.archived || closed -> "This post is archived. No new comments."; else -> null }
         val edge = colors.line
         Row(Modifier.fillMaxWidth().background(colors.page).drawBehind { drawRect(edge, size = Size(size.width, 1.dp.toPx())) }
-            .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            .then(if (article) Modifier else Modifier.navigationBarsPadding()).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val compose = Modifier.clip(colors.box).background(colors.card).border(1.dp, colors.edge, colors.box)
                 .clickable(role = Role.Button) { answer(app) }.padding(horizontal = 12.dp)
             Row(Modifier.weight(1f).heightIn(min = 48.dp).then(if (shut == null) compose else Modifier), verticalAlignment = Alignment.CenterVertically) {
@@ -654,7 +660,7 @@ class ThreadScreen(
                 else Avatar(live.mine.picture, 26.dp, Modifier.padding(end = 10.dp), live.account.self?.name.orEmpty())
                 Label(shut ?: "Add a comment", size = 15, color = colors.quiet)
             }
-            if (live.data.read("jump") != "false") Jump()
+            if (!article && live.data.read("jump") != "false") Jump()
         }
     }
 

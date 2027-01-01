@@ -230,12 +230,13 @@ class Actions(
     fun pass(): Pass? {
         val owner = account.self?.id ?: return null
         val page = app.visits.top
+        val article = app.linked
         val stops = app.stops
         val admitted = work.admission()
         val expires = SystemClock.elapsedRealtime() + 20_000L
         return Pass(owner, account.proof.value) {
             admitted() && app.visits.top === page && app.live?.account === account && app.front &&
-                app.focused && !app.away && !app.opening && !app.profiles.switching &&
+                app.linked === article && article?.active() != false && app.focused && !app.away && !app.opening && !app.profiles.switching &&
                 app.stops == stops && SystemClock.elapsedRealtime() < expires
         }.takeIf { account.owner != null && it.proof > 0 }
     }

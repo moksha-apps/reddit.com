@@ -18,6 +18,10 @@ Android Layoutlib rendered these earlier previews with the applet's own screens,
 
 Choose **Browse without an account** to start as a guest. Reddit sometimes shows an app prompt or asks you to sign in. While Popular loads or if it has no posts, try **Explore interests** or **Find a community by name** and enter `r/gardening`. **Show me communities** searches Reddit for the interests you select. The separate Popular shortcuts use a fixed list. Reddit decides which posts guests can read.
 
+## Read the article and the replies
+
+An in-app article can keep its post below the page. Tap the comment count or pull up the post title to read and sort comments. Back collapses the discussion. Tap the tucked title to restore the post controls. The page menu shares the current article and the post button shares its Reddit discussion. **Prefer Reader view** opens the text first on supported sites.
+
 ## What stays on the phone
 
 On first use the applet records the main browser profile. If it finds earlier data without a reliable choice, it asks which profile to open. It checks Reddit before showing private content. Switching profiles changes the drafts, history, recent searches, reading preferences and kept feeds you can see. Unmatched data stays closed.

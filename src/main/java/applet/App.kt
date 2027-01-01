@@ -118,7 +118,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     val images = Images(context.applicationContext, scope)
     val visits: Visits = Visits(scope, { playback.silence() }) { it.close(this) }
     val bars = Bars()
-    val playback: Playback = Playback(context.applicationContext, scope, images::bytes, { front && focused && !away && !busy && !connecting }) { (visits.top as? ViewerScreen)?.plays == true }
+    val playback: Playback = Playback(context.applicationContext, scope, images::bytes, { front && focused && !away && linked == null && !busy && !connecting }) { (visits.top as? ViewerScreen)?.plays == true }
     var live by mutableStateOf<Live?>(null)
     /** How often the reader came back to the applet. A list that failed while they were away tries again once. */
     var returns by mutableIntStateOf(0)
@@ -146,6 +146,8 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         private set
     /** The website layer is over the applet. */
     var away by mutableStateOf(false)
+    /** Outside pages do not emit the signed-in website signals. The attached panel owns their actions. */
+    internal var linked by mutableStateOf<ArticlePanel?>(null)
     /** The applet itself is in front. */
     var front by mutableStateOf(true)
     /** How often the applet left the screen. What was asked for before that doesn't go on after it. */
@@ -237,6 +239,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     }
 
     fun open(screen: Screen) {
+        linked?.let { it.leave { open(screen) }; return }
         drawer = false
         if (visits.top.key == screen.key) { sheet = null; return }
         sheet = null
@@ -269,7 +272,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     /** A layer or a page is on its way out. */
     val passing get() = visits.passing || layers > listOf(sheet != null, question != null, drawer).count { it }
     /** Somebody can see [page] and use it: it is in front, nothing covers it, and the applet itself is in front. */
-    fun shows(page: Screen) = visits.ready(page) && !busy && !connecting && front && !away
+    fun shows(page: Screen) = visits.ready(page) && !busy && !connecting && front && !away && linked == null
 
     /** Who could see the pages when a Back gesture began, or null without a gesture. */
     private var began: Any? = null
@@ -327,9 +330,19 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
     }
 
     /** A sheet, a question or the drawer covers the button for the sound, so each ends the sound before it opens. */
-    fun show(long: Boolean = false, content: @Composable ColumnScope.() -> Unit) { playback.silence(); sheet = Sheet(long, content) }
-    fun hide() { sheet = null }
-    fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = false, not: () -> Unit = {}, run: () -> Unit) { playback.silence(); sheet = null; question = Question(title, text, yes, no, danger, not, run = run) }
+    fun show(long: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+        playback.silence()
+        val next = Sheet(long, content)
+        val panel = linked
+        if (panel != null) panel.menu = next else sheet = next
+    }
+    fun hide() { linked?.menu = null; sheet = null }
+    fun ask(title: String, text: String, yes: String, no: String = "Cancel", danger: Boolean = false, not: () -> Unit = {}, run: () -> Unit) {
+        linked?.let { it.leave { ask(title, text, yes, no, danger, not, run) }; return }
+        playback.silence()
+        sheet = null
+        question = Question(title, text, yes, no, danger, not, run = run)
+    }
     /** Asks for a few words in [form] before [run]. */
     fun fill(title: String, yes: String, can: () -> Boolean, form: @Composable () -> Unit, run: () -> Unit) { playback.silence(); sheet = null; question = Question(title, "", yes, can = can, form = form, run = run) }
     fun answered() { question = null }
@@ -372,6 +385,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
 
     private fun visitSite(page: String, path: String, title: String, current: Boolean = false, detail: String = "") {
         val live = live ?: return
+        linked?.let { it.leave { visitSite(page, path, title, current, detail) }; return }
         if (opening || away) return
         sheet = null
         playback.stop()
@@ -420,7 +434,7 @@ class App(val context: Activity, val appearance: Appearance, val scope: Coroutin
         }
     }
 
-    suspend fun closeWebsite() { if (away) runCatching { live?.session?.showWebsite(MAIN, false) } }
+    suspend fun closeWebsite() { if (away || linked != null) runCatching { live?.session?.showWebsite(MAIN, false) } }
 
     fun share(path: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, if (path.startsWith("http")) path else Site.ORIGIN + path)

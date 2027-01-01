@@ -4,8 +4,8 @@ The [product guide](SPEC.md) describes what a reader can do. The tables below co
 
 | Scope | Done | Partial | Website | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Screens | 75 | 83 | 56 | 44 | 258 |
-| Flows | 26 | 22 | 32 | 14 | 94 |
+| Screens | 78 | 86 | 56 | 38 | 258 |
+| Flows | 26 | 23 | 32 | 13 | 94 |
 
 - **Done** means the code covers the interaction, including any deliberate differences noted below. It does not certify a phone run or a pixel match.
 - **Partial** identifies the missing behavior or evidence. Check it against the completion criteria below before changing the status.
@@ -59,7 +59,7 @@ Kotlin file names below are relative to [the Android source](src/main/java/apple
 Sign-in, human checks, account security, billing, deletion, consent, purchases, moderation and community creation stay on the website by design. So do Chat, Answers, report and support forms, profile artwork and social links. A link to the right place does not establish eligibility or guarantee that a control appears there.
 
 - [ ] **Verify item controls separately.** In `targets.ts`, `stage.ts` and `Actions.kt`, check one action and direction at a time. Confirm the owner, unique item, live control and result on a fresh server page. Check duplicate taps, refusal, missing controls, interruption, account change and restart. A failed lookup must keep the attempt available for review. A lost result must never send another press.
-- [ ] For 03.32 through 03.37, the SDK must allow a native post panel alongside a visited page and report page movement and dismissal. Only then can `Routes.kt` support pulling comments up, tucking them away and recovering the same article. The current return preference opens a separate discussion.
+- [ ] For 03.32 through 03.37, verify the post panel in `ArticlePanel.kt` on narrow screens, with large text, Reader view, a failed article and after backgrounding. Check that the post remains the target after following another link and that a replacement account sees no old controls.
 - [ ] Keep unavailable fields and forms blocked until Reddit supplies them for the relevant account and mobile layout. Check poll creation, comment attachments, user flair, chat eligibility, report options, moderation approval and insights individually. Lock-screen actions also need safe background delivery and fresh proof of the account and conversation.
 
 ## Remaining verification
@@ -208,12 +208,12 @@ Each area lists its screens first, then its flows. The file names identify where
 | 03.29 | Saved to phone | Partial | Not offered for videos that only stream. |
 | 03.30 | Video | Done | Sound requires a separate press on a stationary video that may have audio. Movement cancels sound. |
 | 03.31 | Video settings | Done | Speed, loop, captions and available qualities. |
-| 03.32 | Link with the post | Blocked | The SDK opens a separate page. It cannot host the post panel. |
-| 03.33 | Comments pulled up | Blocked | Requires the SDK panel in 03.32. |
-| 03.34 | Tucked while reading | Blocked | Requires the SDK panel in 03.32. |
-| 03.35 | Page options | Blocked | Requires the SDK panel in 03.32. |
-| 03.36 | Page won't open | Blocked | Requires the SDK panel in 03.32. |
-| 03.37 | Upvoted from the page | Blocked | Requires the SDK panel in 03.32. |
+| 03.32 | Link with the post | Done | A supported article keeps the original post below the page. |
+| 03.33 | Comments pulled up | Partial | Read, sort and fold in the panel. Search and writing move to the full applet. |
+| 03.34 | Tucked while reading | Done | The title restores the post controls after a scroll. |
+| 03.35 | Page options | Done | The page menu handles the current address. The post controls target its discussion. |
+| 03.36 | Page won't open | Partial | The original post remains available. A retry can fall back to the return header. |
+| 03.37 | Upvoted from the page | Partial | The panel uses the same guarded vote. The live outcome is unverified. |
 
 | Flow | Design | Status | Scope or gap |
 | --- | --- | --- | --- |
@@ -228,7 +228,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 3.9 | Look at a picture and save it | Done |  |
 | 3.10 | Look through a gallery | Done |  |
 | 3.11 | Watch a video | Done |  |
-| 3.12 | Read a linked page alongside its comments | Blocked | The SDK cannot display the native panel beside the page. |
+| 3.12 | Read a linked page alongside its comments | Partial | An isolated article can show the post and comments. Search and replying close the article before text entry. |
 
 ### 4. Explore and search
 

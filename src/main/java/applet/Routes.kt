@@ -49,9 +49,10 @@ fun App.wander(row: Stray) = route(row.path, null, unsure = true)
 /** Opens any link: here when the applet draws it, on Reddit when only Reddit does, and in a browser otherwise. */
 fun App.follow(link: String) = route(link, null)
 
-fun App.article(post: Post) = route(post.url, post)
+fun App.article(post: Post, link: String = post.url) = route(link, post)
 
 private fun App.route(link: String, post: Post?, unsure: Boolean = false) {
+    linked?.let { it.leave { route(link, post, unsure) }; return }
     val uri = destination(link)
     val host = uri.host?.lowercase().orEmpty()
     val path = uri.path.orEmpty()
@@ -74,19 +75,22 @@ fun App.away(address: String, post: Post? = null) {
     val active = live ?: return
     if (active.data.read("browserLinks") == "true") { browse(address); return }
     val source = visits.top
-    val owner = active.account.ownerScope
+    val proof = active.account.stand ?: return
     val discussion = post != null && active.data.read("articleThread") == "true"
     val title = if (discussion || source is ThreadScreen) "Discussion" else visits.tab.label
     playback.stop()
     scope.launch {
         val sheet = WebsiteSheet(title, color = palette.page.argb(), accent = palette.accent.argb())
-        val shown = try { active.session.openLink(MAIN, address, sheet) } catch (_: ClientFailure) { false }
-        if (live !== active || visits.top !== source || owner != active.account.ownerScope || active.account.covered) return@launch
+        if (live !== active || visits.top !== source || active.account.stand != proof) return@launch
+        val panel = post?.takeUnless { it.promoted || it.gone }?.let { ArticlePanel(this@away, active, source, it, discussion) }
+        val size = if (active.data.read("articleReader") == "true") (19 * appearance.textSize.scale).toInt().coerceIn(16, 30) else 0
+        val shown = try { active.session.openLink(MAIN, address, sheet, panel, size) } catch (_: ClientFailure) { false }
+        if (live !== active || visits.top !== source || proof != active.account.stand || active.account.covered) return@launch
         if (!shown) {
             if (!MokshaSettings.engine(context).supportsOutsideLinks)
                 tell("Outside links need Android System WebView.", "Moksha Settings") { MokshaSettings.show(context) }
             else tell("This page didn’t load. The site may be down for a moment.", "Open in your browser") { browse(address) }
-        } else if (post != null && discussion && (source as? ThreadScreen)?.id != post.id) {
+        } else if (panel?.view?.isAttachedToWindow != true && post != null && discussion && (source as? ThreadScreen)?.id != post.id) {
             open(ThreadScreen(post.id, post.sub, start = post))
         }
     }

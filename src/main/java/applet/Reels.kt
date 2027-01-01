@@ -42,7 +42,7 @@ class Reels {
 
     @Composable
     fun Watch(app: App, state: LazyListState) {
-        val front = LocalFront.current.value
+        val front = LocalFront.current.value && app.linked == null
         LaunchedEffect(front, state, app.appearance.plays) {
             if (!front || !app.appearance.plays) return@LaunchedEffect
             snapshotFlow { listOf(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, count, app.playback.held, app.visits.moving, app.away || !app.front, app.sheet != null) }.collectLatest {
