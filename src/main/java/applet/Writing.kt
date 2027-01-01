@@ -29,7 +29,15 @@ import org.json.JSONObject
 /** Words that are being written, with the place of the cursor, so the tools below them know where to work. */
 @Stable
 class Script(start: String = "") {
-    var value by mutableStateOf(TextFieldValue(start, TextRange(start.length)))
+    private var contents by mutableStateOf(TextFieldValue(start, TextRange(start.length)))
+    var revision = 0L
+        private set
+    var value: TextFieldValue
+        get() = contents
+        set(next) {
+            if (contents.text != next.text) revision++
+            contents = next
+        }
     /** The marks are shown as typed and not as they will look. */
     var raw by mutableStateOf(false)
     var text: String

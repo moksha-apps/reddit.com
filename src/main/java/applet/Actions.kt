@@ -115,6 +115,70 @@ class Actions(
         } finally { leave() }
     }
 
+    /** A second editor for the same parent must see the original submission in progress. */
+    private val comments = mutableStateMapOf<String, Step>()
+    fun sending(target: String) = comments[target]
+
+    /** An explicit confirmation sends at most one plain comment. Never put draft text into a subscription key. */
+    internal suspend fun comment(
+        pass: Pass, reply: ReplyTo, text: String, current: () -> Boolean, consume: suspend () -> Boolean,
+    ): CommentResult {
+        val target = reply.target
+        val stopped = CommentResult(Outcome.FAILED)
+        if (!ready || !allowed(pass) || !current() || target in comments || !reply.valid() || !plainComment(text)) return stopped
+        comments[target] = Step.WAITING
+        unsent++
+        var waiting = true
+        fun leave() { if (waiting) { waiting = false; unsent-- } }
+        fun wanted() = allowed(pass) && current()
+        return try {
+            desk.lane.withLock(BrowserLane.Priority.INTERACTION) {
+                if (!wanted()) return@withLock stopped
+                if (recall(pass, target) != null) return@withLock CommentResult(Outcome.HELD)
+                if (!wanted()) return@withLock stopped
+                comments[target] = Step.READING
+                desk.left()
+                val opened = withTimeoutOrNull(12_000) { desk.open(reply.path, ::wanted) } == true
+                if (!wanted()) return@withLock stopped
+                if (!opened) return@withLock CommentResult(Outcome.ABSENT)
+                val key = reply.request().put("kind", "comment").put("desk", true).put("nonce", count.incrementAndGet()).toString()
+                watch(ACTION, key) { _, result, states ->
+                    if (!wanted()) return@watch stopped
+                    if (result?.optString("phase") != "ready") return@watch CommentResult(Outcome.ABSENT)
+                    comments[target] = Step.SENDING
+                    val args = JSONObject().put("key", key).put("text", text)
+                    val sent = submit(ACTION, pass, target, args, command = "post", current = current) {
+                        leave()
+                        comments[target] = Step.SENT
+                    } ?: return@watch stopped
+                    var resolved = false
+                    try {
+                        // The site assigns the new ID. Identical words in an older row prove nothing.
+                        val created = if (sent.outcome == Outcome.DONE) withTimeoutOrNull(800) {
+                            states.mapNotNull { state ->
+                                val value = (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.optJSONObject("value")
+                                value?.takeIf { it.optString("phase") == "answered" }?.optString("created")
+                                    ?.takeIf { it.matches(COMMENT_ID) && it != reply.id }
+                            }.first()
+                        } else null
+                        if (created != null && holds(pass) && consume() && holds(pass)) {
+                            finish(pass, sent.identity)
+                            resolved = true
+                            CommentResult(Outcome.DONE, created)
+                        } else CommentResult(Outcome.UNSURE)
+                    } finally {
+                        if (!resolved) keep(sent.identity)
+                    }
+                }
+            }
+        } catch (_: ClientFailure) {
+            if (waiting) stopped else CommentResult(Outcome.UNSURE)
+        } finally {
+            leave()
+            comments.remove(target)
+        }
+    }
+
     /** Check only the current saved state. The reader returns before command registration or input. */
     suspend fun inspectSaved(pass: Pass, id: String, path: String, saved: Boolean): Ended = try {
         desk.lane.withLock(BrowserLane.Priority.INTERACTION) {
@@ -156,6 +220,12 @@ class Actions(
         val key = JSONObject().put("kind", change.kind).put("id", id).put("path", path)
             .put("desk", context == ACTION).put("inspect", inspect).put("from", change.from).put("value", change.to)
             .put("nonce", count.incrementAndGet()).toString()
+        return watch(context, key, read)
+    }
+
+    private suspend fun <T> watch(
+        context: String, key: String, read: suspend (String, JSONObject?, Flow<FeedState<JSONObject>>) -> T,
+    ): T {
         val query = Query(context, if (context == MAIN) "stage" else "desk", mapOf("feedKey" to key), "account", emptyList(), "private")
         return session.observeObjects(query, Bounds(0, 1)).use { watch ->
             val ready = withTimeoutOrNull(if (context == MAIN) 2_000L else 6_000L) {
@@ -301,12 +371,15 @@ class Actions(
      * Sends one write once. Its identity is stored first, so a restart can still learn how it ended. Null when nothing was
      * sent. [leaves] is called in the step that hands it over, so until then it counts as not sent.
      */
-    private suspend fun submit(context: String, pass: Pass, target: String, args: JSONObject, leaves: () -> Unit): Sent? {
+    private suspend fun submit(
+        context: String, pass: Pass, target: String, args: JSONObject,
+        command: String = if (context == MAIN) "turn" else "turnItem",
+        current: () -> Boolean = { true }, leaves: () -> Unit,
+    ): Sent? {
         withTimeoutOrNull(2_000) { closing[target]?.join() }
-        if (target in closing || !verified(pass, context)) return null
-        val command = if (context == MAIN) "turn" else "turnItem"
+        if (target in closing || !current() || !verified(pass, context) || !current()) return null
         val before = session.actionRevision(context, command, target)
-        if (!allowed(pass)) return null
+        if (!allowed(pass) || !current()) return null
         val id = UUID.randomUUID().toString()
         val identity = Submission(context, command, target, id, UUID.randomUUID().toString(), before)
         val ticket = work.register(id, WorkLedger.Kind.WRITE, SystemClock.elapsedRealtime())
@@ -317,7 +390,7 @@ class Actions(
         try {
             if (!journal.open(pass.owner, identity) || !ticket.advance(WorkLedger.Phase.RECORDED)) return null
             currentCoroutineContext().ensureActive()
-            if (!allowed(pass) || !ticket.advance(WorkLedger.Phase.DISPATCHED)) return null
+            if (!allowed(pass) || !current() || !ticket.advance(WorkLedger.Phase.DISPATCHED)) return null
             dispatched = true
             leaves()
             val status = try {
@@ -392,7 +465,7 @@ class Actions(
         val owner = pass.owner
         val left = journal.left(owner)?.filter { it.identity.target == target && it.identity.submissionId !in flying }
             ?: return "Couldn’t read earlier changes on this phone. Nothing was sent."
-        for (one in left) if (!one.known && status(one.identity) !in SETTLED) {
+        for (one in left) if (!one.known && (one.identity.isReply || status(one.identity) !in SETTLED)) {
             unsure[target] = one.identity
             return "Check your earlier change first. Nothing was sent."
         }
@@ -424,11 +497,12 @@ class Actions(
             if (left == null) return@launch
             val settled = mutableListOf<Submission>()
             for ((identity, told, known, put) in left) {
-                if (put) { aside[identity.target] = Unit; continue }
+                if (put && !identity.isReply) { aside[identity.target] = Unit; continue }
                 if (identity.submissionId in flying) continue
                 val status = status(identity)
                 if (!holds(pass)) return@launch
-                if (status in SETTLED || known) { settled += identity; continue }
+                // A confirmed reply may still have a saved draft after interrupted cleanup.
+                if (known || status in SETTLED && !identity.isReply) { settled += identity; continue }
                 if (!told) unknown++
                 if (identity.target.substringBefore(' ').lowercase() in KEPT) unsure[identity.target] = identity
                 if (!told) journal.told(owner, identity)
@@ -453,10 +527,14 @@ class Actions(
         blind = false
         unsure.clear()
         aside.clear()
+        comments.clear()
         flying.clear()
     }
 
+    private val Submission.isReply get() = command == "post" && target.startsWith("comment ")
+
     companion object {
+        private val COMMENT_ID = Regex("t1_[a-z0-9]+")
         private val KEPT = setOf("votepost", "votecomment", "savepost", "savecomment", "followpost", "followcomment",
             "membership", "comment", "post", "message", "makefolder")
         private val SETTLED = setOf("confirmed", "cancelled", "rejected")

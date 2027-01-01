@@ -4,8 +4,8 @@ The [product guide](SPEC.md) describes what a reader can do. The tables below co
 
 | Scope | Done | Partial | Website | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Screens | 78 | 90 | 52 | 38 | 258 |
-| Flows | 26 | 25 | 30 | 13 | 94 |
+| Screens | 78 | 94 | 48 | 38 | 258 |
+| Flows | 26 | 26 | 29 | 13 | 94 |
 
 - **Done** means the code covers the interaction, including any deliberate differences noted below. It does not certify a phone run or a pixel match.
 - **Partial** identifies the missing behavior or evidence. Check it against the completion criteria below before changing the status.
@@ -30,6 +30,7 @@ Kotlin file names below are relative to [the Android source](src/main/java/apple
 - [ ] **Exercise the replacement rule.** A failed listing, an incomplete list with an existing copy, a rate limit or fewer kept posts preserves that copy. Fewer pictures also preserve it if a post could not be checked or a picture failed. Size omissions alone allow replacement at equal post count with fewer pictures. If a feed really got shorter, Clear deletes the old copy before a new Download can accept it. In `Offline.kt` and `Images.kt`, verify each case plus a full disk, process death, cancellation, competing Clear, a metered network and an owner change. Check that no interrupted files become visible.
 - [ ] **Check the actual fallback.** With the same owner still proven, verify a first-page network failure on Popular Best shows dated local cards. Check that a refusal, rate limit, later page and other sorts do not substitute those cards. Verify missing pictures stay local, Share and Open on Reddit are deliberate exits, and Clear removes the files even if visible rows persist until reload. See `Lists.kt` and `KeptCard.kt`.
 - [ ] **Check isolation and recovery.** In `Profiles.kt`, `Accounts.kt`, `Account.kt`, `Incoming.kt` and `LocalData.kt`, check a fresh start, missing choice, interrupted addition, cancel, reorder, switch, Undo, expiry, sign-out and restart. With two authorized profiles, verify that links, feeds, drafts, searches, copies, alerts and settings never cross owners. Check damaged files and unmatched data stay closed. With separate removal approval, verify only the active eligible secondary profile can be removed and interrupted cleanup resumes without harming another profile.
+- [ ] **Check plain replies.** In `Reply.kt`, `Comments.kt`, `Actions.kt` and `src/page/replies.ts`, verify one approved submission on a controlled post and one under a comment. Check cancellation, a changed parent, draft edits, a duplicate tap, an interrupted result, review after restart and an account switch. Only a new matching ID can clear the submitted draft. A missing control or a changed owner must never open a second composer automatically.
 - [ ] **Recover writing safely.** In `Writing.kt`, `Drafts.kt`, `Compose.kt`, `Reply.kt` and `Message.kt`, check the first character during restore, a proof check mid-edit, Back, process death, rejected handoff, damaged text and old reply links. Confirm copied text matches the draft, files need reselection, and slow bulk deletion skips changed drafts. Verify Discard removes only the chosen work. Check old uncertain attempts in `Journal.kt` without repeating them.
 
 ### 2. Fix visible defects and finish comparisons
@@ -196,10 +197,10 @@ Each area lists its screens first, then its flows. The file names identify where
 | 03.17 | Comment menu | Partial | Vote, Save and Follow check a live comment control. Report and other changes open Reddit. |
 | 03.18 | Your comment's menu | Partial | Save checks a live control. Edit and Delete finish on Reddit. |
 | 03.19 | Delete comment | Website |  |
-| 03.20 | Comment | Website | Write locally and paste on Reddit. |
-| 03.21 | Comment, written | Website | The draft remains after handoff. |
-| 03.22 | Comment posted | Website | Reddit handles the outcome. |
-| 03.23 | Comment not sent | Website | Reddit handles the outcome. |
+| 03.20 | Comment | Partial | A matching editor accepts a one-line plain draft. Verify both post and comment parents. |
+| 03.21 | Comment, written | Partial | Post previews the account and words. Formatting and line breaks still open Reddit. |
+| 03.22 | Comment posted | Partial | Require a matching new ID. Check View and draft removal on a controlled submission. |
+| 03.23 | Comment not sent | Partial | Unknown results keep the draft and lock sending. Verify restart and review. |
 | 03.24 | Leave comment | Done | Keep, discard or continue editing. |
 | 03.25 | Edit comment | Website |  |
 | 03.26 | Picture | Done | Tap for controls, double-tap or pinch to zoom. |
@@ -219,10 +220,10 @@ Each area lists its screens first, then its flows. The file names identify where
 | --- | --- | --- | --- |
 | 3.1 | Read a thread | Done | The comment count opens the discussion. The card opens the post. |
 | 3.2 | Sort or follow comments live | Partial | Follow checks the post menu. Live refresh runs near the top every 30 seconds. |
-| 3.3 | Search inside the comments | Partial | Votes require a live control. Replies still finish on Reddit. |
+| 3.3 | Search inside the comments | Partial | Votes and plain replies require verified controls. Check the exact parent after filtering. |
 | 3.4 | Narrow or tidy a thread | Done |  |
 | 3.5 | Vote on a comment | Partial | A live matching arrow is required. Verify each direction and withdrawal. |
-| 3.6 | Write a comment or reply | Website |  |
+| 3.6 | Write a comment or reply | Partial | Check one confirmed reply per parent type and a lost response. Formatted replies open Reddit. |
 | 3.7 | Edit your comment | Website |  |
 | 3.8 | Delete your comment | Website |  |
 | 3.9 | Look at a picture and save it | Done |  |

@@ -21,6 +21,11 @@ class ReplyScreen(private val id: String, private val post: String, private val 
     /** The draft is in place. Letters from before that would be lost to it. */
     private var ready by mutableStateOf(false)
     private val start = Start()
+    private val reply = ReplyTo(id, post, path, communityName(sub) ?: sub, author.removePrefix("u/"))
+    private val supported = reply.valid()
+    private var saving by mutableStateOf(false)
+    private var notice by mutableStateOf("")
+    private var unavailable by mutableStateOf<Long?>(null)
 
     @Composable
     override fun Draw(app: App, live: Live) {
@@ -31,7 +36,22 @@ class ReplyScreen(private val id: String, private val post: String, private val 
         }
         LaunchedEffect(script.text, paper) { live.store(paper) { script.text } }
         Column(Modifier.fillMaxSize().background(colors.card).imePadding().settles(start)) {
-            WriteBar(app, "Comment", "Open Reddit", script.text.isNotBlank()) { send(app, live) }
+            val step = live.actions.sending(reply.target)
+            val attempt = live.actions.doubt(reply.target)
+            val editable = ready && !saving && step == null
+            val local = supported && plainComment(script.text.trim())
+            val action = when {
+                saving -> "Saving…"
+                step != null -> if (step == Step.SENT) "Checking…" else step.word + "…"
+                attempt != null -> "Review"
+                script.text.isBlank() || local -> "Post"
+                else -> "Open Reddit"
+            }
+            WriteBar(app, "Comment", action, editable && (script.text.isNotBlank() || attempt != null)) {
+                if (attempt != null) review(app, live, attempt)
+                else if (local) confirm(app, live)
+                else manual(app, live)
+            }
             Unsaved(app, live, paper) { script.text }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Column(Modifier.fillMaxWidth().background(colors.page).ruled().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -39,31 +59,118 @@ class ReplyScreen(private val id: String, private val post: String, private val 
                     Label(title, Modifier.padding(top = 3.dp), 15, weight = if (id == post) FontWeight.Bold else FontWeight.Normal, lines = 8, height = 22f)
                 }
                 Column(Modifier.padding(16.dp)) {
-                    Trouble(app, "", Actions.target("comment", id))
+                    when {
+                        attempt != null -> Banner("Your last comment needs review. Your draft is still here.", action = "Review") {
+                            review(app, live, attempt)
+                        }
+                        step != null -> Banner(step.state)
+                        saving -> Banner("Saving your draft before posting…")
+                        unavailable == script.revision -> Banner("Reddit didn’t offer a matching editor. Nothing was posted.",
+                            action = "Copy and open Reddit") { manual(app, live) }
+                        notice.isNotEmpty() -> Banner(notice, action = "Dismiss") { notice = "" }
+                    }
                     live.account.self?.let { self ->
                         Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Avatar(live.mine.picture, 26.dp, Modifier.padding(end = 8.dp), self.name)
                             Label("u/${self.name}", size = 14, weight = FontWeight.Bold, lines = 1)
                         }
                     }
-                    ScriptField(script, "What do you think?", Modifier.heightIn(min = 160.dp).starts(app, this@ReplyScreen, start, ready), 17, ready)
-                    HandNote(Modifier.padding(top = 10.dp))
+                    ScriptField(script, "What do you think?", Modifier.heightIn(min = 160.dp).starts(app, this@ReplyScreen, start, editable), 17, editable)
+                    if (script.text.isNotBlank() && !local && attempt == null) HandNote(Modifier.padding(top = 10.dp))
+                    else if (attempt == null && editable) Label("Review your comment before it goes live.",
+                        Modifier.padding(top = 10.dp), 13, colors.quiet, height = 20f)
                 }
             }
-            Tools(app, script, true)
+            Tools(app, script, editable)
         }
     }
 
     private fun place() = JSONObject().put("id", id).put("post", post).put("path", path).put("sub", sub).put("title", title.take(600)).put("author", author)
 
-    private fun send(app: App, live: Live) {
-        if (live.actions.doubt(Actions.target("comment", id)) != null) return app.tell("Look for your last comment here first")
+    private fun review(app: App, live: Live, attempt: String) {
+        if (live.actions.doubt(reply.target) == attempt) app.show { ReplyReview(app, live, reply, title, attempt) }
+    }
+
+    private fun allowed(app: App, live: Live): Boolean {
+        if (app.live !== live || app.visits.top !== this || saving || !ready || !app.front || app.away ||
+            live.actions.sending(reply.target) != null || live.actions.doubt(reply.target) != null) return false
+        if (live.actions.ready) return true
+        live.actions.recover()
+        notice = "Checking earlier comments. Try again in a moment."
+        return false
+    }
+
+    private fun manual(app: App, live: Live) {
+        if (!allowed(app, live)) return
+        if (!answers(path, post, if (id == post) "" else id) || readingPath(Site.ORIGIN + path) != path) {
+            notice = "This draft no longer has a matching link. Your words are still here."
+            return
+        }
         app.handOver(paper, { script.text }, script.text.trim(), path, "Comment on Reddit") { app.reread(live, post) }
+    }
+
+    private fun confirm(app: App, live: Live) {
+        if (!allowed(app, live)) return
+        val draft = paper
+        val viewer = live.account.self
+        val proof = live.account.stand
+        if (draft == null || !draft.open || viewer == null || proof == null) {
+            notice = "Check your account and draft before posting."
+            return
+        }
+        val revision = script.revision
+        val text = script.text.trim()
+        if (!supported || !plainComment(text)) return
+        val where = if (id == post) "Post in r/${reply.sub}?" else "Reply to u/${reply.author}?"
+        val preview = if (text.length <= 160) text else text.take(159) + "…"
+        app.ask(where, "Anyone who can read this discussion can see your comment as u/${viewer.name}.\n\n$preview",
+            "Post", no = "Keep editing") {
+            fun valid() = app.live === live && proof == live.account.stand && live.account.self?.id == viewer.id &&
+                paper === draft && draft.open && !draft.moved && script.revision == revision && text == script.text.trim()
+            val pass = live.actions.pass()
+            if (pass == null || !live.actions.allowed(pass) || !valid() || !allowed(app, live)) {
+                notice = "Your account or draft changed. Review the comment again."
+            } else {
+                notice = ""
+                unavailable = null
+                saving = true
+                live.actions.go {
+                    try {
+                        val saved = draft.save({ live.actions.allowed(pass) && valid() }) { script.text }
+                        if (saved != script.text || !valid() || !live.actions.allowed(pass)) {
+                            notice = "Couldn’t confirm this draft. Nothing was sent."
+                            return@go
+                        }
+                        saving = false
+                        val result = live.actions.comment(pass, reply, text, ::valid) { valid() && draft.drop() }
+                        if (!live.actions.holds(pass)) return@go
+                        when (result.outcome) {
+                            Outcome.DONE -> {
+                                if (app.visits.top === this@ReplyScreen) app.leave()
+                                app.reread(live, post)
+                                app.tell("Comment posted", "View") {
+                                    if (app.live === live && live.actions.holds(pass))
+                                        app.open(ThreadScreen(post, reply.sub, result.created.removePrefix("t1_")))
+                                }
+                            }
+                            Outcome.ABSENT -> unavailable = revision
+                            Outcome.UNSURE, Outcome.HELD -> notice = "Check your comment before posting again."
+                            else -> notice = "Couldn’t send this comment. Your draft is still here."
+                        }
+                    } finally { saving = false }
+                }
+            }
+        }
     }
 
     override val steady get() = true
 
-    override fun back(app: App) = app.leaving(paper, { script.text }, script.text.isNotBlank(), "Keep this comment?", "It will be here when you come back to this post.")
+    override fun back(app: App): Boolean {
+        if (saving) { app.tell("Saving your draft…"); return true }
+        // Once preparation begins the exact draft has been stored. Back cancels any ungranted press.
+        if (app.live?.actions?.sending(reply.target) != null) return false
+        return app.leaving(paper, { script.text }, script.text.isNotBlank(), "Keep this comment?", "It will be here when you come back to this post.")
+    }
 }
 
 /** New words for something the reader wrote before. [link] is its own address, and [cut] says that [body] is not all of it. */

@@ -59,7 +59,11 @@ The gold jump button sits beside the comment field so it never covers a reply or
 
 Order comments by Best, Top, New, Controversial, Old, Q&A or Live. The last conversation stays visible until the selected order is ready. A failed refresh offers Retry and keeps the previous comments. Live checks every 30 seconds while a full discussion is visible near the top and no other comments are loading. It pauses away from the top, in a single conversation or when hidden. A failed read needs recovery. There is no live audience count.
 
-Reply opens a local editor when allowed. Tap the arrows to vote. Comment options include copying, sharing, the author's profile, saving and following replies. Changing reply notices, reporting and deleting your own comment open Reddit. Editing can start locally if the full text is available. Truncated text opens the website for editing. Post titles cannot be edited.
+Reply opens a local editor when allowed. For a plain comment on one line, tap **Post** to check the account, audience and wording. **Keep editing** cancels. Confirm **Post** to save the draft and use the exact comment editor on Reddit. The result needs a newly assigned ID, the matching parent, author and text. **View** opens that comment.
+
+The applet can send up to 2,000 characters of plain text to a discussion with a matching community and author. Formatting, line breaks and longer drafts still use **Open Reddit**. A missing editor offers **Copy and open Reddit**. If the result is unclear, **Review** checks your visible replies to the original post or comment. A partial list can miss a new reply. **Mark reviewed** keeps the draft and allows a separate new submission. Checking or dismissing a notice never posts.
+
+Tap the arrows to vote. Comment options include copying, sharing, the author's profile, saving and following replies. Changing reply notices, reporting and deleting your own comment open Reddit. Editing can start locally if the full text is available. Truncated text opens the website for editing. Post titles cannot be edited.
 
 ### Media viewer
 
