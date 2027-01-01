@@ -55,6 +55,7 @@ class Held(val id: String) {
     /** A refusal or status result stays next to its control until the reader dismisses it. */
     var notice by mutableStateOf<String?>(null)
     var checkSaved by mutableStateOf(false)
+    internal var originalPost by mutableStateOf<String?>(null)
     internal var at = 0L
     /** Its address on Reddit, for what only Reddit's own page can do. */
     internal var path = ""
@@ -208,6 +209,33 @@ class Marks(private val app: App, private val live: Live) {
         }
     }
 
+    /** Only the reader can open a refused post. Returning checks the bookmark without pressing a control. */
+    fun openSavedPost(id: String) {
+        val one = held[id] ?: return
+        val path = one.originalPost ?: return
+        val owner = live.account.owner ?: return app.tell(UNPROVEN)
+        val source = app.visits.top
+        fun current() = app.live === live && live.account.owner == owner && app.visits.top === source &&
+            held[id] === one && one.path == path && uncertain(id) == null
+        fun offered() = current() && one.originalPost == path && one.step == null && one.notice != null
+        if (!POST.matches(id) || !validPath(id, path) || !offered()) return
+        there("check this bookmark", path, "Post on Reddit") {
+            if (!offered()) return@there
+            val pass = live.actions.pass()?.takeIf(live.actions::allowed) ?: return@there
+            run(one, ChangeType.SAVE) {
+                val value = standing(pass, one, ChangeType.SAVE, path)
+                if (!live.actions.visible(pass) || !current()) return@run
+                if (value == null) {
+                    one.notice = "Couldn’t verify this bookmark. Check its saved status."
+                    one.checkSaved = true
+                } else {
+                    apply(one, ChangeType.SAVE, value)
+                    one.notice = ChangeType.SAVE.description(value)
+                }
+            }
+        }
+    }
+
     private fun change(id: String, type: ChangeType, way: Int = 0, checkOnly: Boolean = false) {
         app.hide()
         app.member(type.word) {
@@ -267,6 +295,7 @@ class Marks(private val app: App, private val live: Live) {
                     }
                     Outcome.CHANGED, Outcome.HELD -> Unit
                     Outcome.ABSENT, Outcome.FAILED -> if (type == ChangeType.SAVE) {
+                        if (ended.noChoice && POST.matches(id) && uncertain(id) == null) one.originalPost = path
                         app.tell("Couldn’t change this bookmark.", "Check status") {
                             if (live.actions.visible(pass) && one.path == path) inspectSaved(id)
                         }
@@ -303,6 +332,7 @@ class Marks(private val app: App, private val live: Live) {
     private fun run(one: Held, type: ChangeType, act: suspend () -> Unit) {
         one.notice = null
         one.checkSaved = false
+        one.originalPost = null
         one.pending = type
         one.step = Step.READING
         live.actions.go {
@@ -317,24 +347,31 @@ class Marks(private val app: App, private val live: Live) {
         change(id, type, checkOnly = true)
     }
 
-    /** A matching independent state permits review. Only explicit acknowledgement releases a lost attempt. */
-    private suspend fun review(pass: Pass, one: Held, type: ChangeType, attempt: String) {
-        val path = one.path
+    /** A fresh read of the exact item. A missing or mismatched state cannot settle a change. */
+    private suspend fun standing(pass: Pass, one: Held, type: ChangeType, path: String): Int? {
         val kind = type.kind(one.id)
         val reply = live.actions.check(pass) {
             live.reader.read("standing", "action" to kind, "id" to one.id, "path" to path,
                 wanted = { live.actions.allowed(pass) && one.path == path })
-        }
+        } ?: return null
+        if (!reply.good || !live.actions.allowed(pass) || one.path != path) return null
+        val state = reply.head.optJSONObject("standing") ?: return null
+        if (state.optString("owner") != pass.owner || state.optString("id") != one.id ||
+            state.optString("path") != path || state.optString("kind") != kind) return null
+        val value = state.opt("value") as? Int ?: return null
+        return value.takeIf { it in (if (type == ChangeType.VOTE) -1..1 else 0..1) }
+    }
+
+    /** A matching independent state permits review. Only explicit acknowledgement releases a lost attempt. */
+    private suspend fun review(pass: Pass, one: Held, type: ChangeType, attempt: String) {
+        val path = one.path
+        val value = standing(pass, one, type, path)
         if (!live.actions.visible(pass) || one.path != path || live.actions.doubt(type.target(one.id)) != attempt) return
-        if (reply == null || !live.actions.allowed(pass)) {
+        if (!live.actions.allowed(pass)) {
             one.notice = "The check timed out. Your earlier change still needs review."
             return
         }
-        val state = reply.head.optJSONObject("standing")
-        val value = state?.opt("value") as? Int
-        if (!reply.good || state == null || state.optString("owner") != pass.owner ||
-            state.optString("id") != one.id || state.optString("path") != path || state.optString("kind") != kind ||
-            value == null || value !in (if (type == ChangeType.VOTE) -1..1 else 0..1)) {
+        if (value == null) {
             one.notice = "Couldn’t check the earlier change. It’s still unconfirmed."
             return
         }

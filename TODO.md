@@ -139,7 +139,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 02.18 | Upvoted | Partial | A live post and matching arrows are required. Phone voting is unverified. |
 | 02.19 | Downvoted | Partial | Only an unambiguous down arrow and a matching vote state can be used. |
 | 02.20 | Voted in a poll | Website |  |
-| 02.21 | Saved | Partial | Save and remove use a matching menu. Check saved status reads the current bookmark. Both directions still need verification. |
+| 02.21 | Saved | Partial | Check saved status reads the current bookmark. A refused post menu offers the exact post and a check on return. Verify saving and removal on a live post. |
 | 02.22 | Post menu | Partial | Copy, share and temporary hiding are local. Save and Follow need matching controls. Other changes open Reddit. |
 | 02.23 | Following a post | Partial | A matching Follow or Unfollow menu item is required. Live results are unverified. |
 | 02.24 | Show fewer | Website | Opens the post on Reddit. |
@@ -163,7 +163,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 2.3 | Change the view | Done |  |
 | 2.4 | Vote on a post | Partial | Applies only to a verified current vote, control and post. Vote directions need a live check. |
 | 2.5 | Vote in a poll | Website |  |
-| 2.6 | Save a post | Partial | Check one save, confirm membership, remove it and verify the previous state. |
+| 2.6 | Save a post | Partial | Confirm the item appears in Saved, remove it and verify the previous state. Also check a refusal and return from the original post. |
 | 2.7 | Follow a post | Partial | Follow and Unfollow need the exact post menu. Live results are unverified. |
 | 2.8 | Hide a post or see fewer like it | Partial | Temporary hiding and Undo work in this feed. Changing Reddit recommendations opens Reddit. |
 | 2.9 | Share a post | Partial | Not to Reddit chat. |

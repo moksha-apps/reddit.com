@@ -30,7 +30,7 @@ On first use the applet records the main browser profile. If it finds earlier da
 - History records up to 100 discussions with the counts available when opened. A sudden shutdown can lose a recent visit. A warning identifies a list the phone cannot read.
 - For a one-line plain reply, tap **Post** to check the account, audience and words. Confirm to send. A matching new comment opens through **View**. If the result is unclear, **Review** opens a fresh check of that discussion. Check for duplicates before choosing to post again.
 - Create, replies, edits and messages keep local drafts. **Open Reddit** saves the draft, copies the words and opens the site for you to paste and finish. Select files and tags again there. **Discard** deletes the draft, including previously saved text.
-- Votes, saves and following replies use the exact live Reddit control where available. A missing control offers a link to the item. **Check again** reads the result without sending anything. Review an unresolved change before making another. In History the arrow opens the discussion. Join and Leave check current membership before using the community header. Private access requests and reports open Reddit.
+- Votes, saves and following replies use the exact live Reddit control where available. If no bookmark option could be selected for a post, **Check saved status** reads the current state. **Open this post on Reddit** lets you handle it yourself. Returning checks the same post without repeating the action. **Check again** reads the result without sending anything. Review an unresolved change before making another. In History the arrow opens the discussion. Join and Leave check current membership before using the community header. Private access requests and reports open Reddit.
 
 ## Keep a feed or save a picture
 
@@ -50,7 +50,7 @@ The app uses [Moksha](https://github.com/nirvanacp/moksha) to read www.reddit.co
 
 You need JDK 17, Android SDK 37 with `ANDROID_HOME` set to its directory, and a Moksha checkout with `MOKSHA_HOME` set to its directory.
 
-Use a Moksha checkout that includes `Session.observeObjects` from commit `3d0645c3`. Run `npm run setup` on first use in that checkout, then `npm run build:local` before building the applet.
+Use a Moksha checkout with `Session.observeObjects`, `Session.openLink` and `ExpandableLinkPanel.isExpanded`. Run `npm run setup` on first use in that checkout, then `npm run build:local` before building the applet.
 
 From the applet root, check the source before building the default Dev APK.
 

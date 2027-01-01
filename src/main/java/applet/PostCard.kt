@@ -290,6 +290,8 @@ fun CheckChange(live: Live, id: String, modifier: Modifier = Modifier, ink: Colo
             TextButton(pending?.check ?: "Check saved status", color = mark, size = 14) {
                 if (pending != null) live.marks.check(id) else live.marks.inspectSaved(id)
             }
+        if (notice != null && pending == null && one.checkSaved && one.originalPost == one.path)
+            TextButton("Open this post on Reddit", color = mark, size = 14) { live.marks.openSavedPost(id) }
     }
 }
 

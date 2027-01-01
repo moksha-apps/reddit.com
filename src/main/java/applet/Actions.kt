@@ -45,7 +45,11 @@ enum class Step(val word: String, val state: String, val said: String) {
 }
 
 /** How a press ended. [message] is Reddit's own reason, and [now] is how it stands when that is not what the reader saw. */
-class Ended(val outcome: Outcome, val message: String = "", val now: Int? = null)
+class Ended(
+    val outcome: Outcome, val message: String = "", val now: Int? = null,
+    /** The matched item lacked a control or its menu closed before any choice was pressed. */
+    val noChoice: Boolean = false,
+)
 
 /** A change to one kind of thing, from the state the reader saw to the one they chose. */
 data class Change(val kind: String, val from: Int, val to: Int)
@@ -219,7 +223,7 @@ class Actions(
         "control" -> "The item matched, but its control wasn’t available."
         "busy" -> "Another change is still in progress."
         else -> "Couldn’t check this control in time."
-    })
+    }, noChoice = reason == "control" || reason == "absent")
 
     private suspend fun <T> observe(
         context: String, change: Change, id: String, path: String, inspect: Boolean = false,
@@ -294,7 +298,7 @@ class Actions(
                         "changed" -> "The item changed before the menu choice. Nothing was selected."
                         else -> if (sent.cancelled) "The action stopped before it could finish. Check the item’s status."
                             else "Reddit couldn’t accept the action. Check the item’s status."
-                    }) else Ended(result)
+                    }, noChoice = value?.opt("accepted") == false) else Ended(result)
                 } finally { if (!settled) keep(sent.identity) }
             }
             else -> unavailable(ready?.optString("reason"))

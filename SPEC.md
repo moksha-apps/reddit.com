@@ -1,8 +1,8 @@
 # Reddit on Android
 
-Read a feed, search a discussion, save a picture or draft a reply in the applet. To publish the reply, choose **Open Reddit**, paste the copied words and send them on Reddit's page. The draft stays on the phone until you discard it.
+Read a feed, search a discussion or save a picture in the applet. For a supported one-line reply, choose **Post**, review the account and audience and confirm. Longer or formatted replies use **Open Reddit**. An unconfirmed reply keeps its draft.
 
-Signed-in readers can vote, save or follow replies when Reddit supplies an exact, enabled control for that item. The applet checks the current state before a press and reads the result from Reddit again. A refusal stays beside the item until dismissed. If no control matches, the applet offers the original page. **Check saved status** in the post or comment menu reads the current bookmark without changing it. When the result is unclear, check the item first. Acknowledging the result unlocks a new choice without sending anything. Private access requests and account settings still open Reddit. The [delivery checklist](TODO.md) lists each screen and flow, including proposed states that cannot occur in this build.
+Signed-in readers can vote, save or follow replies when Reddit supplies an exact, enabled control for that item. The applet checks the current state before a press and reads the result from Reddit again. A refusal stays beside the item until dismissed. If the applet confirms it could not select a bookmark option for a post, **Open this post on Reddit** takes you to that post. Returning checks the same account and post without repeating the action. **Check saved status** in the post or comment menu reads the current bookmark without changing it. When the result is unclear, check the item first. Acknowledging the result unlocks a new choice without sending anything. Private access requests and account settings still open Reddit. The [delivery checklist](TODO.md) lists each screen and flow, including proposed states that cannot occur in this build.
 
 ## Moving around
 
