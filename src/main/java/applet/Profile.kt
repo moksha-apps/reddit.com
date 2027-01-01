@@ -53,14 +53,24 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
         return lists.getOrPut("$of$order") { Listing(live, "posts", Site.user(name, of.path) + order) }
     }
 
+    private var headerRequest = 0L
     private suspend fun read(live: Live) {
-        val answer = live.reader.read("person", "name" to name)
-        failed = !answer.good && answer.status != "gate"
+        val proof = live.account.stand ?: return
+        val request = ++headerRequest
+        fun current() = request == headerRequest && live.account.stand == proof
+        val answer = live.reader.read("person", "name" to name, wanted = ::current)
+        if (!current()) return
         if (answer.status == "gate") {
+            failed = false
             person = null
+            trophies = null
+            moderates = emptyList()
             gate = answer.head.optString("reason").ifEmpty { if (answer.code == 404) "missing" else "closed" }
+            return
         }
-        val found = answer.rows.firstOrNull() as? Profile ?: return
+        val found = answer.rows.firstOrNull() as? Profile
+        failed = !answer.good || found == null || !found.name.equals(name, true)
+        if (failed || found == null) return
         gate = null
         live.marks.take(listOf(found))
         person = found
@@ -73,7 +83,9 @@ class ProfileScreen(val name: String, part: Part = Part.ALL, private val home: B
     @Composable
     private fun Reads(app: App, live: Live) {
         val front = LocalFront.current.value
-        LaunchedEffect(app.returns, front) { if (front && person == null && !app.away) read(live) }
+        LaunchedEffect(app.returns, app.away, front, live.account.stand) {
+            if (front && person == null && !app.away) read(live)
+        }
     }
 
     @Composable

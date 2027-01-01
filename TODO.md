@@ -14,6 +14,8 @@ The [product guide](SPEC.md) describes what a reader can do. The tables below co
 
 ## Completed in source
 
+- [x] Guest Popular ignores conflicting and off-site permalinks. The [existing fixture](test/reader.test.mjs#L171) passes without changes.
+- [x] A superseded refresh can no longer clear the current list’s loading state. A failed network refresh preserves readable Popular cards.
 - [x] ✅ The applet checks offline eligibility in one reader, recognizes rate limits before reading the body and protects older copies when the list is incomplete or has fewer posts.
 - [x] ✅ Picture reads count failed attempts. Decoding limits the final image to eight million pixels. History opens the discussion from its arrow.
 - [x] ✅ Post to opens over the draft. Joined communities appear while typing. Both have follow-ups below.
@@ -50,7 +52,6 @@ Kotlin file names below are relative to [the Android source](src/main/java/apple
 
 ## Decisions for the developer
 
-- [ ] Approve the expectation at [`test/reader.test.mjs:171`](test/reader.test.mjs#L171). The test drops two conflicting links. The reader keeps two clearly separate uncertain rows. Decide whether to accept those rows before changing the test. This is the one failing Node case.
 - [ ] Allow **Open kept posts** after an offline start without current proof? Recommended yes, after an explicit tap and only for independently checked public material. Decide how to avoid disclosing account identity, feed membership or reading history first. There is no such button today.
 - [ ] Decide what may stay on screen during a sign-in re-check. Private content disappears immediately. Keep it hidden whenever proof is missing. Any alternative needs a clear boundary for public content and controls.
 - [ ] Decide whether to add the 09.09 app language picker and which translations to support. The applet is in English. Reddit's language preferences do not translate the applet.

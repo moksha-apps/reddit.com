@@ -72,6 +72,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
     /** The rows are the copy on this phone. */
     private var copied = false
     private var job: Job? = null
+    private var request = 0L
     private var lastRequest by mutableStateOf("")
     private var reconnect = false
     /** The last read ended because the account was not proven, not because of Reddit. It says nothing about the list, so it is done again. */
@@ -106,17 +107,23 @@ class Listing(private val live: Live, private val kind: String, private val at: 
         }
     }
     suspend fun refresh(): Boolean {
-        job?.cancelAndJoin()
+        if (!sameOwner()) return true
         if (popular) live.account.openPopular(refresh = true)
         load("")
-        job?.join()
-        return !failed
+        val refreshing = job
+        refreshing?.join()
+        // Only the current pull owns the error message.
+        return job !== refreshing || !failed
     }
     /** Reddit's first part is only a few posts, so the second is on its way before anybody scrolls. */
     fun fill() { if (!interrupted && lastRequest.isEmpty() && rows.size < 8 && !failed) more() }
     fun drop(id: String) { rows.removeAll { it.id == id } }
 
     private fun load(from: String) {
+        // A pull, a returning tab and a bookmark change can all request the first page together.
+        // Invalidate the old continuation before cancelling it, including its loading and retry flags.
+        val turn = ++request
+        job?.cancel()
         lastRequest = from
         interrupted = false
         job = live.scope.launch {
@@ -124,10 +131,10 @@ class Listing(private val live: Live, private val kind: String, private val at: 
             try {
                 if (!sameOwner()) return@launch
                 val proof = live.account.stand
-                fun current() = sameOwner() && (guest || proof != null && proof == live.account.stand)
+                fun current() = turn == request && sameOwner() && (guest || proof != null && proof == live.account.stand)
                 fun interruptedRead(): Boolean {
                     if (current()) return false
-                    interrupted = !guest && sameOwner()
+                    if (turn == request) interrupted = !guest && sameOwner()
                     return true
                 }
                 if (interruptedRead()) return@launch
@@ -142,7 +149,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                 }
                 // Reddit can't be reached, which is not the same as Reddit refusing. Posts that are already here are newer than any copy.
                 val away = !answer.good && answer.status != "gate" && answer.code !in 400..499
-                val copy = if (feed != null && away && from.isEmpty() && (popular || copied || rows.isEmpty())) live.offline.open(feed) else null
+                val copy = if (feed != null && away && from.isEmpty() && (copied || rows.isEmpty())) live.offline.open(feed) else null
                 if (from.isEmpty()) live.rest()
                 if (interruptedRead()) return@launch
                 Snapshot.withMutableSnapshot {
@@ -152,7 +159,8 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                         else refused || !answer.good && answer.status != "gate"
                     closed = if (answer.status == "gate") answer.head.optString("text").ifEmpty { "closed" } else null
                     if (failed) {
-                        if (popular) {
+                        if (popular && !away) {
+                            // A network failure can keep the accepted list. A restriction cannot.
                             loaded = false
                             head = answer.head
                             ids.clear()
@@ -213,7 +221,7 @@ class Listing(private val live: Live, private val kind: String, private val at: 
                     rows += fresh.filterNot { it is Stray && it.of in ids }
                     next = answer.next.takeIf { it != from } ?: ""
                 }
-            } finally { loading = false }
+            } finally { if (turn == request) loading = false }
         }
     }
 }
