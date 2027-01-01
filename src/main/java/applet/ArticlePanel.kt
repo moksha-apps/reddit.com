@@ -100,6 +100,8 @@ internal class ArticlePanel(
         if (active() && menu == null && height != Size.COMMENTS) height = Size.COMMENTS
     }
 
+    override fun isExpanded() = height == Size.COMMENTS || menu != null
+
     override fun back(): Boolean {
         if (!active()) return false
         when {
