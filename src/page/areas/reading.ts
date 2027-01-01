@@ -138,13 +138,21 @@ function pages(page: typeof publicHtml): Record<string, Read> {
     async thread({ at }, signal, early): Promise<Result> {
       const root = await page(String(at), signal);
       if (signal.aborted) return { rows: [] };
+      const closed = gate(root);
+      if (closed) return { rows: [], status: "gate", extra: { text: closed } };
+      const contents = body(root);
       const tree = root.querySelector("shreddit-comment-tree");
+      const stats = root.querySelector("shreddit-comment-tree-stats");
+      // A successful notice or sign-in page cannot replace the last conversation with an empty one.
+      if (!tree && !stats && !root.querySelector("shreddit-comment, comment-composer-host")) {
+        return { rows: [], status: "unavailable" };
+      }
       const extra = {
-        total: number(attr(root.querySelector("shreddit-comment-tree-stats"), "total-comments") || attr(tree, "totalcomments")),
-        sort: attr(root.querySelector("shreddit-comment-tree-stats"), "sort"),
+        total: number(attr(stats, "total-comments") || attr(tree, "totalcomments")),
+        sort: attr(stats, "sort"),
         closed: !root.querySelector("comment-composer-host, shreddit-composer, faceplate-textarea-input"),
       };
-      return { rows: await thread(body(root), THREAD.exec(String(at))?.[1]?.toLowerCase() ?? "", signal, rows => early({ rows, extra })), extra };
+      return { rows: await thread(contents, THREAD.exec(String(at))?.[1]?.toLowerCase() ?? "", signal, rows => early({ rows, extra })), extra };
     },
   };
 }

@@ -56,12 +56,18 @@ class ThreadScreen(
     private val taking = mutableStateMapOf<String, Boolean>()
     private var search by mutableStateOf(false)
     private var query by mutableStateOf("")
+    private data class Anchor(val key: Any, val index: Int, val offset: Int)
+    private var beforeSearch: Anchor? = null
     private var authorOnly by mutableStateOf(false)
     private var autoFold by mutableStateOf(false)
     private var initialized = false
     /** This visit is in the history, or was kept out of it. */
     private var noted = false
     private var order by mutableStateOf<Order?>(null)
+    private var pendingOrder by mutableStateOf<Order?>(null)
+    private var failedOrder by mutableStateOf<Order?>(null)
+    private var attempt = 0L
+    private var complete = false
     private var loading by mutableStateOf(false)
     private var loaded by mutableStateOf(false)
     private var failed by mutableStateOf(false)
@@ -84,48 +90,74 @@ class ThreadScreen(
      * Works out the next list away from the main thread, one change after another, and shows it in one step together with
      * what [also] does. Null changes nothing.
      */
-    private suspend fun change(also: () -> Unit = {}, next: Talk.() -> Talk?) = lane.withLock {
+    private suspend fun change(also: () -> Unit = {}, current: () -> Boolean = { true }, next: Talk.() -> Talk?) = lane.withLock {
+        if (!current()) return@withLock
         val made = withContext(Dispatchers.Default) { talk.next() } ?: return@withLock
-        Snapshot.withMutableSnapshot { talk = made; also() }
+        if (current()) Snapshot.withMutableSnapshot { talk = made; also() }
     }
 
-    private fun load(live: Live, again: Boolean = false): Job {
+    /** Keep the accepted conversation through refresh and sort. Only the latest request may change it or end loading. */
+    private fun load(live: Live, again: Boolean = false, sort: Order? = order): Job {
+        val request = ++attempt
+        val proof = live.account.stand
+        fun current() = request == attempt && proof != null && live.account.stand == proof
         job?.cancel()
         drop()
         return live.scope.launch {
             loading = true
+            pendingOrder = sort
+            failedOrder = null
             missing = false
             failed = false
             try {
                 coroutineScope {
                     val whole = async {
-                        if (post?.body != null && !again) return@async true
-                        val answer = live.reader.read("post", "id" to id)
+                        if (post?.body != null && !again) return@async
+                        val answer = live.reader.read("post", "id" to id, wanted = ::current)
                         val found = answer.rows.firstOrNull { it.id == id } as? Post
                         live.rest()
+                        if (!current()) return@async
                         Snapshot.withMutableSnapshot {
-                            if (found != null) { live.marks.take(listOf(found)); hold { post = found; sub = found.sub } } else if (post == null) { if (answer.good || answer.status == "gate") missing = true else failed = true }
+                            if (found != null) {
+                                live.marks.take(listOf(found))
+                                hold { post = found; sub = found.sub }
+                            } else if (post == null) {
+                                if (answer.good || answer.status == "gate") missing = true else failed = true
+                            }
                             asked = true
                         }
-                        found != null
                     }
                     if (sub.isEmpty()) whole.await()
+                    if (!current()) return@coroutineScope
                     if (sub.isEmpty()) {
-                        // Without its community the comments have no address here. The foot offers another try, or Reddit.
                         if (post != null) failed = true
                         return@coroutineScope
                     }
+                    val url = if (comment.isEmpty()) Site.thread(sub, id, sort?.name.orEmpty()) else Site.branch(sub, id, comment)
                     var first: Job? = null
-                    val answer = live.reader.read("thread", "at" to if (comment.isEmpty()) Site.thread(sub, id, order?.name.orEmpty()) else Site.branch(sub, id, comment)) { part ->
-                        first = launch { live.rest(); if (!loaded || again) put(live, part) }
+                    val preview: ((Answer) -> Unit)? = if (loaded) null else { part ->
+                        if (part.good && current()) first = launch {
+                            live.rest()
+                            if (!loaded) put(live, part, sort, ::current)
+                        }
                     }
+                    val answer = live.reader.read("thread", "at" to url, wanted = ::current, early = preview)
                     live.rest()
-                    first?.cancel()
-                    if (answer.good) put(live, answer) else if (answer.status == "gate" || answer.code == 404) {
-                        if (post == null) missing = true else failed = true
-                    } else failed = true
+                    first?.cancelAndJoin()
+                    if (!current()) return@coroutineScope
+                    if (answer.good) {
+                        put(live, answer, sort, ::current)
+                        if (current()) complete = true
+                    } else if (post == null && (answer.status == "gate" || answer.code == 404)) missing = true
+                    else { failedOrder = sort; failed = true }
                 }
-            } finally { loading = false }
+            } finally {
+                if (request == attempt) {
+                    loading = false
+                    pendingOrder = null
+                    if (!current() && !loaded && !live.account.covered) failed = true
+                }
+            }
         }.also { job = it }
     }
 
@@ -156,14 +188,14 @@ class ThreadScreen(
         if (kept !== seen.first() || at != kept.index) state.requestScrollToItem(at, -kept.offset)
     }
 
-    private suspend fun put(live: Live, answer: Answer) {
+    private suspend fun put(live: Live, answer: Answer, sort: Order?, current: () -> Boolean) {
         var fresh = emptyList<Branch>()
         change({
             live.marks.take(fresh)
-            if (order == null) order = Order.entries.find { it.name == answer.head.optString("sort").uppercase() }
+            order = sort ?: Order.entries.find { it.name == answer.head.optString("sort").uppercase() }
             closed = answer.head.optBoolean("closed")
             loaded = true
-        }) {
+        }, current) {
             fresh = answer.rows.filterIsInstance<Branch>().distinctBy { it.id }
             val shut = fresh.filter { it is Remark && (it.folded || autoFold && it.mod) && it.id !in folded }
             with(rows = fresh, folded = folded + shut.associate { it.id to true })
@@ -172,20 +204,27 @@ class ThreadScreen(
 
     private fun take(app: App, live: Live, more: More) {
         if (taking[more.id] == true) return
+        if (loading) { app.tell("Wait for the comments to finish loading."); return }
+        val proof = live.account.stand ?: return
+        val request = attempt
+        fun current() = request == attempt && live.account.stand == proof
         taking[more.id] = true
         val branch = live.scope.launch {
-            val answer = live.reader.read("more", "at" to more.at, "post" to id, "form" to JSONObject(more.form))
-            taking.remove(more.id)
-            if (!answer.good) { app.tell("Couldn’t load more replies"); return@launch }
-            var fresh = emptyList<Branch>()
-            change({ live.marks.take(fresh) }) {
-                val at = rows.indexOfFirst { it.id == more.id }
-                // Another load may have put a newer row with the same id here.
-                if ((rows.getOrNull(at) as? More)?.at != more.at) return@change null
-                val known = rows.mapTo(HashSet()) { it.id }.apply { remove(more.id) }
-                fresh = answer.rows.filterIsInstance<Branch>().distinctBy { it.id }.map { if (it is More && it.id in known || it is More && it.id == more.id) it.copy(id = "${it.id}:${more.id}") else it }.filter { known.add(it.id) }
-                with(rows = rows.subList(0, at) + fresh + rows.subList(at + 1, rows.size))
-            }
+            try {
+                val answer = live.reader.read("more", "at" to more.at, "post" to id, "form" to JSONObject(more.form), wanted = ::current)
+                if (!current()) return@launch
+                if (!answer.good) { app.tell("Couldn’t load more replies"); return@launch }
+                var fresh = emptyList<Branch>()
+                change({ live.marks.take(fresh) }, ::current) {
+                    val at = rows.indexOfFirst { it === more }
+                    if (at < 0) return@change null
+                    val known = rows.mapTo(HashSet()) { it.id }
+                    fresh = answer.rows.filterIsInstance<Branch>().distinctBy { it.id }.map {
+                        if (it is More && it.id in known) it.copy(id = "${it.id}:${more.id}") else it
+                    }.filter { known.add(it.id) }
+                    with(rows = rows.subList(0, at) + fresh + rows.subList(at + 1, rows.size))
+                }
+            } finally { if (request == attempt) taking.remove(more.id) }
         }
         branches += branch
         branch.invokeOnCompletion { branches -= branch }
@@ -197,7 +236,26 @@ class ThreadScreen(
         taking.clear()
     }
 
-    override fun close(app: App) { job?.cancel(); drop() }
+    private fun pause() {
+        attempt++
+        job?.cancel()
+        drop()
+        pendingOrder = null
+        loading = false
+    }
+
+    override fun close(app: App) = pause()
+
+    /** A comment search has its own position. Close it to return to the same comment or its nearest surviving neighbor. */
+    internal fun searchComments() {
+        if (search) return
+        beforeSearch = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == state.firstVisibleItemIndex }?.let {
+            Anchor(it.key, it.index, state.firstVisibleItemScrollOffset)
+        }
+        authorOnly = false
+        search = true
+        state.requestScrollToItem(0)
+    }
 
     override val steady get() = search
     override fun back(app: App): Boolean {
@@ -212,15 +270,16 @@ class ThreadScreen(
 
     @Composable
     override fun Draw(app: App, live: Live) {
-        LaunchedEffect(Unit) {
+        val visible = LocalFront.current.value && app.front && !app.away && !live.account.covered
+        LaunchedEffect(visible) {
+            if (!visible) { pause(); return@LaunchedEffect }
             if (!initialized) {
                 initialized = true
                 autoFold = live.data.read("foldMods") != "false"
                 if (comment.isEmpty()) order = applet.Order.entries.find { it.name == live.data.read("commentOrder") }
             }
-            if (!loaded && !loading) load(live)
+            if (!complete && !loading && !failed && !missing) load(live)
         }
-        val visible = LocalFront.current.value && app.front && !app.away && !live.account.covered
         // A visit begins with either the visible post or an explicit request to read this discussion.
         val open by remember { derivedStateOf { app.shows(this@ThreadScreen) } }
         val headed by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.any { it.key == "post" } } }
@@ -229,9 +288,16 @@ class ThreadScreen(
         LaunchedEffect(readable) {
             if (readable && !noted) post?.let { noted = true; live.scope.launch(start = CoroutineStart.UNDISPATCHED) { live.data.opened(it, live.marks.of(it.id)) } }
         }
-        LaunchedEffect(query, authorOnly) {
-            val term = query.trim()
-            change { if (this.term == term && writer == authorOnly) null else with(term = term, writer = authorOnly) }
+        LaunchedEffect(query, authorOnly, search) {
+            val word = query.trim()
+            val only = authorOnly
+            change { if (term == word && writer == only) null else with(term = word, writer = only) }
+            if (search) state.requestScrollToItem(0)
+            else beforeSearch?.let { kept ->
+                beforeSearch = null
+                val index = place(kept.key).takeIf { it >= 0 } ?: kept.index
+                state.requestScrollToItem(index.coerceAtMost(above() + talk.shown.size), kept.offset)
+            }
         }
         LaunchedEffect(order, visible, failed) {
             if (visible && !failed && order == applet.Order.LIVE && comment.isEmpty()) {
@@ -250,6 +316,7 @@ class ThreadScreen(
                 if (!found.waits) { live.marks.take(listOf(found)); post = found }
             }
         }
+        val matching = talk.term == query.trim() && talk.writer == authorOnly
         val pull = rememberPull(app) { load(live, true).join() }
         val reels = remember { Reels() }
         reels.Watch(app, state)
@@ -263,7 +330,7 @@ class ThreadScreen(
                         else if (taken) item { Blank(Bare("Reddit doesn’t show this post", post?.removed.orEmpty().trim().trimEnd('.').ifEmpty { "What was here can’t be seen" } + ". The comments may still open.", Art.STRATA, other = "See comments", also = { anyway = true })) }
                         else if (post == null && !failed && !search && comment.isEmpty()) item("post", "post") { Bones(count = 1, pictures = false) }
                         if (search) item("found") {
-                            Wide { if (query.isNotBlank()) Eyebrow(counted(talk.shown.size.toLong(), "comment")) else Label("Type a word to find it in the comments that are loaded.", Modifier.padding(16.dp), 15, colors.quiet) }
+                            Wide { if (!matching) Ring(Modifier.padding(16.dp)) else if (query.isNotBlank()) Eyebrow(counted(talk.shown.size.toLong(), "comment")) else Label("Type a word to find it in the comments that are loaded.", Modifier.padding(16.dp), 15, colors.quiet) }
                         } else if (!taken) {
                             // One thread stands without its post, which is a tap away under All comments.
                             if (comment.isNotEmpty()) { if (!missing) item("single") { Wide { Banner("You’re looking at one thread.", glyph = Icons.Comment, action = "All comments") { app.open(ThreadScreen(id, sub, start = this@ThreadScreen.post)) } } } }
@@ -272,7 +339,7 @@ class ThreadScreen(
                                 item("sort", "sort") { Wide { Order(app, live, post) } }
                             }
                         }
-                        if (!taken && (!search || talk.term.isNotEmpty())) items(talk.shown, { it.row.id }, { it.row.javaClass }) { one ->
+                        if (matching && !taken && (!search || talk.term.isNotEmpty())) items(talk.shown, { it.row.id }, { it.row.javaClass }) { one ->
                             Box(Modifier.animateItem(null, Motion.grow(), Motion.press()).widthIn(max = 720.dp).fillMaxWidth()) {
                                 when (val row = one.row) {
                                     is Remark -> Comment(app, live, row, one)
@@ -282,9 +349,9 @@ class ThreadScreen(
                                 }
                             }
                         }
-                        if (!taken && (hasHeader || failed || comment.isNotEmpty() && !missing) && !(search && query.isBlank())) item("foot", "foot") {
+                        if (matching && !taken && (hasHeader || failed || comment.isNotEmpty() && !missing) && !(search && query.isBlank())) item("foot", "foot") {
                             when {
-                                failed -> Failure("The comments didn’t load", "Check your connection, then try again.", open = if (address.isEmpty()) null else ({ app.reveal(address, "Reddit") })) { load(live) }
+                                failed && (!loaded || comment.isNotEmpty() || !hasHeader) -> Failure("The comments didn’t load", "Check your connection, then try again.", open = if (address.isEmpty()) null else ({ app.reveal(address, "Reddit") })) { load(live, sort = failedOrder ?: order) }
                                 !loaded -> Bones(if (commentsFirst) Modifier.fillParentMaxHeight() else Modifier, count = 2, posts = false)
                                 talk.shown.isEmpty() && (talk.writer || talk.term.isNotEmpty()) -> Blank("No comments match", "Only comments that are already loaded are searched.", art = Art.STRATA, action = "Show all comments") { authorOnly = false; query = ""; search = false }
                                 talk.rows.isEmpty() -> Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 26.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
@@ -423,11 +490,21 @@ class ThreadScreen(
         Row(Modifier.fillMaxWidth().background(colors.unread).ruled().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val now = order ?: applet.Order.CONFIDENCE
             Chip(now.label, glyph = Icons.Sort, more = true) {
-                app.show { SheetTitle("Sort comments"); for (one in applet.Order.entries) SheetChoice(one.label, one == now, detail = one.detail) { app.hide(); if (order != one) { order = one; loaded = false; live.scope.launch { change { with(rows = emptyList()) }; load(live) } } } }
+                app.show {
+                    SheetTitle("Sort comments")
+                    for (one in applet.Order.entries) SheetChoice(one.label, one == (pendingOrder ?: now), detail = one.detail) {
+                        app.hide()
+                        if ((pendingOrder ?: order) != one || failed) load(live, sort = one)
+                    }
+                }
             }
+            if (loading && loaded) Ring(Modifier.padding(start = 10.dp), size = 18.dp)
             Spacer(Modifier.weight(1f))
-            Tap(Icons.Search, "Search comments", tint = colors.quiet) { authorOnly = false; search = true }
+            Tap(Icons.Search, "Search comments", tint = colors.quiet) { searchComments() }
             Tap(Icons.Dots, "Thread options", tint = colors.quiet) { options(app, live) }
+        }
+        if (failed && loaded) Banner("Couldn’t refresh. Showing earlier comments.", glyph = Icons.Warn, action = "Retry") {
+            load(live, sort = failedOrder ?: order)
         }
         if (authorOnly && post != null) Banner("Only u/${post.author}’s comments", glyph = Icons.Person, action = "Show all") { authorOnly = false }
         if (order == applet.Order.LIVE) Row(Modifier.fillMaxWidth().background(colors.unread).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -187,9 +187,9 @@ Each area lists its screens first, then its flows. The file names identify where
 | 03.08 | Post deleted | Done | The notice leaves the cause open. Removal, deletion and restricted access can look alike. |
 | 03.09 | Locked post | Done | The applet hides Reply because the post is locked. |
 | 03.10 | Jump between comments | Done | Tap beside the comment field for the next root. Hold for the previous one. At the end, tap to return to the sort bar. |
-| 03.11 | Sort comments | Done | The order picker includes Live. See 03.12 for refresh limits. |
+| 03.11 | Sort comments | Done | Keeps earlier comments through a sort or refresh. Only the last request applies. See 03.12 for Live. |
 | 03.12 | Live comments | Partial | Checks every 30 seconds near the top of a visible full thread. No audience count. |
-| 03.13 | Search comments | Done | Search loaded authors and text. |
+| 03.13 | Search comments | Done | Search loaded authors and text. Closing search restores the previous comment where possible. |
 | 03.14 | Thread options | Partial | Follow requires live post controls. Other thread options stay local. |
 | 03.15 | Comment upvoted | Partial | Requires a matching comment, post and enabled arrow. Live results are unverified. |
 | 03.16 | Comment downvoted | Partial | The down arrow needs the same checks. Live results are unverified. |
