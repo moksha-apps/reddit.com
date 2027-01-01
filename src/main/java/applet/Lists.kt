@@ -23,6 +23,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 
+/** Available only on ordinary feeds. Profile lists, search and conversations always retain access. */
+internal val LocalHideableFeed = staticCompositionLocalOf<Listing?> { null }
+
 /** One list Reddit gives in parts. It lives in its screen, so it is still there when the reader comes back. [arrange] may add headings to one part, or leave rows out. */
 @Stable
 class Listing(private val live: Live, private val kind: String, private val at: String, private vararg val fields: Pair<String, Any>,
@@ -81,6 +84,22 @@ class Listing(private val live: Live, private val kind: String, private val at: 
     private val owner = live.account.ownerScope
     private val guest = live.account.phase == Phase.GUEST
     private fun sameOwner() = live.account.ownerScope == owner && guest == (live.account.phase == Phase.GUEST)
+
+    // Keep the row and its position. Never treat a temporary choice as deletion or a Reddit preference.
+    private val hidden = mutableStateMapOf<String, Any>()
+    fun hidden(id: String) = hidden[id]
+
+    fun hide(app: App, id: String) {
+        if (app.live !== live || !sameOwner() || live.account.stand == null || id in hidden) return
+        if (app.playback.current == id && !app.playback.stop()) return app.tell("Pause the video before hiding this post.")
+        val mark = Any()
+        hidden[id] = mark
+        app.tell("Post hidden in this feed", "Undo") { if (app.live === live) restore(id, mark) }
+    }
+
+    fun restore(id: String, mark: Any) {
+        if (sameOwner() && hidden[id] === mark) hidden.remove(id)
+    }
 
     fun start() { if (!failed && !loaded && !interrupted && job?.isActive != true) load("") }
     /** The next part. After an interruption the read that was cut short comes first, so nothing takes its place. */
@@ -323,7 +342,7 @@ private fun InFront(app: App, listing: Listing) {
  */
 @Composable
 fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp = 0.dp, bottom: Dp = BarHeight, empty: Bare = Bare("Nothing here yet"), inside: String = "",
-         refresh: (suspend () -> Unit)? = null, bones: Boolean = true, none: Bare = Bare("No matching posts", "Try another filter or change your hidden words in Settings.", Art.STRATA), viewKey: String? = null, view: Density? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, group: ((List<applet.Row>) -> List<applet.Row>)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
+         refresh: (suspend () -> Unit)? = null, bones: Boolean = true, hideable: Boolean = false, none: Bare = Bare("No matching posts", "Try another filter or change your hidden words in Settings.", Art.STRATA), viewKey: String? = null, view: Density? = null, include: ((applet.Row) -> Boolean)? = null, header: (LazyListScope.() -> Unit)? = null, group: ((List<applet.Row>) -> List<applet.Row>)? = null, row: (@Composable (applet.Row) -> Boolean)? = null) {
     val seen = LocalSeen.current
     LaunchedEffect(listing) {
         if (!listing.failed && !listing.loaded) listing.tried = app.returns
@@ -373,14 +392,20 @@ fun Rows(app: App, live: Live, listing: Listing, state: LazyListState, top: Dp =
         snapshotFlow { front.value && whole && state.layoutInfo.totalItemsCount >= shown.size && (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 && (grouped || state.layoutInfo.totalItemsCount >= listing.rows.size) && listing.next.isNotEmpty() && !listing.loading }
             .distinctUntilChanged().collect { if (it) listing.more() }
     }
-    SideEffect { reels.films = { shown.filterIsInstance<Post>().map { it.filled }.filter { it.media is Video && !app.covers(live, it) } } }
+    val feed = listing.takeIf { hideable }
+    SideEffect {
+        reels.films = {
+            shown.asSequence().filterIsInstance<Post>().filter { feed?.hidden(it.id) == null }
+                .map { it.filled }.filter { it.media is Video && !app.covers(live, it) }.toList()
+        }
+    }
     reels.Watch(app, state)
     val density = LocalDensity.current
     val room by remember(state, density) { derivedStateOf { with(density) { state.layoutInfo.run { viewportSize.height - beforeContentPadding - afterContentPadding }.coerceAtLeast(0).toDp() } } }
     Box(Modifier.fillMaxSize().nestedScroll(pull)) {
         val chosen by remember(live, viewKey) { derivedStateOf { viewKey?.let { key -> live.data.read("view.$key") } } }
         val seen = view ?: chosen?.let { name -> Density.entries.find { it.name == name } }
-        CompositionLocalProvider(LocalReels provides reels, LocalView provides seen) {
+        CompositionLocalProvider(LocalReels provides reels, LocalView provides seen, LocalHideableFeed provides feed) {
             LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = top, bottom = bottom + inset + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 header?.invoke(this)
                 // Its place is there from the start, so it opens in view when the reader is at the top.

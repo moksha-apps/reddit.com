@@ -72,7 +72,7 @@ class CustomScreen(private val path: String, private val name: String) : Screen 
                 Tap(Icons.Dots, "Feed options") { app.show { Menu(app, live, own) } }
             }
         }) {
-            Rows(app, live, listing, state, topInset(), viewKey = key, empty = Bare("No posts here", if (own) "Add a few communities and their posts show here." else "Nothing has been posted in these communities.", Art.WEAVE, if (own) "Add communities on Reddit" else "") { edit() }, header = {
+            Rows(app, live, listing, state, topInset(), viewKey = key, hideable = true, empty = Bare("No posts here", if (own) "Add a few communities and their posts show here." else "Nothing has been posted in these communities.", Art.WEAVE, if (own) "Add communities on Reddit" else "") { edit() }, header = {
                 item("sort", "sort") {
                     Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
                         SortChip(app, sort, span, Sort.entries.filter { it != Sort.BEST }) { to, time -> sort = to; span = time }

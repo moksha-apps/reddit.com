@@ -107,7 +107,7 @@ class HomeScreen(private val entry: Feed? = null, initialSort: Sort = Sort.BEST,
                 val front = LocalFront.current
                 CompositionLocalProvider(LocalFront provides remember(front, one) { derivedStateOf { front.value && one == (picked ?: first) } },
                     LocalSeen provides remember(front, one, pager) { derivedStateOf { front.value && (one == (picked ?: first) || pager.isScrollInProgress) } }) {
-                    Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), viewKey = viewKey, group = if (one == Feed.NEWS) ::stories else null,
+                    Rows(app, live, listing, state, topInset(BarHeight + TabsHeight), viewKey = viewKey, hideable = true, group = if (one == Feed.NEWS) ::stories else null,
                         empty = when (one) {
                             Feed.FOLLOWING -> Bare("Join a community to fill this", "Posts from places you join show here.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }
                             else -> Bare("Nothing here yet", "Explore communities or try a different feed.", Art.BLOOM, "Find communities") { app.choose(Tab.DISCOVER) }

@@ -53,8 +53,14 @@ fun App.covers(live: Live, post: Post) = covers(live.marks.of(post.id)) || post.
 fun PostCard(app: App, live: Live, post: Post, inside: String = "") {
     val held = live.marks.of(post.id)
     if (held.gone) return
-    Looks(live, held, !post.bare)
+    val feed = LocalHideableFeed.current
     Box(Modifier.animateContentSize(Motion.grow())) {
+        val mark = feed?.hidden(post.id)
+        if (feed != null && mark != null) {
+            Banner("Hidden on this phone", glyph = Icons.EyeOff, action = "Show post") { feed.restore(post.id, mark) }
+            return@Box
+        }
+        Looks(live, held, !post.bare)
         Swipes(app, live, post.id, { swipe ->
             when (swipe) {
                 Swipe.UPVOTE -> app.vote(live, post.id, 1, post.archived)
@@ -77,7 +83,8 @@ private fun Card(app: App, live: Live, post: Post, held: Held, inside: String) {
     val opened = live.data.wasOpened(post.id)
     val density = LocalView.current ?: app.appearance.density
     val touch = LocalHapticFeedback.current
-    val menu = { app.show { PostSheet(app, live, post) } }
+    val feed = LocalHideableFeed.current
+    val menu = { app.show { PostSheet(app, live, post, feed) } }
     val ink = if (opened) colors.quiet else colors.text
     val edge = Modifier.padding(horizontal = 16.dp)
     Column(Modifier.fillMaxWidth().background(colors.card).ruled().semantics { if (opened) stateDescription = "Opened before" }
@@ -538,7 +545,7 @@ fun CrossBox(app: App, live: Live, post: Post, cross: Cross, modifier: Modifier 
 
 /** Everything that can be done with a post, with what the reader wants most often first. */
 @Composable
-fun PostSheet(app: App, live: Live, post: Post) {
+fun PostSheet(app: App, live: Live, post: Post, feed: Listing? = null) {
     val held = live.marks.of(post.id)
     fun act(run: () -> Unit) { app.hide(); run() }
     if (post.promoted) {
@@ -570,7 +577,10 @@ fun PostSheet(app: App, live: Live, post: Post) {
         app.open(SearchScreen("flair:\"${post.flair.replace("\"", "")}\"", post.sub))
     }
     if (post.suggested.isNotEmpty()) SheetRow("Show fewer like this", Icons.VoteDown, detail = THERE) { live.marks.item(post.id, "change your suggestions", "Show fewer like this") }
-    SheetRow("Hide", Icons.EyeOff, detail = THERE) { live.marks.item(post.id, "hide this post", "Hide post") }
+    if (feed != null) SheetRow("Hide on this phone", Icons.EyeOff, detail = "Temporarily in this feed and sort") {
+        act { feed.hide(app, post.id) }
+    }
+    SheetRow("Hide on Reddit", Icons.EyeOff, detail = THERE) { live.marks.item(post.id, "hide this post", "Hide post") }
     if (!post.personal && post.subId.isNotEmpty()) {
         val muted = live.marks.community(post.sub, post.subId).muted == true
         SheetRow(if (muted) "Unmute ${post.subName}" else "Mute ${post.subName}", if (muted) Icons.SoundOn else Icons.SoundOff, detail = THERE) { live.marks.place(post.sub, "mute communities", "Mute ${post.subName}") }

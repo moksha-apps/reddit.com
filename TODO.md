@@ -4,8 +4,8 @@ The [product guide](SPEC.md) describes what a reader can do. The tables below co
 
 | Scope | Done | Partial | Website | Blocked | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Screens | 78 | 94 | 48 | 38 | 258 |
-| Flows | 26 | 26 | 29 | 13 | 94 |
+| Screens | 78 | 95 | 47 | 38 | 258 |
+| Flows | 26 | 27 | 28 | 13 | 94 |
 
 - **Done** means the code covers the interaction, including any deliberate differences noted below. It does not certify a phone run or a pixel match.
 - **Partial** identifies the missing behavior or evidence. Check it against the completion criteria below before changing the status.
@@ -140,10 +140,10 @@ Each area lists its screens first, then its flows. The file names identify where
 | 02.19 | Downvoted | Partial | Only an unambiguous down arrow and a matching vote state can be used. |
 | 02.20 | Voted in a poll | Website |  |
 | 02.21 | Saved | Partial | Save and remove use a matching menu. Check saved status reads the current bookmark. Both directions still need verification. |
-| 02.22 | Post menu | Partial | Copy and share are local. Save and Follow need matching controls. Other changes open Reddit. |
+| 02.22 | Post menu | Partial | Copy, share and temporary hiding are local. Save and Follow need matching controls. Other changes open Reddit. |
 | 02.23 | Following a post | Partial | A matching Follow or Unfollow menu item is required. Live results are unverified. |
 | 02.24 | Show fewer | Website | Opens the post on Reddit. |
-| 02.25 | Hidden | Website |  |
+| 02.25 | Hidden | Partial | A local hide keeps a Show post control. Account-wide hiding opens Reddit. |
 | 02.26 | Ad menu | Partial | Ad explanations and reports open Reddit. |
 | 02.27 | Share | Partial | No row of people and no Send in Chat. |
 | 02.28 | Send in Chat | Blocked | No chat reader or sender. Open Chat through Inbox. |
@@ -165,7 +165,7 @@ Each area lists its screens first, then its flows. The file names identify where
 | 2.5 | Vote in a poll | Website |  |
 | 2.6 | Save a post | Partial | Check one save, confirm membership, remove it and verify the previous state. |
 | 2.7 | Follow a post | Partial | Follow and Unfollow need the exact post menu. Live results are unverified. |
-| 2.8 | Hide a post or see fewer like it | Website |  |
+| 2.8 | Hide a post or see fewer like it | Partial | Temporary hiding and Undo work in this feed. Changing Reddit recommendations opens Reddit. |
 | 2.9 | Share a post | Partial | Not to Reddit chat. |
 | 2.10 | Copy a link or text | Done |  |
 | 2.11 | Open a covered post | Done |  |

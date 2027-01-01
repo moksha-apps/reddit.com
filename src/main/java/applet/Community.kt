@@ -101,7 +101,7 @@ class CommunityScreen(val name: String, initialSort: Sort = Sort.BEST, initialSp
             TopBar(app, when (gate) { "quarantined" -> "Quarantined"; "banned" -> "Not available"; "", "gated" -> "Adult community"; else -> "r/$name" })
             Blank(gateway(app, live), Modifier.weight(1f))
         } else Box(Modifier.fillMaxSize()) {
-            Rows(app, live, listing, state, topInset(0.dp), empty = nothing(app, live, guest), inside = name, viewKey = viewKey.takeIf { posts }, bones = posts,
+            Rows(app, live, listing, state, topInset(0.dp), empty = nothing(app, live, guest), inside = name, viewKey = viewKey.takeIf { posts }, bones = posts, hideable = section == Section.POSTS,
                 none = when (section) {
                     Section.HIGHLIGHTS -> Bare("Nothing is pinned", "Posts the moderators pin show here.", Art.STILL)
                     Section.MEDIA -> Bare("No pictures yet", "None of the posts loaded so far has a picture or video.", Art.STILL)
